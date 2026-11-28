@@ -1,5 +1,6 @@
 "use client";
 
+import { avisoDePaquetes } from "@/lib/paquetes";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBasket, Trash2 } from "lucide-react";
 import { faltaParaMinimo } from "@/lib/envios";
@@ -45,7 +46,7 @@ export function BasketPanel({
   const nombre = (id: string) => nombreDe[id] ?? "Variedad";
   const aporte = aportePorGramo != null ? aportePorGramo * total : null;
   const falta = faltaParaMinimo(total, minimoEnvioG);
-  const pasaTopeEnvio = total > topeEnvioG + 1e-9;
+  const aviso = avisoDePaquetes(total, topeEnvioG);
   const pctMinimo = minimoEnvioG > 0 ? Math.min(100, (total / minimoEnvioG) * 100) : 100;
 
   return (
@@ -125,9 +126,9 @@ export function BasketPanel({
         </div>
       ) : null}
 
-      {pasaTopeEnvio ? (
+      {aviso ? (
         <p className="note note-warn" style={{ margin: 0 }}>
-          <span>Por envío salen hasta {g(topeEnvioG)}. Si querés más, va en dos pedidos.</span>
+          <span>{aviso}</span>
         </p>
       ) : null}
 

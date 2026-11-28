@@ -152,7 +152,7 @@ export function esperadoDelPedido(params: {
     return Number.isFinite(num) ? num : null;
   };
   const aporte = n(params.aporte);
-  const esEnvio = params.modo === "ENVIO";
+  const esEnvio = params.modo === "ENVIO" || params.modo === "SUCURSAL";
   const envio = esEnvio ? n(params.envio) : null;
   const envioSinCosto = esEnvio && envio == null;
   if (aporte == null) return { esperado: null, aporte: null, envio, envioSinCosto };

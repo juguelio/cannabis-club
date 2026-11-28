@@ -732,6 +732,8 @@ model ShipmentItem {
   attempt         Int            @default(1)
   note            String?
   /// Si el ítem viene de un pedido de envío del portal, entregarlo cierra esa reserva.
+  pagoComunId      String?
+  @@unique([shipmentId, pagoComunId])
   pickupRequestId String?        @unique
   pickupRequest   PickupRequest? @relation(fields: [pickupRequestId], references: [id])
   createdAt       DateTime       @default(now())
@@ -820,6 +822,11 @@ model Appointment {
 /// con el mismo chequeo de REPROCANN y topes que una entrega de mostrador.
 model PickupRequest {
   id                    String         @id @default(cuid())
+  pagoComunId           String?
+  pagoComun             PickupRequest? @relation("PaquetesPago", fields: [pagoComunId], references: [id], onDelete: Restrict)
+  paquetes              PickupRequest[] @relation("PaquetesPago")
+  numeroPaquete         Int?
+  @@index([pagoComunId])
   memberId              String
   member                Member         @relation(fields: [memberId], references: [id])
   grams                 Decimal        @db.Decimal(10, 2)

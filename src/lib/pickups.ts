@@ -5,6 +5,8 @@
  * paga un aporte de cultivo prorrateado cuando retira, en el club, con REPROCANN a la vista.
  * La reserva no habilita la entrega: el dispensario vuelve a validar todo.
  */
+import { createHash, randomUUID } from "node:crypto";
+import { armarPaquetes, MAX_GRAMOS_PAQUETE } from "./paquetes";
 import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
@@ -115,7 +117,7 @@ async function readPortalOverview(memberId: string) {
   const precios = preciosDeClub(club);
   const pagoPorPedido = new Map<string, { estado: ReturnType<typeof estadoDePago>; motivo: string | null }>();
   for (const p of pickups) {
-    const propios = comprobantes.filter((c) => c.pickupId === p.id);
+    const propios = comprobantes.filter((c) => c.pickupId === (p.pagoComunId ?? p.id));
     const ultimo = propios[propios.length - 1];
     pagoPorPedido.set(p.id, { estado: estadoDePago(propios), motivo: ultimo?.motivo ?? null });
   }
@@ -127,7 +129,7 @@ async function readPortalOverview(memberId: string) {
   const topePorPedido = round2(limits.perOrderLimitG);
   const candidates: { key: "mes" | "dia" | "stock"; value: number }[] = [
     { key: "mes", value: disponibleMes },
-    { key: "dia", value: topePorPedido },
+    ...(precios.envios.length ? [] : [{ key: "dia" as const, value: topePorPedido }]),
     { key: "stock", value: stock },
   ];
   const binding = candidates.reduce((a, b) => (b.value < a.value ? b : a));
@@ -165,7 +167,7 @@ async function readPortalOverview(memberId: string) {
       aportePorGramo,
       // Envío: zonas con su costo y demora, y cuántos gramos entran en una caja.
       envios: precios.envios,
-      topeEnvioG: gramosPorEnvio(precios),
+      topeEnvioG: Math.min(MAX_GRAMOS_PAQUETE, gramosPorEnvio(precios), limits.perOrderLimitG),
       // El piso del envío y la zona que le corresponde a su código postal, para que el socio lo sepa
       // antes de armar el pedido y no al confirmar.
       minimoEnvioG: precios.minimoEnvioG,
@@ -193,6 +195,8 @@ async function readPortalOverview(memberId: string) {
     aporteEstimadoTope: aportePorGramo == null ? null : round2(aportePorGramo * tope),
     pickups: pickups.map((p) => ({
       id: p.id,
+      pagoComunId: p.pagoComunId,
+      numeroPaquete: p.numeroPaquete,
       grams: Number(p.grams),
       status: p.status,
       createdAt: p.createdAt.toISOString(),
@@ -229,6 +233,7 @@ export async function createPickup(input: {
   grams: number;
   /** RETIRO (default) trae turno; ENVIO viaja al domicilio; SUCURSAL va a la sucursal de Andreani. */
   mode?: ModoEntrega;
+  intento?: string;
   dayKey?: string;
   startMin?: number;
   zona?: string;
@@ -248,8 +253,20 @@ export async function createPickup(input: {
   const esEnvio = esDespacho(modo);
   const precios = preciosDeClub(club);
 
+  const idIntento = input.intento && esEnvio ? createHash("sha256")
+    .update(JSON.stringify([input.memberId, input.intento, input.mode, input.grams, input.items, input.zona, input.direccion, input.notes]))
+    .digest("hex") : undefined;
   return prisma.$transaction(
     async (tx) => {
+      if (idIntento) {
+        const previo = await tx.pickupRequest.findUnique({ where: { id: idIntento }, include: { items: true } });
+        if (previo) {
+          const paquetes = previo.pagoComunId
+            ? await tx.pickupRequest.findMany({ where: { pagoComunId: previo.id }, select: { id: true, grams: true }, orderBy: { numeroPaquete: "asc" } })
+            : [previo];
+          return { pickup: previo, paquetes, appointment: null };
+        }
+      }
       const member = await tx.member.findUnique({ where: { id: input.memberId } });
       if (!member) throw notFound("Socio inexistente");
 
@@ -300,7 +317,7 @@ export async function createPickup(input: {
       let cepaPorId = new Map<string, string>();
       if (items.length) {
         const suma = round2(items.reduce((a, i) => a + i.grams, 0));
-        if (Math.abs(suma - round2(input.grams)) > 0.011)
+        if (suma !== round2(input.grams))
           throw badRequest(
             "ITEMS_NO_CIERRAN",
             "Los gramos de las variedades no coinciden con el total del pedido. Volvé a armarlo.",
@@ -324,28 +341,18 @@ export async function createPickup(input: {
       // dos socios no pueden reservar el mismo saldo (R04 del REA).
       const reservado = round2(Number(reservadoGlobal._sum.grams ?? 0));
       const stock = round2(Math.max(0, stockFisico - reservado));
-      const decision = evaluatePickup({
-        grams: input.grams,
-        memberActive: member.status === "ACTIVO",
-        reprocannOk: limits.reprocannOk,
-        monthLimitG: limits.monthLimitG,
-        monthUsedG: usage.monthGrams,
-        pendingGrams,
-        perOrderLimitG: limits.perOrderLimitG,
-        dayUsedG: usage.dayGrams,
-        stockG: stock,
-      });
-      if (!decision.ok) throw unprocessable(decision.code, decision.message);
-
+      const capacidad = Math.min(MAX_GRAMOS_PAQUETE, gramosPorEnvio(precios), limits.perOrderLimitG);
+      const paquetes = esEnvio ? armarPaquetes(input.grams, items, capacidad) : [{ grams: input.grams, items }];
+      if (!paquetes.length) throw badRequest("PAQUETE_INVALIDO", "Revisá los gramos y la capacidad de envío.");
       // El envío tiene sus propias condiciones: zona del club, dirección y tope por caja.
       let envio: { costoArs: number; demora: string; transportista?: string } | null = null;
       if (esEnvio) {
         const decisionEnvio = evaluateEnvio({
-          grams: input.grams,
+          grams: paquetes[0].grams,
           direccion: input.direccion ?? "",
           zona: input.zona ?? "",
           zonas: precios.envios,
-          topeEnvioG: gramosPorEnvio(precios),
+          topeEnvioG: Math.min(MAX_GRAMOS_PAQUETE, gramosPorEnvio(precios), limits.perOrderLimitG),
         });
         if (!decisionEnvio.ok) throw unprocessable(decisionEnvio.code, decisionEnvio.message);
         const falta = faltaParaMinimo(input.grams, precios.minimoEnvioG);
@@ -423,60 +430,82 @@ export async function createPickup(input: {
       }
 
       const aportePorGramo = club.aportePorGramo == null ? null : new Prisma.Decimal(Number(club.aportePorGramo).toFixed(2));
-      const pickup = await tx.pickupRequest.create({
-        data: {
-          memberId: member.id,
-          grams: new Prisma.Decimal(input.grams.toFixed(2)),
-          status: "SOLICITADA",
-          appointmentId: appointment?.id ?? null,
-          deliveryMode: modo,
-          deliveryAddress: esEnvio ? (input.direccion ?? "").trim() : null,
-          deliveryZona: esEnvio ? (input.zona ?? null) : null,
-          deliveryDemora: envio?.demora ?? null,
-          deliveryTransportista: envio?.transportista ?? null,
-          deliveryCostoArs: envio ? new Prisma.Decimal(envio.costoArs.toFixed(2)) : null,
-          aportePorGramo,
-          aporteEstimado: aportePorGramo == null ? null : new Prisma.Decimal(round2(Number(aportePorGramo) * input.grams).toFixed(2)),
-          limitSnapshot: {
-            checkedAt: new Date().toISOString(),
-            mode: modo,
-            ...(envio ? { envio: { zona: input.zona, costoArs: envio.costoArs, demora: envio.demora } } : {}),
-            grams: input.grams,
-            monthLimitG: limits.monthLimitG,
-            monthUsedG: usage.monthGrams,
-            pendingGrams,
-            perOrderLimitG: limits.perOrderLimitG,
-            dayUsedG: usage.dayGrams,
-            stockG: stock,
-            stockFisicoG: stockFisico,
-            reservadoGlobalG: reservado,
-            remainingAfterG: decision.remainingAfterG,
-          } as Prisma.InputJsonValue,
-          notes: input.notes,
-          items: items.length
-            ? {
-                create: items.map((i) => ({
-                  strainId: i.strainId,
-                  strainName: cepaPorId.get(i.strainId) ?? "Variedad",
-                  grams: new Prisma.Decimal(i.grams.toFixed(2)),
-                })),
-              }
-            : undefined,
-        },
-        include: { items: true },
-      });
+      const grupo = paquetes.length > 1 ? idIntento ?? randomUUID() : null;
+      const creados = [];
+      let yaReservado = 0;
+      for (const [indice, paquete] of paquetes.entries()) {
+        const decision = evaluatePickup({
+          grams: paquete.grams,
+          memberActive: member.status === "ACTIVO",
+          reprocannOk: limits.reprocannOk,
+          monthLimitG: limits.monthLimitG,
+          monthUsedG: usage.monthGrams,
+          pendingGrams: round2(pendingGrams + yaReservado),
+          perOrderLimitG: esEnvio ? capacidad : limits.perOrderLimitG,
+          dayUsedG: usage.dayGrams,
+          stockG: round2(stock - yaReservado),
+        });
+        if (!decision.ok) throw unprocessable(decision.code, decision.message);
 
-      await tx.auditLog.create({
-        data: {
-          actorId: null,
-          action: "PICKUP_CREATE",
-          entity: "PickupRequest",
-          entityId: pickup.id,
-          payload: { memberId: member.id, grams: input.grams, dayKey: input.dayKey, startMin: input.startMin },
-        },
-      });
+        const pickup = await tx.pickupRequest.create({
+          data: {
+            memberId: member.id,
+            id: indice === 0 ? grupo ?? idIntento : undefined,
+            ...(grupo ? { pagoComunId: grupo, numeroPaquete: indice + 1 } : {}),
+            grams: new Prisma.Decimal(paquete.grams.toFixed(2)),
+            status: "SOLICITADA",
+            appointmentId: appointment?.id ?? null,
+            deliveryMode: modo,
+            deliveryAddress: esEnvio ? (input.direccion ?? "").trim() : null,
+            deliveryZona: esEnvio ? (input.zona ?? null) : null,
+            deliveryDemora: envio?.demora ?? null,
+            deliveryTransportista: envio?.transportista ?? null,
+            deliveryCostoArs: envio ? new Prisma.Decimal(envio.costoArs.toFixed(2)) : null,
+            aportePorGramo,
+            aporteEstimado: aportePorGramo == null ? null : new Prisma.Decimal(round2(Number(aportePorGramo) * paquete.grams).toFixed(2)),
+            limitSnapshot: {
+              checkedAt: new Date().toISOString(),
+              mode: modo,
+              ...(envio ? { envio: { zona: input.zona, costoArs: envio.costoArs, demora: envio.demora } } : {}),
+              grams: paquete.grams,
+              monthLimitG: limits.monthLimitG,
+              monthUsedG: usage.monthGrams,
+              pendingGrams: round2(pendingGrams + yaReservado),
+              perOrderLimitG: esEnvio ? capacidad : limits.perOrderLimitG,
+              dayUsedG: usage.dayGrams,
+              stockG: round2(stock - yaReservado),
+              stockFisicoG: stockFisico,
+              reservadoGlobalG: reservado,
+              remainingAfterG: decision.remainingAfterG,
+            } as Prisma.InputJsonValue,
+            notes: input.notes,
+            items: paquete.items.length
+              ? {
+                  create: paquete.items.map((i) => ({
+                    strainId: i.strainId,
+                    strainName: cepaPorId.get(i.strainId) ?? "Variedad",
+                    grams: new Prisma.Decimal(i.grams.toFixed(2)),
+                  })),
+                }
+              : undefined,
+          },
+          include: { items: true },
+        });
 
-      return { pickup, appointment };
+        await tx.auditLog.create({
+          data: {
+            actorId: null,
+            action: "PICKUP_CREATE",
+            entity: "PickupRequest",
+            entityId: pickup.id,
+            payload: { memberId: member.id, grams: paquete.grams, dayKey: input.dayKey, startMin: input.startMin },
+          },
+        });
+
+        yaReservado = round2(yaReservado + paquete.grams);
+        creados.push(pickup);
+      }
+      return { pickup: creados[0], paquetes: creados, appointment };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 },
   );
@@ -488,6 +517,28 @@ export async function cancelPickup(input: { id: string; actorId: string | null; 
   if (input.memberId && pickup.memberId !== input.memberId) throw notFound("Reserva inexistente");
   if (!OPEN_STATUSES.includes(pickup.status as (typeof OPEN_STATUSES)[number])) {
     throw conflict("PICKUP_NOT_OPEN", "Esa reserva ya está cerrada.");
+  }
+
+  if (pickup.pagoComunId) {
+    if (!input.reason.trim()) throw unprocessable("CANCEL_REASON_REQUIRED", "Indicá el motivo de la cancelación.");
+    const grupo = pickup.pagoComunId;
+    return prisma.$transaction(async (tx) => {
+      const hermanos = await tx.pickupRequest.findMany({
+        where: { pagoComunId: grupo },
+        select: { id: true, status: true, shipmentItem: { select: { shipment: { select: { status: true } } } } },
+      });
+      if (hermanos.some((p) => !OPEN_STATUSES.some((estado) => estado === p.status) ||
+          (p.shipmentItem && p.shipmentItem.shipment.status !== "CANCELADO")))
+        throw conflict("GRUPO_EN_DESPACHO", "Algún paquete ya está cerrado o en un traslado. Revisá los despachos del grupo antes de cancelar.");
+      await tx.pickupRequest.updateMany({ where: { pagoComunId: grupo }, data: {
+        status: "CANCELADA", canceledAt: new Date(), cancelReason: input.reason.trim(),
+      } });
+      await tx.auditLog.createMany({ data: hermanos.map((p) => ({
+        action: "PICKUP_CANCEL", actorId: input.actorId, entity: "PickupRequest", entityId: p.id,
+        payload: { reason: input.reason.trim(), pagoComunId: grupo },
+      })) });
+      return tx.pickupRequest.findUniqueOrThrow({ where: { id: pickup.id } });
+    }, { isolationLevel: "Serializable" });
   }
 
   // Una reserva cargada en un traslado no se cancela por acá: si el paquete ya viaja, liberar el
@@ -578,6 +629,7 @@ async function runExpire(): Promise<{ vencidos: number }> {
       createdAt: true,
       appointmentId: true,
       shipmentItem: { select: { id: true } },
+      pagoComun: { select: { paymentProofs: { select: { status: true }, orderBy: { createdAt: "asc" } } } },
       paymentProofs: { select: { status: true }, orderBy: { createdAt: "asc" } },
     },
   });
@@ -586,7 +638,7 @@ async function runExpire(): Promise<{ vencidos: number }> {
   let vencidos = 0;
 
   for (const p of abiertos) {
-    const ultimo = p.paymentProofs[p.paymentProofs.length - 1] ?? null;
+    const ultimo = (p.pagoComun?.paymentProofs ?? p.paymentProofs).at(-1) ?? null;
     const r = vencimiento({
       status: p.status,
       pago: (ultimo?.status ?? "PENDIENTE") as EstadoParaVencer["pago"],
@@ -660,56 +712,59 @@ export async function listPickups() {
  * El mostrador sólo puede CONFIRMAR una reserva (o cancelarla con motivo).
  * "Retirada" no es un botón: lo marca la entrega real, en la misma transacción.
  */
-export async function confirmPickup(input: {
+type Confirmacion = {
   id: string;
   actorId: string;
   /** Excepción de ADMIN: confirmar sabiendo que el comprobante falta, con el motivo por escrito. */
   sinComprobante?: { rol: string; motivo: string } | null;
-}) {
-  return prisma.$transaction(async (tx) => {
-    const pickup = await tx.pickupRequest.findUnique({ where: { id: input.id } });
-    if (!pickup) throw notFound("Reserva inexistente");
-    if (pickup.status !== "SOLICITADA") throw conflict("PICKUP_NOT_PENDING", "Esa reserva ya fue confirmada o cerrada.");
+};
+export function confirmPickup(input: Confirmacion) {
+  return prisma.$transaction((tx) => confirmarEnTransaccion(tx, input));
+}
 
-    // Sin comprobante no se confirma: el club estaría dando por pagado un aporte que no puede rendir.
-    // Un comprobante rechazado tampoco cuenta; hay que subir uno nuevo.
-    const comprobante = await tx.paymentProof.findFirst({
-      where: { pickupId: pickup.id, status: { in: ["EN_REVISION", "APROBADO"] } },
-      select: { id: true },
-    });
-    if (!comprobante) {
-      // La excepción no es «un botón para saltear»: exige ADMIN, motivo escrito y queda en la auditoría.
-      const forzado = input.sinComprobante;
-      if (!puedeConfirmarSinComprobante(forzado?.rol, forzado?.motivo)) {
-        throw conflict(
-          "SIN_COMPROBANTE",
-          "El pedido no tiene comprobante de la transferencia. Pedile al socio que lo suba antes de confirmar.",
-        );
-      }
-    }
-    const updated = await tx.pickupRequest.update({
-      where: { id: pickup.id },
-      data: { status: "CONFIRMADA", confirmedAt: new Date() },
-    });
-    if (pickup.appointmentId) {
-      const appt = await tx.appointment.findUnique({ where: { id: pickup.appointmentId }, select: { status: true } });
-      if (appt?.status === "PENDIENTE")
-        await tx.appointment.update({ where: { id: pickup.appointmentId }, data: { status: "CONFIRMADO", operatorId: input.actorId } });
-    }
-    await tx.auditLog.create({
-      data: { actorId: input.actorId, action: "PICKUP_CONFIRM", entity: "PickupRequest", entityId: pickup.id },
-    });
-    if (!comprobante) {
-      await tx.auditLog.create({
-        data: {
-          actorId: input.actorId,
-          action: "PICKUP_CONFIRM_SIN_COMPROBANTE",
-          entity: "PickupRequest",
-          entityId: pickup.id,
-          payload: { motivo: input.sinComprobante?.motivo?.trim() ?? null },
-        },
-      });
-    }
-    return updated;
+export async function confirmarEnTransaccion(tx: Prisma.TransactionClient, input: Confirmacion) {
+  const pickup = await tx.pickupRequest.findUnique({ where: { id: input.id } });
+  if (!pickup) throw notFound("Reserva inexistente");
+  if (pickup.status !== "SOLICITADA") throw conflict("PICKUP_NOT_PENDING", "Esa reserva ya fue confirmada o cerrada.");
+
+  // Sin comprobante no se confirma: el club estaría dando por pagado un aporte que no puede rendir.
+  // Un comprobante rechazado tampoco cuenta; hay que subir uno nuevo.
+  const comprobante = await tx.paymentProof.findFirst({
+    where: { pickupId: pickup.pagoComunId ?? pickup.id, status: { in: ["EN_REVISION", "APROBADO"] } },
+    select: { id: true },
   });
+  if (!comprobante) {
+    // La excepción no es «un botón para saltear»: exige ADMIN, motivo escrito y queda en la auditoría.
+    const forzado = input.sinComprobante;
+    if (!puedeConfirmarSinComprobante(forzado?.rol, forzado?.motivo)) {
+      throw conflict(
+        "SIN_COMPROBANTE",
+        "El pedido no tiene comprobante de la transferencia. Pedile al socio que lo suba antes de confirmar.",
+      );
+    }
+  }
+  const updated = await tx.pickupRequest.update({
+    where: { id: pickup.id },
+    data: { status: "CONFIRMADA", confirmedAt: new Date() },
+  });
+  if (pickup.appointmentId) {
+    const appt = await tx.appointment.findUnique({ where: { id: pickup.appointmentId }, select: { status: true } });
+    if (appt?.status === "PENDIENTE")
+      await tx.appointment.update({ where: { id: pickup.appointmentId }, data: { status: "CONFIRMADO", operatorId: input.actorId } });
+  }
+  await tx.auditLog.create({
+    data: { actorId: input.actorId, action: "PICKUP_CONFIRM", entity: "PickupRequest", entityId: pickup.id },
+  });
+  if (!comprobante) {
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        action: "PICKUP_CONFIRM_SIN_COMPROBANTE",
+        entity: "PickupRequest",
+        entityId: pickup.id,
+        payload: { motivo: input.sinComprobante?.motivo?.trim() ?? null },
+      },
+    });
+  }
+  return updated;
 }

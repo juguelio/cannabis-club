@@ -67,6 +67,8 @@ type Overview = {
     status: string;
     createdAt: string;
     pickupLabel: string | null;
+    pagoComunId: string | null;
+    numeroPaquete: number | null;
     aporteEstimado: number | null;
     cancelReason: string | null;
     deliveryMode?: ModoEntrega;
@@ -475,6 +477,7 @@ export function MemberPortal({
                       ) : (
                         <span>{p.pickupLabel ? `Turno: ${p.pickupLabel.replace(" · ", " a las ")}` : "Sin turno asignado"}</span>
                       )}
+                      {p.numeroPaquete && <span>Paquete {p.numeroPaquete} · pago compartido</span>}
                       {p.aporteEstimado != null ? (
                         <span>
                           {p.status === "RETIRADA" && !esDespacho(p.deliveryMode) ? "Aporte" : "Aporte estimado"}{" "}
@@ -490,7 +493,9 @@ export function MemberPortal({
                       </div>
                     ) : null}
                     {/* El aporte se transfiere y el comprobante cierra el pedido: sin eso el club no lo confirma. */}
-                    {["SOLICITADA", "CONFIRMADA"].includes(p.status) && p.aporteEstimado != null ? (
+                    {p.pagoComunId && isOpen ? (
+                      <Link className="enlace-chico" href={`/portal/pedido/pago/${p.pagoComunId}`}>Ver pago de todos los paquetes</Link>
+                    ) : ["SOLICITADA", "CONFIRMADA"].includes(p.status) && p.aporteEstimado != null ? (
                       <ComprobantePago
                         pickupId={p.id}
                         aporteEstimado={p.aporteEstimado}
@@ -565,7 +570,7 @@ export function MemberPortal({
         open={cancelId != null}
         onClose={() => setCancelId(null)}
         title="Cancelar la reserva"
-        description="Los gramos vuelven a tu saldo del mes y el horario se libera."
+        description={data.pickups.find((p) => p.id === cancelId)?.pagoComunId ? "Se cancelan todos los paquetes de este pago y los gramos vuelven a tu saldo." : "Los gramos vuelven a tu saldo del mes y el horario se libera."}
         confirmLabel="Cancelar reserva"
         reasonLabel="¿Querés contarle al club por qué? (opcional)"
         reasonRequired={false}

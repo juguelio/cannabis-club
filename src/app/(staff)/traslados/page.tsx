@@ -27,9 +27,9 @@ export default async function ShipmentsPage() {
     // Lo que el socio pidió enviar desde el portal y todavía no salió.
     prisma.pickupRequest.findMany({
       // Sucursal y domicilio se despachan igual: las dos esperan traslado.
-      where: { deliveryMode: { in: ["ENVIO", "SUCURSAL"] }, status: { in: ["SOLICITADA", "CONFIRMADA"] } },
+      where: { shipmentItem: null, deliveryMode: { in: ["ENVIO", "SUCURSAL"] }, status: { in: ["SOLICITADA", "CONFIRMADA"] } },
       orderBy: { createdAt: "asc" },
-      include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true } } },
+      include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true } }, pagoComun: { select: { _count: { select: { paquetes: true } } } } },
     }),
     prisma.shipment.findMany({ where: { status: "PREPARACION" }, select: { id: true, code: true }, orderBy: { createdAt: "desc" } }),
     prisma.batch.findMany({
@@ -48,6 +48,7 @@ export default async function ShipmentsPage() {
     .filter((b) => b.available > 0);
   const envios = pedidos.map((p) => ({
     id: p.id,
+    paquete: p.pagoComun ? `Paquete ${p.numeroPaquete} de ${p.pagoComun._count.paquetes}` : null,
     memberId: p.memberId,
     memberName: `${p.member.lastName}, ${p.member.firstName}`,
     legajo: p.member.legajo,

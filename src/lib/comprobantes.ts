@@ -6,11 +6,11 @@ import { encryptDoc, decryptDoc, MAX_DOC_BYTES, sha256 } from "./docs-crypto";
 import {
   analizarMonto,
   estadoDePago,
-  esperadoDelPedido,
   puedeSubirComprobante,
   type EstadoPago,
 } from "./comprobante-rules";
-import { confirmPickup } from "./pickups";
+import { confirmarEnTransaccion } from "./pickups";
+import { importesPaquete, totalDelGrupo } from "./pago-paquetes";
 
 /**
  * Comprobante del aporte: el socio transfiere y sube la foto; el club lo mira y decide.
@@ -48,8 +48,12 @@ export async function subirComprobante(input: {
   if (input.monto != null && (!Number.isFinite(input.monto) || input.monto <= 0))
     throw badRequest("MONTO_INVALIDO", "Poné el monto que transferiste, en pesos.");
 
+  const origen = await prisma.pickupRequest.findFirst({
+    where: { id: input.pickupId, memberId: input.memberId }, select: { pagoComunId: true },
+  });
+  if (!origen) throw notFound("Pedido inexistente");
   const pickup = await prisma.pickupRequest.findUnique({
-    where: { id: input.pickupId },
+    where: { id: origen.pagoComunId ?? input.pickupId },
     select: {
       id: true,
       memberId: true,
@@ -58,6 +62,7 @@ export async function subirComprobante(input: {
       aporteEstimado: true,
       deliveryMode: true,
       deliveryCostoArs: true,
+      paquetes: { select: importesPaquete },
       paymentProofs: { select: { status: true, createdAt: true } },
     },
   });
@@ -95,11 +100,7 @@ export async function subirComprobante(input: {
     throw err;
   }
 
-  const esperado = esperadoDelPedido({
-    aporte: pickup.aporteEstimado,
-    envio: pickup.deliveryCostoArs,
-    modo: pickup.deliveryMode,
-  });
+  const esperado = totalDelGrupo(pickup, pickup.paquetes);
 
   await audit({
     actorId: input.actorId,
@@ -134,57 +135,56 @@ export async function decidirComprobante(input: {
   motivo?: string | null;
   ip?: string | null;
 }) {
-  const proof = await prisma.paymentProof.findUnique({
-    where: { id: input.id },
-    select: {
-      id: true,
-      status: true,
-      pickupId: true,
-      montoArs: true,
-      pickup: { select: { id: true, status: true, memberId: true, grams: true, aporteEstimado: true } },
-    },
-  });
-  if (!proof) throw notFound("Comprobante inexistente");
-  if (proof.status !== "EN_REVISION")
-    throw conflict("COMPROBANTE_YA_RESUELTO", "Ese comprobante ya fue aprobado o rechazado.");
+  return prisma.$transaction(async (tx) => {
+    const proof = await tx.paymentProof.findUnique({
+      where: { id: input.id },
+      select: {
+        id: true,
+        status: true,
+        pickupId: true,
+        montoArs: true,
+        pickup: { select: { id: true, status: true, pagoComunId: true } },
+      },
+    });
+    if (!proof) throw notFound("Comprobante inexistente");
+    if (proof.status !== "EN_REVISION")
+      throw conflict("COMPROBANTE_YA_RESUELTO", "Ese comprobante ya fue aprobado o rechazado.");
 
-  const motivo = input.motivo?.trim() || null;
-  // Rechazar sin decir por qué deja al socio subiendo la misma foto otra vez.
-  if (input.decision === "RECHAZAR" && (!motivo || motivo.length < 5))
-    throw badRequest("MOTIVO_REQUERIDO", "Contá por qué se rechaza: el socio lo va a leer.");
+    const motivo = input.motivo?.trim() || null;
+    // Rechazar sin decir por qué deja al socio subiendo la misma foto otra vez.
+    if (input.decision === "RECHAZAR" && (!motivo || motivo.length < 5))
+      throw badRequest("MOTIVO_REQUERIDO", "Contá por qué se rechaza: el socio lo va a leer.");
 
-  const actualizado = await prisma.paymentProof.update({
-    where: { id: proof.id },
-    data: {
-      status: input.decision === "APROBAR" ? "APROBADO" : "RECHAZADO",
-      reviewedById: input.actorId,
-      reviewedAt: new Date(),
-      motivo: input.decision === "RECHAZAR" ? motivo : null,
-    },
-    select: PROOF_SELECT,
-  });
+    const actualizado = await tx.paymentProof.update({
+      where: { id: proof.id, status: "EN_REVISION" },
+      data: {
+        status: input.decision === "APROBAR" ? "APROBADO" : "RECHAZADO",
+        reviewedById: input.actorId,
+        reviewedAt: new Date(),
+        motivo: input.decision === "RECHAZAR" ? motivo : null,
+      },
+      select: PROOF_SELECT,
+    });
 
-  await audit({
-    actorId: input.actorId,
-    action: input.decision === "APROBAR" ? "PAYMENT_PROOF_APPROVE" : "PAYMENT_PROOF_REJECT",
-    entity: "PaymentProof",
-    entityId: proof.id,
-    ip: input.ip ?? null,
-    payload: { pickupId: proof.pickupId, monto: proof.montoArs ? Number(proof.montoArs) : null, motivo },
-  });
-
-  // Aprobar el comprobante confirma el pedido: es la misma transición de siempre, sin inventar otra.
-  let confirmado = false;
-  if (input.decision === "APROBAR" && proof.pickup.status === "SOLICITADA") {
-    try {
-      await confirmPickup({ id: proof.pickupId, actorId: input.actorId });
-      confirmado = true;
-    } catch (err) {
-      if ((err as { code?: string }).code !== "PICKUP_NOT_PENDING") throw err;
+    await tx.auditLog.create({ data: {
+      actorId: input.actorId,
+      action: input.decision === "APROBAR" ? "PAYMENT_PROOF_APPROVE" : "PAYMENT_PROOF_REJECT",
+      entity: "PaymentProof",
+      entityId: proof.id,
+      ip: input.ip ?? null,
+      payload: { pickupId: proof.pickupId, monto: proof.montoArs ? Number(proof.montoArs) : null, motivo },
+    } });
+    let confirmado = false;
+    if (input.decision === "APROBAR") {
+      const pendientes = await tx.pickupRequest.findMany({
+        where: { ...(proof.pickup.pagoComunId ? { pagoComunId: proof.pickupId } : { id: proof.pickupId }), status: "SOLICITADA" },
+        select: { id: true },
+      });
+      for (const p of pendientes) await confirmarEnTransaccion(tx, { id: p.id, actorId: input.actorId });
+      confirmado = pendientes.length > 0;
     }
-  }
-
-  return { comprobante: actualizado, confirmado };
+    return { comprobante: actualizado, confirmado };
+  }, { isolationLevel: "Serializable", timeout: 15000 });
 }
 
 /** La cola del club: comprobantes esperando decisión, con lo que hace falta para decidir. */
@@ -204,6 +204,7 @@ export async function comprobantesEnRevision() {
           deliveryCostoArs: true,
           deliveryZona: true,
           deliveryAddress: true,
+          paquetes: { select: importesPaquete },
           appointment: { select: { scheduledAt: true } },
           member: { select: { id: true, legajo: true, firstName: true, lastName: true, email: true, phone: true } },
         },
@@ -212,20 +213,17 @@ export async function comprobantesEnRevision() {
   });
 
   return proofs.map((p) => {
-    const esperado = esperadoDelPedido({
-      aporte: p.pickup.aporteEstimado,
-      envio: p.pickup.deliveryCostoArs,
-      modo: p.pickup.deliveryMode,
-    });
+    const { paquetes, ...pickup } = p.pickup;
+    const esperado = totalDelGrupo(pickup, paquetes);
     const monto = p.montoArs ? Number(p.montoArs) : null;
     return {
       ...p,
       montoArs: monto,
       pickup: {
-        ...p.pickup,
-        grams: Number(p.pickup.grams),
-        aporteEstimado: p.pickup.aporteEstimado ? Number(p.pickup.aporteEstimado) : null,
-        deliveryCostoArs: p.pickup.deliveryCostoArs ? Number(p.pickup.deliveryCostoArs) : null,
+        ...pickup,
+        grams: paquetes.length ? paquetes.reduce((n, item) => n + Number(item.grams), 0) : Number(pickup.grams),
+        aporteEstimado: esperado.aporte,
+        deliveryCostoArs: esperado.envio,
       },
       // El desglose va con el número: la cola mostraba «declaró $224 de $199» sobre un pago perfecto.
       esperado,
@@ -257,16 +255,10 @@ export async function comprobanteParaVer(input: { id: string; actorId: string; i
 /** Estado de pago de los pedidos de un socio, para mostrarlo en el portal sin traer los archivos. */
 export async function estadosDePagoPorPedido(pickupIds: string[]): Promise<Map<string, EstadoPago>> {
   if (!pickupIds.length) return new Map();
-  const proofs = await prisma.paymentProof.findMany({
-    where: { pickupId: { in: pickupIds } },
-    select: { pickupId: true, status: true, createdAt: true },
-    orderBy: { createdAt: "asc" },
+  const pedidos = await prisma.pickupRequest.findMany({
+    where: { id: { in: pickupIds } },
+    select: { id: true, paymentProofs: { select: { status: true, createdAt: true } },
+      pagoComun: { select: { paymentProofs: { select: { status: true, createdAt: true } } } } },
   });
-  const porPedido = new Map<string, { status: "EN_REVISION" | "APROBADO" | "RECHAZADO"; createdAt: Date }[]>();
-  for (const p of proofs) {
-    const lista = porPedido.get(p.pickupId) ?? [];
-    lista.push({ status: p.status, createdAt: p.createdAt });
-    porPedido.set(p.pickupId, lista);
-  }
-  return new Map([...porPedido.entries()].map(([id, lista]) => [id, estadoDePago(lista)]));
+  return new Map(pedidos.map((p) => [p.id, estadoDePago(p.pagoComun?.paymentProofs ?? p.paymentProofs)]));
 }

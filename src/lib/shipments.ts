@@ -80,13 +80,10 @@ export async function addShipmentItem(input: {
   if (!member) throw notFound("Socio inexistente");
   const batch = await prisma.batch.findUnique({ where: { id: input.batchId } });
   if (!batch) throw notFound("Lote inexistente");
-  if (shipment.items.some((i) => i.memberId === input.memberId && i.batchId === input.batchId)) {
-    throw conflict("ITEM_EXISTS", "Ese paciente ya tiene ese lote en este traslado.");
-  }
-
   // Si el ítem viene de un pedido de envío del portal, se verifica que sea del mismo socio,
   // que siga abierto y que los gramos coincidan: el envío cierra esa reserva, no otra.
   let pickupRequestId: string | null = null;
+  let pagoComunId: string | null = null;
   if (input.pickupRequestId) {
     const pedido = await prisma.pickupRequest.findUnique({ where: { id: input.pickupRequestId } });
     if (!pedido) throw notFound("Pedido de envío inexistente");
@@ -98,7 +95,14 @@ export async function addShipmentItem(input: {
         "PICKUP_GRAMOS",
         `El pedido es de ${Number(pedido.grams)} g y el ítem de ${input.grams} g: tienen que coincidir.`,
       );
+    pagoComunId = pedido.pagoComunId;
+    if (pagoComunId && shipment.items.some((item) => item.pagoComunId === pagoComunId))
+      throw conflict("PAQUETE_SEPARADO", "Ya hay un paquete de este pago en el traslado. Elegí otro traslado para despacharlo por separado.");
     pickupRequestId = pedido.id;
+  }
+
+  if (shipment.items.some((i) => i.memberId === input.memberId && i.batchId === input.batchId)) {
+    throw conflict("ITEM_EXISTS", "Ese paciente ya tiene ese lote en este traslado.");
   }
 
   return prisma.shipmentItem.create({
@@ -109,6 +113,7 @@ export async function addShipmentItem(input: {
       grams: input.grams,
       note: input.note ?? null,
       pickupRequestId,
+      pagoComunId,
     },
   });
 }
@@ -194,6 +199,8 @@ export async function deliverShipment(input: { id: string; actorId: string; ip?:
         notes: `Traslado ${shipment.code} a ${shipment.toAddress}`,
         operatorId: input.actorId,
         ip: input.ip ?? null,
+        // Dos paquetes hermanos pueden tener el mismo peso y lote. Cada ítem tiene su propia clave.
+        confirmDuplicate: Boolean(item.pagoComunId),
         idempotencyKey: `ship-${item.id}-${attempt}`,
         // Entregar el envío cierra el pedido del portal, igual que en el mostrador:
         // un pedido no pasa a RETIRADA si no nació de una entrega real.
@@ -245,7 +252,7 @@ export async function cancelShipment(input: { id: string; actorId: string; reaso
   const { updated, liberados } = await prisma.$transaction(async (tx) => {
     const libres = await tx.shipmentItem.updateMany({
       where: { shipmentId: shipment.id, pickupRequestId: { not: null } },
-      data: { pickupRequestId: null },
+      data: { pickupRequestId: null, pagoComunId: null },
     });
     const row = await tx.shipment.update({
       where: { id: input.id },

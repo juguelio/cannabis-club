@@ -17,6 +17,7 @@ export type PedidoParaPagar = {
   id: string;
   mode: ModoEntrega;
   grams: number;
+  pesosPaquetes: number[];
   aporte: number | null;
   envio: number;
   total: number;
@@ -104,6 +105,7 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         <p className="checkout-sub">
           {pedido.cuando ? `${pedido.cuando} · ` : ""}
           {g(pedido.grams)}
+          {pedido.pesosPaquetes.length > 1 && ` · Un pago por ${pedido.pesosPaquetes.length} paquetes (${pedido.pesosPaquetes.map(g).join(" + ")})`}
         </p>
       </div>
 
@@ -181,7 +183,7 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
 
       <div className="checkout-pie">
         <button type="button" className="enlace-chico" onClick={cancelar} disabled={busy}>
-          {busy ? "Cancelando…" : "Cancelar el pedido"}
+          {busy ? "Cancelando…" : pedido.pesosPaquetes.length > 1 ? "Cancelar todos los paquetes" : "Cancelar el pedido"}
         </button>
         <span className="cell-meta">
           Sin el comprobante el pedido no se cierra: si lo cancelás, el horario y los gramos vuelven a quedar disponibles.

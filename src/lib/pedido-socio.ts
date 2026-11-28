@@ -15,6 +15,7 @@ export type PedidoSocio = {
   status: string;
   mode: ModoEntrega;
   grams: number;
+  pesosPaquetes: number[];
   aporte: number | null;
   envio: number;
   total: number;
@@ -28,8 +29,10 @@ export type PedidoSocio = {
 };
 
 export async function pedidoDelSocio(id: string, memberId: string): Promise<PedidoSocio | null> {
+  const origen = await prisma.pickupRequest.findFirst({ where: { id, memberId }, select: { pagoComunId: true } });
+  if (!origen) return null;
   const p = await prisma.pickupRequest.findFirst({
-    where: { id, memberId },
+    where: { id: origen.pagoComunId ?? id, memberId },
     select: {
       id: true,
       status: true,
@@ -41,6 +44,9 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
       deliveryDemora: true,
       deliveryCostoArs: true,
       deliveryAddress: true,
+      paquetes: { orderBy: { numeroPaquete: "asc" }, select: {
+        grams: true, aporteEstimado: true, deliveryCostoArs: true, items: { select: { strainName: true, grams: true } },
+      } },
       createdAt: true,
       appointment: { select: { scheduledAt: true } },
       items: { select: { strainName: true, grams: true } },
@@ -50,8 +56,13 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
   if (!p) return null;
 
   const porGramo = p.aportePorGramo == null ? null : Number(p.aportePorGramo);
-  const aporte = p.aporteEstimado == null ? null : Number(p.aporteEstimado);
-  const envio = p.deliveryCostoArs == null ? 0 : Number(p.deliveryCostoArs);
+  const filas = p.paquetes.length ? p.paquetes : [p];
+  const aporte = p.aporteEstimado == null ? null : filas.reduce((n, fila) => n + Number(fila.aporteEstimado), 0);
+  const envio = filas.reduce((n, fila) => n + Number(fila.deliveryCostoArs), 0);
+  const variedades = new Map<string, number>();
+  for (const fila of filas) {
+    for (const item of fila.items) variedades.set(item.strainName, (variedades.get(item.strainName) ?? 0) + Number(item.grams));
+  }
   const ultimo = p.paymentProofs[p.paymentProofs.length - 1];
   const appt = p.appointment?.scheduledAt ?? null;
 
@@ -59,7 +70,8 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
     id: p.id,
     status: p.status,
     mode: p.deliveryMode as ModoEntrega,
-    grams: Number(p.grams),
+    grams: filas.reduce((n, fila) => n + Number(fila.grams), 0),
+    pesosPaquetes: filas.map((fila) => Number(fila.grams)),
     aporte,
     envio,
     total: Math.round(((aporte ?? 0) + envio) * 100) / 100,
@@ -69,10 +81,9 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
         ? `${p.deliveryZona}${p.deliveryDemora ? ` · ${p.deliveryDemora}` : ""}`
         : null,
     direccion: p.deliveryAddress,
-    items: p.items.map((i) => ({
-      nombre: i.strainName,
-      gramos: Number(i.grams),
-      monto: porGramo == null ? null : Math.round(porGramo * Number(i.grams) * 100) / 100,
+    items: Array.from(variedades, ([nombre, gramos]) => ({
+      nombre, gramos,
+      monto: porGramo == null ? null : Math.round(porGramo * gramos * 100) / 100,
     })),
     pago: estadoDePago(p.paymentProofs),
     pagoMotivo: ultimo?.motivo ?? null,

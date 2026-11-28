@@ -11,6 +11,7 @@ type Pedido = {
   id: string;
   memberId: string;
   memberName: string;
+  paquete: string | null;
   legajo: number;
   grams: number;
   zona: string | null;
@@ -63,6 +64,7 @@ export function EnvioPedidos({ pedidos, traslados, lotes }: { pedidos: Pedido[];
         <li key={p.id} style={{ display: "block" }}>
           <div className="flex items-center gap-2 flex-wrap">
             <b>{p.memberName}</b>
+            {p.paquete && <span className="chip">{p.paquete}</span>}
             <span className="cell-meta">legajo {p.legajo}</span>
             <span className="chip chip-brand">{g(p.grams)}</span>
             {p.zona ? <span className="chip">{p.zona}</span> : null}

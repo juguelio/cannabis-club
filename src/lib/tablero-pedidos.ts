@@ -55,6 +55,7 @@ export function columnaDelPedido(p: EntradaColumna): ColumnaTablero | null {
 
 export type PedidoTablero = {
   id: string;
+  paquete: string | null;
   columna: ColumnaTablero;
   mode: ModoEntrega;
   grams: number;

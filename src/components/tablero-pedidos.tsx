@@ -8,7 +8,7 @@ import { useToast } from "@/components/toast";
 import { ReasonDialog } from "@/components/dialog";
 import { COLUMNAS, type ColumnaTablero, type ParaPreparar, type PedidoTablero } from "@/lib/tablero-pedidos";
 import { detalleEsperado } from "@/lib/comprobante-rules";
-import { esDespacho, esSucursal } from "@/lib/entrega";
+import { esDespacho, esSucursal, tituloEntrega } from "@/lib/entrega";
 
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
@@ -121,7 +121,7 @@ export function TableroPedidos({
                     <button type="button" className="pedidos-fila" onClick={() => { setError(null); setAbierto(p.id); }}>
                       <span className="pedidos-socio">
                         <b>{p.member.nombre}</b>
-                        <small>Legajo {p.member.legajo}</small>
+                        <small>Legajo {p.member.legajo}{p.paquete && ` · ${p.paquete}`}</small>
                       </span>
                       <strong className="pedidos-gramos tnum">{g(p.grams)}</strong>
                       <span className="pedidos-entrega">
@@ -166,10 +166,10 @@ export function TableroPedidos({
 
             <div className="tablero-panel-body">
               <div className="tablero-linea">
-                <span>{sel.mode === "ENVIO" ? "Envío" : "Retiro"}</span>
+                <span>{tituloEntrega(sel.mode)}</span>
                 <b>{sel.cuando ?? "sin horario"}</b>
               </div>
-              {sel.mode === "ENVIO" && sel.direccion ? (
+              {esDespacho(sel.mode) && sel.direccion ? (
                 <div className="tablero-linea"><span>Dirección</span><b>{sel.direccion}</b></div>
               ) : null}
 
@@ -181,7 +181,7 @@ export function TableroPedidos({
                   </li>
                 ))}
                 <li className="cuenta-total">
-                  <span>Esperado</span>
+                  <span>{sel.paquete ? "Pago esperado por todos los paquetes" : "Esperado"}</span>
                   <span className="tnum">
                     {sel.esperado.esperado != null ? MONEY.format(sel.esperado.esperado) : "—"}
                   </span>

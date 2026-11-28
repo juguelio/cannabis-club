@@ -17,6 +17,7 @@ export default async function PedidoPage() {
 
   const data: CheckoutData = {
     tope: overview.tope,
+    topeRetiro: overview.topePorPedido,
     aportePorGramo: overview.club.aportePorGramo,
     minimoEnvioG: overview.club.minimoEnvioG ?? 0,
     topeEnvioG: overview.club.topeEnvioG,

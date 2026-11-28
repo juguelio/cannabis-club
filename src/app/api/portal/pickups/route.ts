@@ -7,7 +7,8 @@ import { dayKeyOf } from "@/lib/appointments";
 const Body = z.object({
   /** RETIRO pide día y horario; ENVIO y SUCURSAL piden zona y dirección, y no ocupan turno. */
   mode: z.enum(["RETIRO", "ENVIO", "SUCURSAL"]).default("RETIRO"),
-  grams: z.number().positive().max(500),
+  grams: z.number().positive().multipleOf(0.01).max(500),
+  intento: z.uuid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   startMin: z.number().int().min(0).max(24 * 60 - 1).optional(),
   zona: z.string().max(80).optional(),
@@ -15,7 +16,7 @@ const Body = z.object({
   notes: z.string().max(300).optional(),
   /** El combo por variedad. `grams` sigue siendo el total; esto dice de qué está hecho. */
   items: z
-    .array(z.object({ strainId: z.string().min(1), grams: z.number().positive().max(500) }))
+    .array(z.object({ strainId: z.string().min(1), grams: z.number().positive().multipleOf(0.01).max(500) }))
     .max(20)
     .optional(),
 });
@@ -24,10 +25,11 @@ export async function POST(req: Request) {
   try {
     const member = await requireMember();
     const body = Body.parse(await req.json());
-    const { pickup } = await createPickup({
+    const { pickup, paquetes } = await createPickup({
       memberId: member.memberId,
       grams: body.grams,
       mode: body.mode,
+      intento: body.intento,
       dayKey: body.date,
       startMin: body.startMin,
       zona: body.zona,
@@ -45,6 +47,7 @@ export async function POST(req: Request) {
           zona: pickup.deliveryZona,
           costoEnvioArs: pickup.deliveryCostoArs == null ? null : Number(pickup.deliveryCostoArs),
         },
+        paquetes: paquetes.map((p) => ({ id: p.id, grams: Number(p.grams) })),
         overview: await portalOverview(member.memberId),
         today: dayKeyOf(new Date()),
       },

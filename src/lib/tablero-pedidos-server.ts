@@ -2,13 +2,18 @@ import { prisma } from "./db";
 import { dayKeyOf, labelOf } from "./appointments";
 import type { ModoEntrega } from "./entrega";
 import { expireStale } from "./pickups";
-import { esperadoDelPedido } from "./comprobante-rules";
+import { importesPaquete, totalDelGrupo } from "./pago-paquetes";
 import {
   columnaDelPedido,
   type ColumnaTablero,
   type ParaPreparar,
   type PedidoTablero,
 } from "./tablero-pedidos";
+
+const pagos = {
+  select: { id: true, status: true, montoArs: true, motivo: true, createdAt: true },
+  orderBy: { createdAt: "asc" },
+} as const;
 
 const dosDecimales = (n: number) => Math.round(n * 100) / 100;
 
@@ -61,10 +66,9 @@ export async function tableroPedidos(): Promise<{
         },
       },
       items: { select: { strainName: true, grams: true } },
-      paymentProofs: {
-        select: { id: true, status: true, montoArs: true, createdAt: true, motivo: true },
-        orderBy: { createdAt: "asc" },
-      },
+      numeroPaquete: true,
+      pagoComun: { select: { paquetes: { select: importesPaquete }, paymentProofs: pagos } },
+      paymentProofs: pagos,
       shipmentItem: { select: { id: true, dispensationId: true, shipment: { select: { status: true } } } },
       dispensationId: true,
     },
@@ -72,7 +76,7 @@ export async function tableroPedidos(): Promise<{
 
   const pedidos: PedidoTablero[] = [];
   for (const p of rows) {
-    const ultimo = p.paymentProofs[p.paymentProofs.length - 1] ?? null;
+    const ultimo = (p.pagoComun?.paymentProofs ?? p.paymentProofs).at(-1) ?? null;
     const pago =
       ultimo == null
         ? "PENDIENTE"
@@ -121,11 +125,8 @@ export async function tableroPedidos(): Promise<{
             motivo: ultimo.motivo,
           }
         : null,
-      esperado: esperadoDelPedido({
-        aporte: p.aporteEstimado,
-        envio: p.deliveryCostoArs,
-        modo: p.deliveryMode,
-      }),
+      paquete: p.numeroPaquete ? `Paquete ${p.numeroPaquete} de ${p.pagoComun?.paquetes.length}` : null,
+      esperado: totalDelGrupo(p, p.pagoComun?.paquetes ?? []),
       direccion: p.deliveryAddress,
       zona: p.deliveryZona,
     });

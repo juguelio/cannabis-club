@@ -72,16 +72,18 @@ async function filas(memberId: string, seccion: Historial, pagina: number, admin
   const filtro = { where: { memberId }, take: porPagina + 1, skip: (pagina - 1) * porPagina };
   switch (seccion) {
     case "pedidos": {
+      const comprobantes = { orderBy: { createdAt: "desc" }, select: { id: true, status: true, createdAt: true, montoArs: true, motivo: true } } as const;
       const pedidos = await prisma.pickupRequest.findMany({ ...filtro, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: { id: true, createdAt: true, deliveryMode: true, status: true, grams: true, deliveryAddress: true, cancelReason: true,
           items: { select: { strainName: true, grams: true } }, aporteEstimado: true,
-          paymentProofs: { orderBy: { createdAt: "desc" }, select: { id: true, status: true, createdAt: true, montoArs: true, motivo: true } } } });
+          numeroPaquete: true, pagoComun: { select: { paymentProofs: comprobantes } }, paymentProofs: comprobantes } });
       return pedidos.map(p => <li key={p.id}><div><b>{p.deliveryMode === "ENVIO" ? "Envío a domicilio" : "Retiro en sede"} · {fmtGrams(p.grams)}</b>
         <div>{fmtDateTime(p.createdAt)} · {texto(p.status)} {p.cancelReason}</div>
         {p.deliveryAddress && <div>{p.deliveryAddress}</div>}
         {p.items.map((i, k) => <div key={k}>{i.strainName} · {fmtGrams(i.grams)}</div>)}
         {p.aporteEstimado != null && <div>Aporte estimado: {pesos.format(Number(p.aporteEstimado))}</div>}
-        {p.paymentProofs.map(c => <div key={c.id}><a href={`/api/comprobantes/${c.id}`} target="_blank" rel="noreferrer">Ver comprobante</a> · {texto(c.status)} · {fmtDateTime(c.createdAt)} {c.montoArs != null && pesos.format(Number(c.montoArs))} {c.motivo}</div>)}
+        {p.numeroPaquete && <div>Paquete {p.numeroPaquete} · pago compartido</div>}
+        {(p.pagoComun?.paymentProofs ?? p.paymentProofs).map(c => <div key={c.id}><a href={`/api/comprobantes/${c.id}`} target="_blank" rel="noreferrer">Ver comprobante</a> · {texto(c.status)} · {fmtDateTime(c.createdAt)} {c.montoArs != null && pesos.format(Number(c.montoArs))} {c.motivo}</div>)}
       </div></li>);
     }
     case "envios": {

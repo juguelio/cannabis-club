@@ -16,12 +16,15 @@ import { PasosPedido } from "@/components/checkout-pasos";
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
 
+import { avisoDePaquetes, pesosDePaquetes } from "@/lib/paquetes";
+
 export type ZonaEnvio = { zona: string; precioArs: number; demora: string; transportista?: string | null };
 export type CheckoutData = {
   tope: number;
   aportePorGramo: number | null;
   minimoEnvioG: number;
   topeEnvioG: number;
+  topeRetiro: number;
   envios: ZonaEnvio[];
   cobertura:
     | { estado: "CUBIERTA"; cp: string; zona: ZonaEnvio; aproximada: boolean; motivo: string }
@@ -118,14 +121,16 @@ export function CheckoutEntrega({
   const errorCp = revisados.cp && cp.length !== 4;
   const errorCalle = revisados.calle && calle.trim().length < 4;
   const entregaLista =
-    modo === "RETIRO" ? slot != null : Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4;
+    modo === "RETIRO" ? slot != null && total <= data.topeRetiro : Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4;
 
   const libre = slots.filter((s) => !s.past && !s.full);
   const proximo = libre[0] ?? null;
   const manana = libre.filter((s) => s.startMin < MEDIODIA);
   const tarde = libre.filter((s) => s.startMin >= MEDIODIA);
   // Sucursal paga la misma zona que el domicilio: el paquete viaja igual, cambia dónde se retira.
-  const costoEnvio = esDespacho(modo) ? (zonaElegida?.precioArs ?? 0) : 0;
+  const paquetes = pesosDePaquetes(total, data.topeEnvioG);
+  const aviso = esDespacho(modo) && avisoDePaquetes(total, data.topeEnvioG);
+  const costoEnvio = esDespacho(modo) ? (zonaElegida?.precioArs ?? 0) * paquetes.length : 0;
   const aporte = data.aportePorGramo != null ? data.aportePorGramo * total : null;
   const totalPagar = (aporte ?? 0) + costoEnvio;
 
@@ -145,6 +150,8 @@ export function CheckoutEntrega({
     }
   }
 
+  const [intento] = useState(() => globalThis.crypto?.randomUUID?.());
+
   async function continuar() {
     setBusy(true);
     setError(null);
@@ -154,6 +161,7 @@ export function CheckoutEntrega({
           esDespacho(modo)
             ? {
                 mode: modo,
+                intento,
                 grams: total,
                 items: aEnviar(items),
                 zona,
@@ -222,6 +230,8 @@ export function CheckoutEntrega({
         ))}
       </div>
 
+      {aviso && <p role="status" className="note">{aviso} Hacé una sola transferencia y subí un comprobante por el total.</p>}
+      {modo === "RETIRO" && total > data.topeRetiro && <p className="note">El retiro admite hasta {g(data.topeRetiro)}. Elegí envío o reducí la cantidad en tu carrito.</p>}
       {modo === "RETIRO" ? (
         <div className="checkout-bloque">
           <div>
@@ -427,7 +437,7 @@ export function CheckoutEntrega({
           <ul className="cuenta" style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
             <li><span>Aporte de cultivo</span><span className="tnum">{aporte != null ? MONEY.format(aporte) : "—"}</span></li>
             <li>
-              <span>{esSucursal(modo) ? "Envío a sucursal" : "Envío"} a {zonaElegida?.zona ?? "—"}</span><span className="tnum">{zonaElegida ? MONEY.format(zonaElegida.precioArs) : "—"}</span></li>
+              <span>{esSucursal(modo) ? "Envío a sucursal" : "Envío"} a {zonaElegida?.zona ?? "—"}</span><span className="tnum">{zonaElegida ? MONEY.format(costoEnvio) : "—"}</span></li>
             <li className="cuenta-total"><span>Total</span><span className="tnum">{zonaElegida ? MONEY.format(totalPagar) : "—"}</span></li>
           </ul>
         </div>

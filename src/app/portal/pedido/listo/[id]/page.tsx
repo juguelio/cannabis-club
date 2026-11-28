@@ -55,6 +55,7 @@ export default async function ListoPage({ params }: { params: Promise<{ id: stri
         </p>
       </div>
 
+      {pedido.pesosPaquetes.length > 1 && <p className="note">Tu comprobante cubre {pedido.pesosPaquetes.length} paquetes ({pedido.pesosPaquetes.join(" g + ")} g). Podés seguir cada pedido desde tu portal.</p>}
       <ol className="linea-tiempo" aria-label="Estado del pedido">
         <li className="hecho">
           <span className="linea-tiempo-punto"><Check aria-hidden size={12} /></span>

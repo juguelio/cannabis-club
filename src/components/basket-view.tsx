@@ -1,5 +1,6 @@
 "use client";
 
+import { avisoDePaquetes } from "@/lib/paquetes";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBasket, Trash2 } from "lucide-react";
 import { useCarrito } from "@/lib/carrito-cliente";
@@ -29,7 +30,7 @@ export function BasketView({
   const aporte = aportePorGramo != null ? aportePorGramo * total : null;
   const nombre = (id: string) => nombreDe[id] ?? "Variedad";
   const falta = faltaParaMinimo(total, minimoEnvioG);
-  const pasaTopeEnvio = total > topeEnvioG + 1e-9;
+  const aviso = avisoDePaquetes(total, topeEnvioG);
 
   return (
     <div className="basket-grid">
@@ -125,9 +126,9 @@ export function BasketView({
               </span>
             </p>
           ) : null}
-          {pasaTopeEnvio ? (
+          {aviso ? (
             <p className="note note-warn" style={{ margin: 0 }}>
-              <span>Por envío salen hasta {g(topeEnvioG)}. Si querés más, va en dos pedidos.</span>
+              <span>{aviso}</span>
             </p>
           ) : null}
 
