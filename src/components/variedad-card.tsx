@@ -42,7 +42,7 @@ export function VariedadCard({
   const enBasket = carrito?.gramos ?? 0;
 
   // Una cantidad rápida no se ofrece si no entra: ni por stock de la cepa ni por el tope del socio.
-  const disponibleParaSumar = carrito ? Math.min(carrito.restante, v.stockG) + enBasket : 0;
+  const disponibleParaSumar = carrito ? Math.min(carrito.restante + enBasket, v.stockG) : 0;
   const aporte = (gramos: number) =>
     carrito?.aportePorGramo != null ? MONEY.format(carrito.aportePorGramo * gramos) : null;
 
@@ -73,7 +73,7 @@ export function VariedadCard({
       <div className="vcard-body">
         <div className="vcard-top">
           <b className="vcard-nombre">{v.nombre}</b>
-          {v.disponible ? <span className="vcard-stock tnum">{Math.round(v.stockG)} g en stock</span> : null}
+          <span className="vcard-stock tnum">{v.stockG.toLocaleString("es-AR")} g disponibles para reservar</span>
         </div>
 
         <div className="vcard-datos">
@@ -118,7 +118,7 @@ export function VariedadCard({
                   type="button"
                   className="cart-step-btn"
                   onClick={() => carrito.onDelta(5)}
-                  disabled={!carrito.puedeSubir}
+                  disabled={!carrito.puedeSubir || enBasket + 5 > disponibleParaSumar}
                   aria-label={`Agregar 5 gramos de ${v.nombre}`}
                 >
                   <Plus aria-hidden size={14} />

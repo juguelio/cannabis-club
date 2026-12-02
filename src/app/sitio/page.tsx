@@ -285,7 +285,7 @@ export default async function SitioPage() {
                   Esto es lo que el club tiene cultivado hoy. No hay venta al público: cada socio retira su parte según su indicación y
                   el tope que fija la comisión. El estado se actualiza con el stock real.
                 </p>
-                <p className="s-note">Si una variedad figura sin stock, vuelve cuando se cierra la próxima cosecha.</p>
+                <p className="s-note">Los gramos disponibles ya descuentan las reservas de los socios.</p>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 16, marginTop: 28 }}>
                 {variedades.length ? (

@@ -54,7 +54,7 @@ describe("catálogo de variedades del socio", () => {
 
   it("dice cuánto hay y de qué lote sale, para poder rastrearlo", () => {
     const [v] = armarCatalogo([cepa("1", "Alfa")], new Map([["1", 278.456]]), new Map([["1", "L-2026-002"]]));
-    expect(v.stockG).toBe(278.5);
+    expect(v.stockG).toBe(278.46);
     expect(v.lote).toBe("L-2026-002");
   });
 

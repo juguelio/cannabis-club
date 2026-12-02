@@ -23,7 +23,7 @@ test.describe("portal", () => {
     await page.goto("/portal");
     await expect(page.locator("body")).toContainText(/Aporte de cultivo/i);
     await expect(page.locator("body")).toContainText("Lemon Haze");
-    await expect(page.locator("body")).toContainText(/en stock/);
+    await expect(page.locator("body")).toContainText(/disponibles para reservar/);
     await expect(page.getByRole("button", { name: /^5 g/ }).first()).toBeVisible();
   });
 

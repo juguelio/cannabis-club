@@ -9,7 +9,7 @@ import { irAlPago } from "../helpers";
 test("el portal se usa en el celular sin desbordar", async ({ page }) => {
   await page.goto("/portal", { waitUntil: "networkidle" });
   await expect(page.locator("body")).toContainText(/Variedades disponibles/);
-  await expect(page.locator("body")).toContainText(/en stock/);
+  await expect(page.locator("body")).toContainText(/disponibles para reservar/);
 
   const ancho = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, visible: window.innerWidth }));
   expect(ancho.scroll, "la pantalla no puede ser más ancha que el teléfono").toBeLessThanOrEqual(ancho.visible + 2);

@@ -45,7 +45,7 @@ export function armarCatalogo(
       thc: dosDecimales(s.thcPct),
       cbd: dosDecimales(s.cbdPct),
       disponible: (gramosPorCepa.get(s.id) ?? 0) > 0,
-      stockG: Math.max(0, Math.round((gramosPorCepa.get(s.id) ?? 0) * 10) / 10),
+      stockG: Math.max(0, dosDecimales(gramosPorCepa.get(s.id)) ?? 0),
       lote: lotePorCepa.get(s.id) ?? null,
       foto: (s.fotoVersion ?? 0) > 0 ? `/api/variedades/${s.id}/foto?v=${s.fotoVersion}` : null,
     }))

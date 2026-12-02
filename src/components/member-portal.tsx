@@ -358,11 +358,11 @@ export function MemberPortal({
 
               {sinStockVisible.length ? (
                 <div className="agotadas">
-                  <b>Próximas cosechas · sin stock ahora</b>
+                  <b>Sin gramos disponibles para reservar</b>
                   <ul>
                     {sinStockVisible.map((v) => (
                       <li key={v.id}>
-                        <span>{v.nombre}</span>
+                        <span>{v.nombre} · 0 g disponibles para reservar</span>
                         <small>
                           {[v.genetica, v.thc != null ? `THC ${v.thc} %` : null, v.cbd != null ? `CBD ${v.cbd} %` : null]
                             .filter(Boolean)
