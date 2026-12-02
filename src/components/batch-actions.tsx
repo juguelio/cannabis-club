@@ -10,8 +10,12 @@ export function BatchActions({ id, stage }: { id: string; stage: string }) {
   const [error, setError] = useState<string | null>(null);
 
   async function move(next: string) {
-    if (next === "CUARENTENA" && !reason.trim()) {
-      setError("Escribí el motivo de la cuarentena: después se audita.");
+    if ((next === "CUARENTENA" || next === "DESTRUIDO") && !reason.trim()) {
+      setError(
+        next === "DESTRUIDO"
+          ? "Escribí el motivo de la destrucción: queda en el libro de destrucciones."
+          : "Escribí el motivo de la cuarentena: después se audita.",
+      );
       return;
     }
     if (next === "DESTRUIDO" && !window.confirm("Marcar el lote como destruido. Esta acción queda auditada. ¿Seguir?")) return;
@@ -37,7 +41,7 @@ export function BatchActions({ id, stage }: { id: string; stage: string }) {
     <div className="flex flex-col gap-2">
       <input
         className="input"
-        placeholder="Motivo (obligatorio para cuarentena)"
+        placeholder="Motivo (obligatorio para cuarentena y destrucción)"
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
