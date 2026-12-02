@@ -24,6 +24,7 @@ export type PedidoSocio = {
   items: { nombre: string; gramos: number; monto: number | null }[];
   pago: EstadoPago;
   pagoMotivo: string | null;
+  enTraslado: boolean;
   createdAt: string;
 };
 
@@ -41,6 +42,7 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
       deliveryDemora: true,
       deliveryCostoArs: true,
       deliveryAddress: true,
+      shipmentItem: { select: { id: true } },
       createdAt: true,
       appointment: { select: { scheduledAt: true } },
       items: { select: { strainName: true, grams: true } },
@@ -76,6 +78,7 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
     })),
     pago: estadoDePago(p.paymentProofs),
     pagoMotivo: ultimo?.motivo ?? null,
+    enTraslado: !!p.shipmentItem,
     createdAt: p.createdAt.toISOString(),
   };
 }

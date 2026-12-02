@@ -2,7 +2,7 @@ import { route } from "@/lib/api";
 import { esCron, NO_AUTORIZADO } from "@/lib/cron";
 import { requireUser } from "@/lib/auth";
 import { expireStale } from "@/lib/pickups";
-import { HORAS_SIN_COMPROBANTE } from "@/lib/pedido-vencimiento";
+import { MINUTOS_SIN_COMPROBANTE } from "@/lib/pedido-vencimiento";
 
 /**
  * Vencimiento de pedidos: los que quedaron sin comprobante y las reservas que nadie vino a buscar.
@@ -15,17 +15,16 @@ export const GET = route(async (req) => {
   if (!esCron(req)) {
     return new Response(JSON.stringify(NO_AUTORIZADO), { status: 401, headers: { "Content-Type": "application/json" } });
   }
-  // `force`: el endpoint existe para que alguien lo apriete (o el cron), no para que el throttle lo saltee.
-  const r = await expireStale({ force: true });
-  return { ...r, horasSinComprobante: HORAS_SIN_COMPROBANTE, origen: "cron" };
+  const r = await expireStale();
+  return { ...r, horasSinComprobante: MINUTOS_SIN_COMPROBANTE / 60, minutosSinComprobante: MINUTOS_SIN_COMPROBANTE, origen: "cron" };
 });
 
 export const POST = route(async () => {
   await requireUser(["ADMIN"]);
-  const r = await expireStale({ force: true });
+  const r = await expireStale();
   return {
     ...r,
-    horasSinComprobante: HORAS_SIN_COMPROBANTE,
+    horasSinComprobante: MINUTOS_SIN_COMPROBANTE / 60, minutosSinComprobante: MINUTOS_SIN_COMPROBANTE,
     mensaje: r.vencidos === 0 ? "No había pedidos para vencer." : `Se vencieron ${r.vencidos} pedidos y se liberaron sus turnos.`,
   };
 });

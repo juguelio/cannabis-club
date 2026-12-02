@@ -10,7 +10,7 @@ import {
   puedeSubirComprobante,
   type EstadoPago,
 } from "./comprobante-rules";
-import { confirmPickup } from "./pickups";
+import { confirmPickup, vencerPedido } from "./pickups";
 
 /**
  * Comprobante del aporte: el socio transfiere y sube la foto; el club lo mira y decide.
@@ -48,32 +48,33 @@ export async function subirComprobante(input: {
   if (input.monto != null && (!Number.isFinite(input.monto) || input.monto <= 0))
     throw badRequest("MONTO_INVALIDO", "Poné el monto que transferiste, en pesos.");
 
-  const pickup = await prisma.pickupRequest.findUnique({
-    where: { id: input.pickupId },
-    select: {
-      id: true,
-      memberId: true,
-      status: true,
-      grams: true,
-      aporteEstimado: true,
-      deliveryMode: true,
-      deliveryCostoArs: true,
-      paymentProofs: { select: { status: true, createdAt: true } },
-    },
-  });
-  // Un socio no puede subir comprobantes de pedidos ajenos: se responde como si no existiera.
-  if (!pickup || pickup.memberId !== input.memberId) throw notFound("Pedido inexistente");
-
-  const estadoPago = estadoDePago(pickup.paymentProofs);
-  const permiso = puedeSubirComprobante({ pickupStatus: pickup.status, estadoPago });
-  if (!permiso.ok) throw conflict(permiso.codigo, permiso.mensaje);
-
   const { data, iv, tag } = encryptDoc(input.bytes);
   const huella = sha256(input.bytes);
 
-  let proof;
-  try {
-    proof = await prisma.paymentProof.create({
+  const resultado = await prisma.$transaction(async (tx) => {
+    const motivo = await vencerPedido(tx, input.pickupId, input.memberId);
+    if (motivo) return { vencido: true, motivo } as const;
+    const pickup = await tx.pickupRequest.findUnique({
+      where: { id: input.pickupId },
+      select: {
+        id: true,
+        memberId: true,
+        status: true,
+        grams: true,
+        aporteEstimado: true,
+        deliveryMode: true,
+        deliveryCostoArs: true,
+        paymentProofs: { select: { status: true, createdAt: true } },
+      },
+    });
+    // Un socio no puede subir comprobantes de pedidos ajenos: se responde como si no existiera.
+    if (!pickup || pickup.memberId !== input.memberId) throw notFound("Pedido inexistente");
+
+    const estadoPago = estadoDePago(pickup.paymentProofs);
+    const permiso = puedeSubirComprobante({ pickupStatus: pickup.status, estadoPago });
+    if (!permiso.ok) throw conflict(permiso.codigo, permiso.mensaje);
+
+    const proof = await tx.paymentProof.create({
       data: {
         pickupId: pickup.id,
         montoArs: input.monto,
@@ -88,12 +89,10 @@ export async function subirComprobante(input: {
       },
       select: PROOF_SELECT,
     });
-  } catch (err) {
-    // El índice único parcial (un comprobante en revisión por pedido) corta la carrera de dos subidas.
-    if ((err as { code?: string }).code === "P2002")
-      throw conflict("COMPROBANTE_EN_REVISION", "Ya hay un comprobante en revisión: esperá la respuesta del club.");
-    throw err;
-  }
+    return { vencido: false, pickup, proof } as const;
+  });
+  if (resultado.vencido) throw conflict("PEDIDO_VENCIDO", resultado.motivo);
+  const { pickup, proof } = resultado;
 
   const esperado = esperadoDelPedido({
     aporte: pickup.aporteEstimado,

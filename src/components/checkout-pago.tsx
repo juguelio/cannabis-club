@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
@@ -14,6 +14,7 @@ const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
 
 export type PedidoParaPagar = {
+  vence: number | null;
   id: string;
   mode: ModoEntrega;
   grams: number;
@@ -36,6 +37,11 @@ export type PedidoParaPagar = {
  */
 export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro: CobroClub }) {
   const router = useRouter();
+  useEffect(() => {
+    if (pedido.vence == null) return;
+    const timer = window.setTimeout(() => router.refresh(), Math.max(0, pedido.vence - Date.now()) + 250);
+    return () => window.clearTimeout(timer);
+  }, [pedido.vence, router]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
@@ -107,6 +113,13 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         </p>
       </div>
 
+      {pedido.vence != null && (
+        <p className="note note-warn">
+          Subí el comprobante antes de las {new Intl.DateTimeFormat("es-AR", {
+            hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "America/Argentina/Buenos_Aires",
+          }).format(pedido.vence)} (hora argentina). Al cumplirse los 15 minutos se liberan los gramos y el turno si todavía falta el comprobante.
+        </p>
+      )}
       <div className="cuenta-total-grande">
         <small>Transferí</small>
         <b className="tnum">{MONEY.format(pedido.total)}</b>

@@ -16,7 +16,7 @@ export const GET = route(async (req) => {
   }
   const resultado = await purgarDocumentosRechazadas();
   // Las pantallas vencen reservas como mucho cada 5 minutos por instancia; el cron diario lo garantiza.
-  await expireStale({ force: true });
+  await expireStale();
   return { ...resultado, dias: DIAS_RETENCION_RECHAZO, origen: "cron" };
 });
 

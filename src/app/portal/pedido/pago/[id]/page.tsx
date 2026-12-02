@@ -2,6 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { getMemberSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { leerCobro } from "@/lib/comprobante-rules";
+import { MINUTOS_SIN_COMPROBANTE } from "@/lib/pedido-vencimiento";
+import { expireStale } from "@/lib/pickups";
 import { pedidoDelSocio } from "@/lib/pedido-socio";
 import { esActivo, faltaComprobante } from "@/lib/pedidos-estado";
 import { CheckoutPago, type PedidoParaPagar } from "@/components/checkout-pago";
@@ -16,6 +18,7 @@ export default async function PagoPage({ params }: { params: Promise<{ id: strin
   if (session.mustChangePassword) redirect("/portal/clave");
 
   const { id } = await params;
+  await expireStale();
   const pedido = await pedidoDelSocio(id, session.memberId);
   if (!pedido) notFound();
 
@@ -28,6 +31,7 @@ export default async function PagoPage({ params }: { params: Promise<{ id: strin
   const cobro: CobroClub = leerCobro(club?.cobro);
 
   const paraPagar: PedidoParaPagar = {
+    vence: pedido.enTraslado ? null : new Date(pedido.createdAt).getTime() + MINUTOS_SIN_COMPROBANTE * 60000,
     id: pedido.id,
     mode: pedido.mode,
     grams: pedido.grams,
