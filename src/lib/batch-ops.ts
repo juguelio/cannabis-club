@@ -1,5 +1,8 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { conflict, notFound } from "./errors";
+import { conflict, notFound, unprocessable } from "./errors";
+import { evaluateStageChange, type Stage } from "./batch-rules";
+import { batchBalance } from "./dispensary";
 
 export const QUARANTINE_STAGES = ["CUARENTENA"] as const;
 
@@ -15,6 +18,31 @@ export async function setBatchStage(input: {
   if (batch.stage === input.stage) throw conflict("SAME_STAGE", "El lote ya está en esa etapa.");
 
   return prisma.$transaction(async (tx) => {
+    // Destruir un lote descarga su saldo en el libro append-only. Sin esto la etapa cambia, el
+    // lote deja de contar en `availableStock` y el saldo queda huérfano (pasó con L-122026-2).
+    const balance = await batchBalance(tx, batch.id);
+    const decision = evaluateStageChange({
+      from: batch.stage as Stage,
+      to: input.stage,
+      balanceG: balance,
+      reason: input.reason,
+    });
+    if (!decision.ok) throw unprocessable(decision.code, decision.message);
+
+    let destroyed = 0;
+    if (decision.destroyRemainderG > 0) {
+      destroyed = decision.destroyRemainderG;
+      await tx.stockMovement.create({
+        data: {
+          batchId: batch.id,
+          type: "DESTRUCCION",
+          grams: new Prisma.Decimal(destroyed.toFixed(2)),
+          reason: input.reason!,
+          actorId: input.actorId,
+        },
+      });
+    }
+
     const updated = await tx.batch.update({
       where: { id: batch.id },
       data: { stage: input.stage, notes: input.reason ? `${batch.notes ?? ""}\n[${new Date().toISOString().slice(0, 10)}] ${input.reason}`.trim() : batch.notes },
@@ -25,11 +53,11 @@ export async function setBatchStage(input: {
         action: input.stage === "CUARENTENA" ? "BATCH_QUARANTINE" : "BATCH_STAGE_CHANGE",
         entity: "Batch",
         entityId: batch.id,
-        payload: { from: batch.stage, to: input.stage, reason: input.reason ?? null },
+        payload: { from: batch.stage, to: input.stage, reason: input.reason ?? null, destroyedG: destroyed },
       },
     });
     return updated;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 
 /** Todo lo que hace falta para auditar un lote: libro, entregas y a quién le tocó. */

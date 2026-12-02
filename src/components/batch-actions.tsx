@@ -12,9 +12,14 @@ export function BatchActions({ id, stage }: { id: string; stage: string }) {
   const [error, setError] = useState<string | null>(null);
 
   async function move(next: string, reportFields: ReportFields) {
-    if (next === "CUARENTENA" && !reason.trim()) {
+    if ((next === "CUARENTENA" || next === "DESTRUIDO") && !reason.trim()) {
       setError(null);
-      reportFields([{ campo: "reason", mensaje: "Escribí el motivo para dejar el lote en cuarentena." }]);
+      reportFields([{
+        campo: "reason",
+        mensaje: next === "DESTRUIDO"
+          ? "Escribí el motivo de la destrucción: queda en el libro de destrucciones."
+          : "Escribí el motivo para dejar el lote en cuarentena.",
+      }]);
       return;
     }
     if (next === "DESTRUIDO" && !window.confirm("Marcar el lote como destruido. Esta acción queda auditada. ¿Seguir?")) return;
@@ -37,7 +42,7 @@ export function BatchActions({ id, stage }: { id: string; stage: string }) {
     }}>
       <Input name="reason" aria-label="Motivo del cambio de etapa"
         className="input"
-        placeholder="Motivo (obligatorio para cuarentena)"
+        placeholder="Motivo (obligatorio para cuarentena y destrucción)"
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
