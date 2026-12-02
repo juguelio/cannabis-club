@@ -11,6 +11,7 @@ import { Chip } from "./ui";
 import type { Variedad } from "@/lib/variedad-rules";
 import { disponibleCarrito, fijarItem, gramosDe, moverItem, PASO_G, quitarItem, totalCarrito } from "@/lib/carrito";
 import { faltaParaMinimo, type Cobertura } from "@/lib/envios";
+import { explicarTope } from "@/lib/tope-rules";
 import { esActivo, esperaComprobante, estadoPedido } from "@/lib/pedidos-estado";
 import { VariedadCard } from "@/components/variedad-card";
 import { FranjaSituacion } from "@/components/franja-situacion";
@@ -150,6 +151,14 @@ export function MemberPortal({
   const sinStockVisible = conFiltro.filter((v) => !v.disponible);
   const faltanParaEnvio = faltaParaMinimo(gramsNum, data.club.minimoEnvioG ?? 0);
   const gramosFaltanEnvio = faltanParaEnvio;
+  // De dónde sale el tope que muestra el basket: cupo del mes, tope por pedido o stock del club.
+  const topeTexto = explicarTope({
+    tope: data.tope,
+    motivo: data.topeMotivo,
+    disponibleMes: data.disponibleMes,
+    perOrderLimitG: data.limits.perOrderLimitG,
+    stock: data.stock,
+  });
 
   useEffect(() => {
     let vivo = true;
@@ -186,6 +195,9 @@ export function MemberPortal({
           limit: data.limits.monthLimitG,
           retiradoMes: data.usage.monthGrams,
           enBasket: gramsNum,
+          tope: data.tope,
+          topeMotivo: data.topeMotivo,
+          stock: data.stock,
           reprocannLabel: documentStatus.label,
           reprocannOk: data.member.reprocannOk,
           reprocannDays: data.member.reprocannDays,
@@ -306,6 +318,17 @@ export function MemberPortal({
           </p>
         </div></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
+          {/* El stock por variedad es real, pero si todo está reservado el socio no puede sumar nada:
+              se explica arriba de la grilla para que las tarjetas no se lean como «podés pedir». */}
+          {topeTexto.porStock && topeTexto.bloqueado ? (
+            <div className="note note-warn">
+              <CircleAlert aria-hidden />
+              <div>
+                <b>El club no tiene stock libre para reservar ahora.</b>{" "}
+                Lo disponible ya está reservado en otros pedidos. Tu cupo del mes sigue en {g(data.disponibleMes)}.
+              </div>
+            </div>
+          ) : null}
           {variedades.length === 0 ? (
             <div className="note note-mute">
               <Leaf aria-hidden />
@@ -382,6 +405,7 @@ export function MemberPortal({
         items={carrito}
         total={gramsNum}
         tope={data.tope}
+        topeTexto={topeTexto}
         aportePorGramo={data.club.aportePorGramo}
         minimoEnvioG={data.club.minimoEnvioG ?? 0}
         topeEnvioG={data.club.topeEnvioG}
@@ -619,11 +643,13 @@ export function MemberPortal({
         }}
         puedeContinuar={gramsNum > 0}
         nota={
-          gramosFaltanEnvio > 0
-            ? `El envío sale desde ${g(data.club.minimoEnvioG)}: te faltan ${g(gramosFaltanEnvio)}.`
-            : gramsNum >= data.tope
-              ? `Llegaste a tu tope de ${g(data.tope)}.`
-              : null
+          topeTexto.bloqueado
+            ? topeTexto.detalle
+            : gramosFaltanEnvio > 0
+              ? `El envío sale desde ${g(data.club.minimoEnvioG)}: te faltan ${g(gramosFaltanEnvio)}.`
+              : gramsNum >= data.tope
+                ? topeTexto.detalle
+                : null
         }
       />
     </>

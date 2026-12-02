@@ -12,6 +12,10 @@ export type FranjaDatos = {
   limit: number;
   retiradoMes: number;
   enBasket: number;
+  /** Hasta cuánto puede reservar ahora y qué lo limita (cupo / tope por pedido / stock). */
+  tope: number;
+  topeMotivo: "mes" | "dia" | "stock";
+  stock: number;
   reprocannLabel: string;
   reprocannOk: boolean;
   reprocannDays: number | null;
@@ -77,6 +81,15 @@ export function FranjaSituacion({
           {datos.retiradoMes ? ` · retiraste ${g(datos.retiradoMes)}` : ""}
           {datos.enBasket ? ` · ${g(datos.enBasket)} en tu basket` : ""}
         </span>
+        {/* El número grande es el cupo del socio; si lo que frena la reserva es el stock, se dice acá
+            para que no se lea el cupo como si fuera lo que puede pedir hoy (issue #52). */}
+        {datos.topeMotivo === "stock" ? (
+          <span className="franja-pie">
+            {datos.stock <= 0
+              ? "Hoy no hay stock libre para reservar: lo disponible está reservado."
+              : `Podés reservar hasta ${g(datos.tope)} · stock libre del club.`}
+          </span>
+        ) : null}
         <Link
           href="/portal/reprocann"
           className={`franja-chip${datos.reprocannOk ? " franja-chip--ok" : " franja-chip--bad"}`}
