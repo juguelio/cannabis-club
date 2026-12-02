@@ -20,7 +20,7 @@ import { gramosPorEnvio, preciosDeClub } from "./precios";
 import { estadoDePago, leerCobro } from "./comprobante-rules";
 import { addDaysKey, dayKeyOf, evaluateBooking, labelOf, slotInstant, type Rule } from "./appointments";
 import { puedeConfirmarSinComprobante } from "./comprobante-reglas";
-import { vencimiento, type EstadoParaVencer } from "./pedido-vencimiento";
+import { vencimiento, MINUTOS_SIN_COMPROBANTE, DIAS_SIN_RETIRAR } from "./pedido-vencimiento";
 import { daysToExpiry } from "./labels";
 import { availableStock } from "./stock";
 import { faltaDomicilioParaEnvio } from "./verificacion-rules";
@@ -245,7 +245,7 @@ export async function createPickup(input: {
    */
   items?: { strainId: string; grams: number }[];
 }) {
-  const club = await getClub();
+  const [club] = await Promise.all([getClub(), expireStale()]);
   const config = limitsFromClub(club);
   const modo = input.mode ?? "RETIRO";
   // Envío a domicilio y envío a sucursal comparten todo: no ocupan turno, piden domicilio y
@@ -585,91 +585,65 @@ export async function cancelPickup(input: { id: string; actorId: string | null; 
   });
 }
 
-/**
- * Cada cuánto, como mucho, una instancia vuelve a barrer pedidos vencidos. El corte más corto es de 48 h:
- * unos minutos de demora no cambian nada, y barrer en cada pantalla era una escritura (transacción de varios
- * viajes a la base) antes de poder mostrar algo.
- */
-const EXPIRE_EVERY_MS = 5 * 60 * 1000;
-let lastExpire = 0;
-let expiring: Promise<{ vencidos: number }> | null = null;
-
-/**
- * Los pedidos que se caen solos.
- *
- * Dos relojes (`pedido-vencimiento`): **48 h sin comprobante** y **7 días sin retirarse**. Al vencer se
- * libera el turno —`appointmentId` es único y el horario tiene que volver a ofrecerse, cosa que antes no
- * pasaba— y queda `PICKUP_EXPIRE` en la auditoría con el motivo. Un pedido cargado en un traslado no vence
- * por calendario: entre preparación y transporte pueden pasar más de siete días.
- *
- * Corre como mucho cada cinco minutos por instancia; `{ force: true }` lo saltea (cron de retención y
- * endpoint de mantenimiento).
- */
-export function expireStale(opts: { force?: boolean } = {}): Promise<{ vencidos: number }> {
-  if (!opts.force && Date.now() - lastExpire < EXPIRE_EVERY_MS) return Promise.resolve({ vencidos: 0 });
-  if (!expiring) {
-    expiring = runExpire()
-      .then((r) => {
-        lastExpire = Date.now();
-        return r;
-      })
-      .finally(() => {
-        expiring = null;
-      });
-  }
-  return expiring;
-}
-
-async function runExpire(): Promise<{ vencidos: number }> {
-  const abiertos = await prisma.pickupRequest.findMany({
-    where: { status: { in: [...OPEN_STATUSES] } },
-    select: {
-      id: true,
-      status: true,
-      createdAt: true,
-      appointmentId: true,
+/** El comprobante y el vencimiento se deciden bajo el mismo bloqueo del pedido que recibe el pago. */
+export async function vencerReservasDelPago(tx: Prisma.TransactionClient, titularId: string, memberId?: string) {
+  const socio = memberId ? Prisma.sql`AND "memberId" = ${memberId}` : Prisma.empty;
+  const filas = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "PickupRequest" WHERE id = ${titularId} ${socio} FOR UPDATE`;
+  if (!filas.length) throw notFound("Pedido inexistente");
+  const pedido = await tx.pickupRequest.findUniqueOrThrow({
+    where: { id: titularId },
+    include: {
       shipmentItem: { select: { id: true } },
-      pagoComun: { select: { paymentProofs: { select: { status: true }, orderBy: { createdAt: "asc" } } } },
-      paymentProofs: { select: { status: true }, orderBy: { createdAt: "asc" } },
+      paquetes: { select: { id: true, status: true, appointmentId: true, shipmentItem: { select: { id: true } } } },
+      paymentProofs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true } },
     },
   });
-
-  const ahora = Date.now();
+  const paquetes = pedido.paquetes.length ? pedido.paquetes : [pedido];
+  const pago = pedido.paymentProofs.at(0)?.status ?? "PENDIENTE";
+  const sinPago = pago === "PENDIENTE" || pago === "RECHAZADO";
+  // Un pago abierto cubre el grupo completo, incluso si el club ya inició uno de los traslados.
+  if (sinPago && paquetes.some((p) => p.shipmentItem)) return { vencidos: 0, motivo: null };
+  const minutos = (Date.now() - pedido.createdAt.getTime()) / 60000;
   let vencidos = 0;
-
-  for (const p of abiertos) {
-    const ultimo = (p.pagoComun?.paymentProofs ?? p.paymentProofs).at(-1) ?? null;
-    const r = vencimiento({
-      status: p.status,
-      pago: (ultimo?.status ?? "PENDIENTE") as EstadoParaVencer["pago"],
-      minutos: Math.floor((ahora - p.createdAt.getTime()) / 60000),
-      enTraslado: Boolean(p.shipmentItem),
+  let motivo: string | null = null;
+  for (const p of paquetes) {
+    const regla = vencimiento({ status: p.status, pago, minutos, enTraslado: !!p.shipmentItem });
+    if (!regla.vence) continue;
+    const actualizado = await tx.pickupRequest.updateMany({
+      where: { id: p.id, status: { in: [...OPEN_STATUSES] }, shipmentItem: null },
+      data: { status: "VENCIDA", canceledAt: new Date(), cancelReason: regla.motivo, appointmentId: null },
     });
-    if (!r.vence) continue;
-
-    await prisma.$transaction(async (tx) => {
-      await tx.pickupRequest.update({
-        where: { id: p.id },
-        data: { status: "VENCIDA", canceledAt: new Date(), cancelReason: r.motivo, appointmentId: null },
-      });
-      // El turno se suelta: `appointmentId` es único y el horario tiene que volver a estar disponible.
-      if (p.appointmentId) {
-        // `updateMany` y no `update`: si el turno ya no está, la transacción no se cae por eso.
-        await tx.appointment.updateMany({ where: { id: p.appointmentId }, data: { status: "CANCELADO" } });
-      }
-      await tx.auditLog.create({
-        data: {
-          actorId: null,
-          action: "PICKUP_EXPIRE",
-          entity: "PickupRequest",
-          entityId: p.id,
-          payload: { motivo: r.motivo, turnoLiberado: p.appointmentId != null },
-        },
-      });
-    });
-    vencidos += 1;
+    if (!actualizado.count) continue;
+    if (p.appointmentId) await tx.appointment.updateMany({ where: { id: p.appointmentId }, data: { status: "CANCELADO" } });
+    await tx.auditLog.create({ data: {
+      action: "PICKUP_EXPIRE", entity: "PickupRequest", entityId: p.id,
+      payload: { motivo: regla.motivo, turnoLiberado: !!p.appointmentId },
+    } });
+    motivo = regla.motivo;
+    vencidos++;
   }
+  return { vencidos, motivo };
+}
 
+export async function expireStale() {
+  const ahora = Date.now();
+  const sinComprobante: Prisma.PaymentProofListRelationFilter = { none: { status: { in: ["APROBADO", "EN_REVISION"] } } };
+  const candidatos = await prisma.pickupRequest.findMany({
+    where: {
+      status: { in: [...OPEN_STATUSES] }, shipmentItem: null,
+      OR: [
+        { createdAt: { lte: new Date(ahora - MINUTOS_SIN_COMPROBANTE * 60000) }, paymentProofs: sinComprobante,
+          OR: [{ pagoComunId: null }, { pagoComun: { paymentProofs: sinComprobante } }] },
+        { createdAt: { lte: new Date(ahora - DIAS_SIN_RETIRAR * 86400000) } },
+      ],
+    },
+    select: { id: true, pagoComunId: true },
+  });
+  let vencidos = 0;
+  for (const id of new Set(candidatos.map((p) => p.pagoComunId ?? p.id))) {
+    const resultado = await prisma.$transaction((tx) => vencerReservasDelPago(tx, id));
+    vencidos += resultado.vencidos;
+  }
   return { vencidos };
 }
 

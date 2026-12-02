@@ -7,13 +7,13 @@
  *
  * Dos relojes distintos, porque son dos problemas distintos:
  *
- * - **Sin comprobante**: 48 h desde que hizo el pedido. Es el que bloquea stock y turno sin motivo.
+ * - **Sin comprobante**: 15 minutos desde que hizo el pedido. Es el que bloquea stock y turno sin motivo.
  * - **Con comprobante y sin retirar**: 7 días. Ahí el club ya trabajó y el socio pagó; el plazo es más
  *   largo, y un pedido cargado en un traslado no vence por calendario.
  *
  * La regla es pura para poder probarla: la base la aplica `expireStale`.
  */
-export const HORAS_SIN_COMPROBANTE = 48;
+export const MINUTOS_SIN_COMPROBANTE = 15;
 export const DIAS_SIN_RETIRAR = 7;
 
 export type EstadoParaVencer = {
@@ -36,13 +36,13 @@ const abierto = (status: string) => status === "SOLICITADA" || status === "CONFI
  */
 export function vencimiento(p: EstadoParaVencer): Vencimiento {
   if (!abierto(p.status)) return { vence: false };
-  if (p.enTraslado) return { vence: false };
+  if (p.enTraslado || p.pago === "EN_REVISION") return { vence: false };
 
   const sinComprobante = p.pago === "PENDIENTE" || p.pago === "RECHAZADO";
-  if (sinComprobante && p.minutos >= HORAS_SIN_COMPROBANTE * 60) {
+  if (sinComprobante && p.minutos >= MINUTOS_SIN_COMPROBANTE) {
     return {
       vence: true,
-      motivo: `Venció sin comprobante: pasaron ${HORAS_SIN_COMPROBANTE} h y no subió la transferencia`,
+      motivo: `Venció sin comprobante: pasaron ${MINUTOS_SIN_COMPROBANTE} minutos y no subió la transferencia`,
     };
   }
 
