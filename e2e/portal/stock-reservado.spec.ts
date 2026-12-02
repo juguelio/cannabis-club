@@ -1,11 +1,14 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { expect, test } from "../fixtures";
 import { E2E_DATABASE_URL } from "../env";
 
 test("el catálogo descuenta las reservas y muestra cero cuando se agota el saldo global", async ({ page }) => {
   const db = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
   const pedidos: string[] = [];
+  const where = { id: "singleton" };
+  const { marca } = await db.club.findUniqueOrThrow({ where, select: { marca: true } });
   try {
+    await db.club.update({ where, data: { marca: { sitio: { publico: true } } } });
     const member = await db.member.findUniqueOrThrow({ where: { legajo: 1 } });
     const cepa = await db.strain.findFirstOrThrow({ where: { name: "Lemon Haze" } });
     const tarjeta = page.locator(".vcard").filter({ has: page.getByText(cepa.name, { exact: true }) });
@@ -32,6 +35,7 @@ test("el catálogo descuenta las reservas y muestra cero cuando se agota el sald
     await page.goto("/sitio");
     expect(await saldo()).toBe(antes);
   } finally {
+    await db.club.update({ where, data: { marca: (marca as Prisma.InputJsonValue) ?? Prisma.DbNull } });
     await db.pickupRequest.updateMany({ where: { id: { in: pedidos } }, data: { status: "CANCELADA" } });
     await db.$disconnect();
   }
