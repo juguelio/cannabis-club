@@ -595,19 +595,24 @@ export async function vencerReservasDelPago(tx: Prisma.TransactionClient, titula
     include: {
       shipmentItem: { select: { id: true } },
       paquetes: { select: { id: true, status: true, appointmentId: true, shipmentItem: { select: { id: true } } } },
-      paymentProofs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true } },
+      paymentProofs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, createdAt: true } },
     },
   });
   const paquetes = pedido.paquetes.length ? pedido.paquetes : [pedido];
-  const pago = pedido.paymentProofs.at(0)?.status ?? "PENDIENTE";
+  const ultimo = pedido.paymentProofs.at(0) ?? null;
+  const pago = ultimo?.status ?? "PENDIENTE";
   const sinPago = pago === "PENDIENTE" || pago === "RECHAZADO";
   // Un pago abierto cubre el grupo completo, incluso si el club ya inició uno de los traslados.
   if (sinPago && paquetes.some((p) => p.shipmentItem)) return { vencidos: 0, motivo: null };
-  const minutos = (Date.now() - pedido.createdAt.getTime()) / 60000;
+  const ahora = Date.now();
+  const minutos = (ahora - pedido.createdAt.getTime()) / 60000;
+  // El reloj del rechazo se cuenta desde el comprobante, no desde el pedido: si el club rechaza sobre el
+  // final del plazo, el socio tiene que poder subir otro sin que el pedido se le caiga en la mano.
+  const minutosComprobante = ultimo ? (ahora - ultimo.createdAt.getTime()) / 60000 : null;
   let vencidos = 0;
   let motivo: string | null = null;
   for (const p of paquetes) {
-    const regla = vencimiento({ status: p.status, pago, minutos, enTraslado: !!p.shipmentItem });
+    const regla = vencimiento({ status: p.status, pago, minutos, minutosComprobante, enTraslado: !!p.shipmentItem });
     if (!regla.vence) continue;
     const actualizado = await tx.pickupRequest.updateMany({
       where: { id: p.id, status: { in: [...OPEN_STATUSES] }, shipmentItem: null },
@@ -631,6 +636,8 @@ export async function expireStale() {
   const candidatos = await prisma.pickupRequest.findMany({
     where: {
       status: { in: [...OPEN_STATUSES] }, shipmentItem: null,
+      // Dos ventanas, y la regla pura decide en cada caso. La segunda incluye a los comprobantes
+      // EN_REVISION a propósito: esperar al club no puede congelar stock para siempre.
       OR: [
         { createdAt: { lte: new Date(ahora - MINUTOS_SIN_COMPROBANTE * 60000) }, paymentProofs: sinComprobante,
           OR: [{ pagoComunId: null }, { pagoComun: { paymentProofs: sinComprobante } }] },

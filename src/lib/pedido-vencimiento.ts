@@ -7,9 +7,13 @@
  *
  * Dos relojes distintos, porque son dos problemas distintos:
  *
- * - **Sin comprobante**: 15 minutos desde que hizo el pedido. Es el que bloquea stock y turno sin motivo.
+ * - **Sin comprobante**: 15 minutos. Es el que bloquea stock y turno sin motivo. El reloj corre desde
+ *   el pedido y, si el club rechazó un comprobante, **desde ese rechazo**: rechazar a los 14 minutos no
+ *   puede dejar al socio sin tiempo para subir otro.
  * - **Con comprobante y sin retirar**: 7 días. Ahí el club ya trabajó y el socio pagó; el plazo es más
- *   largo, y un pedido cargado en un traslado no vence por calendario.
+ *   largo, y un pedido cargado en un traslado no vence por calendario. Un comprobante **en revisión**
+ *   también vence a los 7 días: esperar al club no puede retener stock para siempre (antes no vencía
+ *   nunca, y con el club sin revisar la reserva congelaba gramos sin final).
  *
  * La regla es pura para poder probarla: la base la aplica `expireStale`.
  */
@@ -22,6 +26,8 @@ export type EstadoParaVencer = {
   pago: "PENDIENTE" | "EN_REVISION" | "APROBADO" | "RECHAZADO";
   /** Minutos desde que se creó el pedido. */
   minutos: number;
+  /** Minutos desde el último comprobante; `null` cuando nunca subió uno. */
+  minutosComprobante?: number | null;
   /** Ya está cargado en un traslado: no vence por calendario. */
   enTraslado: boolean;
 };
@@ -32,18 +38,29 @@ const abierto = (status: string) => status === "SOLICITADA" || status === "CONFI
 
 /**
  * Sin comprobante no hay pago. Sólo aplica al que nunca subió uno o cuyo último fue rechazado: con un
- * comprobante en revisión el pedido está esperando al club, no al socio, y no se vence.
+ * comprobante en revisión el pedido está esperando al club, no al socio, y no corre el reloj corto.
  */
 export function vencimiento(p: EstadoParaVencer): Vencimiento {
   if (!abierto(p.status)) return { vence: false };
-  if (p.enTraslado || p.pago === "EN_REVISION") return { vence: false };
+  if (p.enTraslado) return { vence: false };
 
-  const sinComprobante = p.pago === "PENDIENTE" || p.pago === "RECHAZADO";
-  if (sinComprobante && p.minutos >= MINUTOS_SIN_COMPROBANTE) {
+  if (p.pago === "PENDIENTE" && p.minutos >= MINUTOS_SIN_COMPROBANTE) {
     return {
       vence: true,
       motivo: `Venció sin comprobante: pasaron ${MINUTOS_SIN_COMPROBANTE} minutos y no subió la transferencia`,
     };
+  }
+
+  // Rechazado: el plazo se cuenta desde el rechazo. Contarlo desde el pedido le deja al socio los
+  // segundos que sobren — o ninguno, si el club revisó sobre el final — y el pedido vence mientras sube otro.
+  if (p.pago === "RECHAZADO") {
+    const desde = p.minutosComprobante ?? p.minutos;
+    if (desde >= MINUTOS_SIN_COMPROBANTE) {
+      return {
+        vence: true,
+        motivo: `Venció sin comprobante: el club rechazó el anterior y pasaron ${MINUTOS_SIN_COMPROBANTE} minutos sin uno nuevo`,
+      };
+    }
   }
 
   if (p.minutos >= DIAS_SIN_RETIRAR * 24 * 60) {
