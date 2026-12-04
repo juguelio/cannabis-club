@@ -64,6 +64,7 @@ type Overview = {
   pickups: {
     id: string;
     grams: number;
+    preparaciones?: string;
     status: string;
     createdAt: string;
     pickupLabel: string | null;
@@ -97,12 +98,14 @@ export function MemberPortal({
   qr,
   history,
   variedades = [],
+  productos = [],
 }: {
   initial: Overview;
   recalled?: { code: string; strain: string; grams: number; occurredAt: string; reason: string | null; recalledAt: string | null }[];
   qr: string;
   history: MemberHistory;
   variedades?: Variedad[];
+  productos?: { id: string; nombre: string; unidad: string; libre: number }[];
 }) {
   const toast = useToast();
   const [data, setData] = useState<Overview>(initial);
@@ -254,7 +257,7 @@ export function MemberPortal({
             <b>
               {esDespacho(activos[0].deliveryMode)
                 ? `Tenés ${esSucursal(activos[0].deliveryMode) ? "un envío a sucursal" : "un envío"} de ${g(activos[0].grams)} en camino a prepararse.`
-                : `Tenés un retiro de ${g(activos[0].grams)}${activos[0].pickupLabel ? ` el ${activos[0].pickupLabel.replace(" · ", " a las ")}` : ""}.`}
+                : `Tenés un retiro de ${[activos[0].grams ? g(activos[0].grams) : "", activos[0].preparaciones].filter(Boolean).join(" · ")}${activos[0].pickupLabel ? ` el ${activos[0].pickupLabel.replace(" · ", " a las ")}` : ""}.`}
             </b>{" "}
             {activos[0].status === "CONFIRMADA" ? "El club ya lo confirmó." : "El club lo va a confirmar."}{" "}
             {esSucursal(activos[0].deliveryMode)
@@ -296,6 +299,12 @@ export function MemberPortal({
       ) : null}
 
       <div className="catalogo-grid">
+      {productos.length > 0 && <section className="panel">
+        <h2 className="panel-title">Pens y extracciones</h2>
+        <ul>{productos.map(p => <li key={p.id}>{p.nombre} · {p.libre} {p.unidad === "unidad" ? "un." : "g"} disponibles</li>)}</ul>
+        {productos.some(p => p.libre > 0) && <Link className="btn btn-sm" href="/portal/pedido#preparaciones">Elegir para retirar</Link>}
+      </section>}
+
       <section className="panel" id="variedades" aria-labelledby="variedades-title">
         <div className="panel-head"><div>
           <h2 className="panel-title" style={{ fontSize: 20 }} id="variedades-title">Variedades disponibles</h2>
@@ -457,7 +466,7 @@ export function MemberPortal({
                 <li key={p.id}>
                   <div className="grow">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <b className="tnum">{g(p.grams)}</b>
+                      <b className="tnum">{[p.grams ? g(p.grams) : "", p.preparaciones].filter(Boolean).join(" · ")}</b>
                       <span className={st.tone === "mute" ? "chip" : `chip chip-${st.tone}`}>{st.label}</span>
                       {esperaComprobante(p.status, p.pago) ? (
                         <span className="chip chip-warn">Falta el comprobante</span>

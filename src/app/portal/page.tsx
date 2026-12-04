@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { portalOverview } from "@/lib/pickups";
 import { recalledBatchesForMember } from "@/lib/batch-quality";
 import QRCode from "qrcode";
+import { inventarioProductos } from "@/lib/preparaciones";
 import Link from "next/link";
 import { Stethoscope } from "lucide-react";
 import { WizardReprocann } from "@/components/wizard-reprocann";
@@ -136,12 +137,14 @@ export default async function PortalPage() {
     recalledBatchesForMember(session.memberId),
     catalogoDelClub(),
   ]);
+  const productos = await inventarioProductos();
   const base = process.env.APP_BASE_URL?.replace(/\/$/, "") ?? "";
   const qr = await QRCode.toString(`${base}/dispensario?socio=${session.memberId}`, { type: "svg", margin: 0, color: { dark: "#10231b", light: "#ffffff" } });
 
   return (
     <>
       <MemberPortal
+        productos={productos.map(({ id, nombre, libre, unidad }) => ({ id, nombre, libre, unidad }))}
         initial={overview}
         recalled={recalled}
         qr={qr}

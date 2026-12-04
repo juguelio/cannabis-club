@@ -43,6 +43,29 @@ describe("precios del club", () => {
     expect(r.ok).toBe(false);
   });
 
+  it("lee los productos anteriores aunque no tengan unidad estructurada", () => {
+    const productos = [
+      { nombre: "Pen", detalle: "1 unidad" },
+      { nombre: "Rosin", detalle: "L.A. Kush, Pineapple, Chemdawg" },
+    ];
+    const p = preciosDeClub({ precios: { productos } });
+    expect(p.productos.map(x => x.unidad)).toEqual(["unidad", undefined]);
+  });
+
+  it("conserva la unidad elegida al guardar y volver a leer", () => {
+    const productos = [
+      { nombre: "Pen", unidad: "unidad", precioArs: 120000 },
+      { nombre: "Rosin", unidad: "gramo", detalle: "1 unidad", precioArs: 110000 },
+    ];
+    const r = validarPrecios({ ...republica, productos });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(preciosDeClub({ precios: r.precios }).productos).toMatchObject(productos);
+  });
+
+  it("rechaza una unidad de medida desconocida", () => {
+    expect(validarPrecios({ ...republica, productos: [{ nombre: "Pen", unidad: "litro" }] }).ok).toBe(false);
+  });
+
   it("rechaza más de 10 membresías por envío", () => {
     const r = validarPrecios({ ...republica, maxMembresiasPorEnvio: 12 });
     expect(r.ok).toBe(false);

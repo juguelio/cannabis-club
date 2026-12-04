@@ -123,7 +123,7 @@ export function TableroPedidos({
                         <b>{p.member.nombre}</b>
                         <small>Legajo {p.member.legajo}{p.paquete && ` · ${p.paquete}`}</small>
                       </span>
-                      <strong className="pedidos-gramos tnum">{g(p.grams)}</strong>
+                      <strong className="pedidos-gramos tnum">{[p.grams > 0 ? g(p.grams) : "", ...(p.preparaciones ?? [])].filter(Boolean).join(" · ")}</strong>
                       <span className="pedidos-entrega">
                         {esDespacho(p.mode)
                           ? [esSucursal(p.mode) ? "Sucursal" : "Envío", p.zona].filter(Boolean).join(" · ")
@@ -174,6 +174,7 @@ export function TableroPedidos({
               ) : null}
 
               <ul className="cuenta">
+                {sel.preparaciones?.map((label,i) => <li key={i}>{label}</li>)}
                 {sel.items.map((i) => (
                   <li key={i.nombre}>
                     <span>{i.nombre}</span>

@@ -20,6 +20,7 @@ import { avisoDePaquetes, pesosDePaquetes } from "@/lib/paquetes";
 
 export type ZonaEnvio = { zona: string; precioArs: number; demora: string; transportista?: string | null };
 export type CheckoutData = {
+  productos: { id: string; nombre: string; unidad: string; libre: number; precioArs: number }[];
   tope: number;
   aportePorGramo: number | null;
   minimoEnvioG: number;
@@ -62,6 +63,12 @@ export function CheckoutEntrega({
   const router = useRouter();
   const { items, total, listo, vaciar } = useCarrito(data.tope);
 
+  const [cantidades, setCantidades] = useState<Record<string, string>>({});
+  const seleccion = data.productos.flatMap(p => {
+    const cantidad = Number(cantidades[p.id] ?? 0);
+    return cantidad > 0 ? [{ productoId: p.id, cantidad, aporte: Math.round(p.precioArs * cantidad * 100) / 100 }] : [];
+  });
+  const conProductos = seleccion.length > 0;
   const [modo, setModo] = useState<ModoEntrega>("RETIRO");
 
   const [day, setDay] = useState<string>("");
@@ -121,7 +128,7 @@ export function CheckoutEntrega({
   const errorCp = revisados.cp && cp.length !== 4;
   const errorCalle = revisados.calle && calle.trim().length < 4;
   const entregaLista =
-    modo === "RETIRO" ? slot != null && total <= data.topeRetiro : Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4;
+    modo === "RETIRO" ? slot != null && (total > 0 || conProductos) && total <= data.topeRetiro : Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4;
 
   const libre = slots.filter((s) => !s.past && !s.full);
   const proximo = libre[0] ?? null;
@@ -131,7 +138,8 @@ export function CheckoutEntrega({
   const paquetes = pesosDePaquetes(total, data.topeEnvioG);
   const aviso = esDespacho(modo) && avisoDePaquetes(total, data.topeEnvioG);
   const costoEnvio = esDespacho(modo) ? (zonaElegida?.precioArs ?? 0) * paquetes.length : 0;
-  const aporte = data.aportePorGramo != null ? data.aportePorGramo * total : null;
+  const aporte = conProductos || data.aportePorGramo != null
+    ? (data.aportePorGramo ?? 0) * total + seleccion.reduce((n, l) => n + l.aporte, 0) : null;
   const totalPagar = (aporte ?? 0) + costoEnvio;
 
   async function resolverCp(valor: string) {
@@ -168,7 +176,7 @@ export function CheckoutEntrega({
                 direccion,
                 notes: indicaciones.trim() || undefined,
               }
-            : { mode: "RETIRO", grams: total, items: aEnviar(items), date: day, startMin: slot },
+            : { mode: "RETIRO", intento, grams: total, items: aEnviar(items), productos: seleccion.map(({ productoId, cantidad }) => ({ productoId, cantidad })), date: day, startMin: slot },
       });
       vaciar();
       router.push(`/portal/pedido/pago/${r.pickup.id}`);
@@ -178,9 +186,9 @@ export function CheckoutEntrega({
     }
   }
 
-  if (!listo) return null;
+  if (!listo && !data.productos.length) return null;
 
-  if (items.length === 0) {
+  if (items.length === 0 && !data.productos.some(p => p.libre > 0)) {
     return (
       <div className="checkout-paso">
         <PasosPedido actual={1} />
@@ -211,6 +219,17 @@ export function CheckoutEntrega({
         </p>
       </div>
 
+      {modo === "RETIRO" && data.productos.length > 0 && <section className="panel stack" id="preparaciones">
+        <h2 className="panel-title">Pens y extracciones</h2>
+        <p className="panel-sub">Elegí cuánto retirar. Estos productos tienen stock propio y se cuentan aparte del cupo de flores.</p>
+        {data.productos.map(p => <label className="label" key={p.id}>
+          {p.nombre} · {MONEY.format(p.precioArs)} por {p.unidad} · {p.libre} {p.unidad === "unidad" ? "un." : "g"} disponibles
+          <Input className="input" name={`cantidad-${p.id}`} type="number" min="0" max={p.libre} disabled={p.libre <= 0}
+            step={p.unidad === "unidad" ? 1 : 0.01} placeholder="0" value={cantidades[p.id] ?? ""}
+            onChange={e => setCantidades({ ...cantidades, [p.id]: e.target.value })} />
+        </label>)}
+      </section>}
+
       <div className="entrega-opciones" role="radiogroup" aria-label="Forma de entrega">
         {([
           { id: "RETIRO" as const, icono: <Store aria-hidden size={18} />, t: "Retiro en el club", d: "Sin costo, con turno" },
@@ -222,7 +241,7 @@ export function CheckoutEntrega({
             d: "Lo llevamos a la más cercana",
           },
         ]).map((op) => (
-          <button key={op.id} type="button" className="entrega-op" aria-pressed={modo === op.id} onClick={() => setModo(op.id)}>
+          <button key={op.id} type="button" className="entrega-op" aria-pressed={modo === op.id} disabled={op.id !== "RETIRO" && (conProductos || !total)} onClick={() => setModo(op.id)}>
             {op.icono}
             <b>{op.t}</b>
             <small>{op.d}</small>

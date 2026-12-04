@@ -5,6 +5,8 @@
  * paga un aporte de cultivo prorrateado cuando retira, en el club, con REPROCANN a la vista.
  * La reserva no habilita la entrega: el dispensario vuelve a validar todo.
  */
+import { seleccionPreparacion, etiquetaPreparacion } from "./producto-etiqueta";
+import { asignarLotes, inventarioProductos, type SeleccionProducto } from "./preparaciones";
 import { createHash, randomUUID } from "node:crypto";
 import { armarPaquetes, MAX_GRAMOS_PAQUETE } from "./paquetes";
 import { cache } from "react";
@@ -87,7 +89,7 @@ async function readPortalOverview(memberId: string) {
       where: { memberId },
       orderBy: { createdAt: "desc" },
       take: 12,
-      include: { appointment: { select: { scheduledAt: true } } },
+      include: { appointment: { select: { scheduledAt: true } }, productos: { select: seleccionPreparacion } },
     }),
     // Cuántos pedidos tiene en total, no cuántos entran en la lista: el portal muestra los últimos 12
     // y sería mentira presentar ese recorte como el historial completo.
@@ -197,6 +199,7 @@ async function readPortalOverview(memberId: string) {
       id: p.id,
       pagoComunId: p.pagoComunId,
       numeroPaquete: p.numeroPaquete,
+      preparaciones: p.productos.map(etiquetaPreparacion).join(" · "),
       grams: Number(p.grams),
       status: p.status,
       createdAt: p.createdAt.toISOString(),
@@ -243,6 +246,7 @@ export async function createPickup(input: {
    * Qué variedades y cuántos gramos de cada una. Es opcional para no romper los llamados viejos,
    * pero el portal siempre lo manda: el club prepara el combo que el socio eligió.
    */
+  productos?: SeleccionProducto[];
   items?: { strainId: string; grams: number }[];
 }) {
   const [club] = await Promise.all([getClub(), expireStale()]);
@@ -253,8 +257,11 @@ export async function createPickup(input: {
   const esEnvio = esDespacho(modo);
   const precios = preciosDeClub(club);
 
-  const idIntento = input.intento && esEnvio ? createHash("sha256")
-    .update(JSON.stringify([input.memberId, input.intento, input.mode, input.grams, input.items, input.zona, input.direccion, input.notes]))
+  const conProductos = Boolean(input.productos?.length);
+  if (conProductos && esEnvio) throw badRequest("RETIRO_PRODUCTOS", "Las preparaciones se retiran en el dispensario.");
+  if (conProductos && input.grams > 0 && !input.items?.length) throw badRequest("SIN_VARIEDADES", "Elegí las variedades del retiro.");
+  const idIntento = input.intento && (esEnvio || conProductos) ? createHash("sha256")
+    .update(JSON.stringify([input.memberId, input.intento, input.mode, input.grams, input.items, input.zona, input.direccion, input.notes, ...(conProductos ? [input.productos, input.dayKey, input.startMin] : [])]))
     .digest("hex") : undefined;
   return prisma.$transaction(
     async (tx) => {
@@ -336,6 +343,8 @@ export async function createPickup(input: {
         cepaPorId = new Map(cepas.map((c) => [c.id, c.name]));
       }
 
+      const lineas = conProductos ? asignarLotes(await inventarioProductos(tx), input.productos!) : [];
+      const totalProductos = lineas.reduce((n, l) => n + round2(l.aporte * l.cantidad), 0);
       const pendingGrams = round2(pendingRows.reduce((a, p) => a + Number(p.grams), 0));
       // Lo que se puede prometer es el stock físico menos lo que ya está reservado por cualquiera:
       // dos socios no pueden reservar el mismo saldo (R04 del REA).
@@ -436,6 +445,7 @@ export async function createPickup(input: {
       for (const [indice, paquete] of paquetes.entries()) {
         const decision = evaluatePickup({
           grams: paquete.grams,
+          soloPreparaciones: lineas.length > 0 && paquete.grams === 0,
           memberActive: member.status === "ACTIVO",
           reprocannOk: limits.reprocannOk,
           monthLimitG: limits.monthLimitG,
@@ -462,7 +472,8 @@ export async function createPickup(input: {
             deliveryTransportista: envio?.transportista ?? null,
             deliveryCostoArs: envio ? new Prisma.Decimal(envio.costoArs.toFixed(2)) : null,
             aportePorGramo,
-            aporteEstimado: aportePorGramo == null ? null : new Prisma.Decimal(round2(Number(aportePorGramo) * paquete.grams).toFixed(2)),
+            aporteEstimado: aportePorGramo == null && !lineas.length ? null : round2(Number(aportePorGramo) * paquete.grams + totalProductos),
+            productos: lineas.length ? { create: lineas } : undefined,
             limitSnapshot: {
               checkedAt: new Date().toISOString(),
               mode: modo,
@@ -556,7 +567,7 @@ export async function cancelPickup(input: { id: string; actorId: string | null; 
 
   return prisma.$transaction(async (tx) => {
     const updated = await tx.pickupRequest.update({
-      where: { id: pickup.id },
+      where: { id: pickup.id, status: { in: [...OPEN_STATUSES] }, productos: { none: { entregadoAt: { not: null } } } },
       data: {
         status: "CANCELADA",
         canceledAt: new Date(),
@@ -610,7 +621,7 @@ export async function vencerReservasDelPago(tx: Prisma.TransactionClient, titula
     const regla = vencimiento({ status: p.status, pago, minutos, enTraslado: !!p.shipmentItem });
     if (!regla.vence) continue;
     const actualizado = await tx.pickupRequest.updateMany({
-      where: { id: p.id, status: { in: [...OPEN_STATUSES] }, shipmentItem: null },
+      where: { id: p.id, status: { in: [...OPEN_STATUSES] }, shipmentItem: null, productos: { none: { entregadoAt: { not: null } } } },
       data: { status: "VENCIDA", canceledAt: new Date(), cancelReason: regla.motivo, appointmentId: null },
     });
     if (!actualizado.count) continue;
@@ -655,6 +666,7 @@ export async function listPickups() {
     take: 40,
     include: {
       member: true,
+      productos: { include: { lote: { select: { codigo: true } } } },
       appointment: { select: { scheduledAt: true } },
       // El desglose por variedad es lo que el mostrador imputa: sin esto la reserva dice «15 g» y no «de qué».
       // El id y la genética son lo que permite imputar cada variedad contra un lote de ESA genética.
@@ -667,6 +679,7 @@ export async function listPickups() {
     legajo: p.member.legajo,
     memberName: `${p.member.lastName}, ${p.member.firstName}`,
     grams: Number(p.grams),
+    productos: p.productos.map(l => ({ nombre: l.nombre, cantidad: Number(l.cantidad), unidad: l.unidad, codigo: l.lote.codigo, entregado: !!l.entregadoAt })),
     items: p.items.map((i) => ({ id: i.id, strainId: i.strainId, strainName: i.strainName, grams: Number(i.grams) })),
     status: p.status,
     aporteEstimado: p.aporteEstimado == null ? null : Number(p.aporteEstimado),

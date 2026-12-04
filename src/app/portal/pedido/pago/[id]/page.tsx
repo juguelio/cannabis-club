@@ -42,6 +42,7 @@ export default async function PagoPage({ params }: { params: Promise<{ id: strin
     cuando: pedido.cuando,
     direccion: pedido.direccion,
     items: pedido.items,
+    preparaciones: pedido.preparaciones,
   };
 
   return <CheckoutPago pedido={paraPagar} cobro={cobro} />;

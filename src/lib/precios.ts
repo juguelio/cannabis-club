@@ -9,7 +9,12 @@ import { COTIZACION_VACIA, type Cotizacion } from "./cotizacion";
 
 export type Moneda = "ARS" | "USD";
 export type Envio = { zona: string; precioArs: number; demora: string; transportista?: string };
-export type Producto = { nombre: string; precioArs: number; detalle?: string; activo: boolean };
+export type UnidadProducto = "unidad" | "gramo";
+export type Producto = { id?: string; nombre: string; precioArs: number; detalle?: string; activo: boolean; unidad?: UnidadProducto };
+
+function unidadProducto(valor: unknown): valor is UnidadProducto {
+  return valor === "unidad" || valor === "gramo";
+}
 
 export type Precios = {
   /** Moneda en la que el club fija el aporte: si es USD, se convierte con la cotización del día. */
@@ -79,12 +84,24 @@ export function preciosDeClub(club: { precios?: unknown; aportePorGramo?: unknow
       transportista: e?.transportista ? String(e.transportista).trim() : undefined,
     })).filter((e) => e.zona) : [],
     productos: Array.isArray(crudo.productos) ? crudo.productos.map((p) => ({
+      id: typeof p?.id === "string" ? p.id : undefined,
       nombre: String(p?.nombre ?? "").trim(),
       precioArs: num(p?.precioArs, 0),
       detalle: p?.detalle ? String(p.detalle).trim() : undefined,
       activo: p?.activo !== false,
+      unidad: unidadProducto(p?.unidad) ? p.unidad : unidadDelDetalle(p?.detalle),
     })).filter((p) => p.nombre) : [],
   };
+}
+
+function unidadDelDetalle(detalle: unknown): UnidadProducto | undefined {
+  if (typeof detalle !== "string") return undefined;
+  switch (detalle.trim().toLowerCase()) {
+    case "1 unidad": return "unidad";
+    case "1 g":
+    case "1 gramo": return "gramo";
+    default: return undefined;
+  }
 }
 
 /**
@@ -116,6 +133,10 @@ export type PreciosValidados = { ok: true; precios: Precios; aportePorGramo: num
 /** Valida y normaliza lo que manda la pantalla. Los mensajes van al club, en su idioma. */
 export function validarPrecios(input: unknown): PreciosValidados {
   if (!input || typeof input !== "object") return { ok: false, error: "No recibimos los precios." };
+  if ("productos" in input && Array.isArray(input.productos) &&
+      input.productos.some(p => p?.unidad !== undefined && !unidadProducto(p.unidad))) {
+    return { ok: false, error: "Elegí por unidad o por gramo para el producto." };
+  }
   const p = preciosDeClub({ precios: input });
 
   if (!(p.membresiaGramos > 0) || p.membresiaGramos > 40) return { ok: false, error: "Una membresía tiene que estar entre 1 y 40 gramos." };

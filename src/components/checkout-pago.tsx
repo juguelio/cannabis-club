@@ -24,6 +24,7 @@ export type PedidoParaPagar = {
   total: number;
   cuando: string | null;
   direccion: string | null;
+  preparaciones: { id: string; etiqueta: string; monto: number }[];
   items: { nombre: string; gramos: number; monto: number | null }[];
 };
 
@@ -110,7 +111,7 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         <h1 className="checkout-title">La cuenta</h1>
         <p className="checkout-sub">
           {pedido.cuando ? `${pedido.cuando} · ` : ""}
-          {g(pedido.grams)}
+          {pedido.grams > 0 ? g(pedido.grams) : "Retiro de preparaciones"}
           {pedido.pesosPaquetes.length > 1 && ` · Un pago por ${pedido.pesosPaquetes.length} paquetes (${pedido.pesosPaquetes.map(g).join(" + ")})`}
         </p>
       </div>
@@ -119,13 +120,14 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         <p className="note note-warn">
           Subí el comprobante antes de las {new Intl.DateTimeFormat("es-AR", {
             hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "America/Argentina/Buenos_Aires",
-          }).format(pedido.vence)} (hora argentina). Al cumplirse los 15 minutos se liberan los gramos y el turno si todavía falta el comprobante.
+          }).format(pedido.vence)} (hora argentina). Al cumplirse los 15 minutos se liberan el stock y el turno si todavía falta el comprobante.
         </p>
       )}
       <div className="cuenta-total-grande">
         <small>Transferí</small>
         <b className="tnum">{MONEY.format(pedido.total)}</b>
         <ul className="cuenta">
+          {pedido.preparaciones.map(l => <li key={l.id}><span>{l.etiqueta}</span><span>{MONEY.format(l.monto)}</span></li>)}
           {pedido.items.map((i) => (
             <li key={i.nombre}>
               <span>{i.nombre} · {g(i.gramos)}</span>

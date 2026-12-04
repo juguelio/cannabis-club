@@ -13,12 +13,14 @@ export function PickupActions({
   status,
   memberId,
   puedeForzar = false,
+  atender = true,
 }: {
   id: string;
   status: string;
   memberId: string;
   /** Sólo ADMIN: confirmar sin comprobante, con motivo y auditoría. */
   puedeForzar?: boolean;
+  atender?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -55,7 +57,7 @@ export function PickupActions({
           Confirmar
         </button>
       ) : null}
-      <Link className="btn btn-sm" href={`/dispensario?socio=${memberId}&pickup=${id}`}>Atender</Link>
+      {atender && <Link className="btn btn-sm" href={`/dispensario?socio=${memberId}&pickup=${id}`}>Atender</Link>}
       <button className="btn btn-sm btn-ghost" onClick={() => { setError(null); setCancel(true); }} disabled={busy}>Cancelar</button>
       <ReasonDialog
         open={forzar}

@@ -1,3 +1,4 @@
+import { inventarioProductos } from "@/lib/preparaciones";
 import { redirect } from "next/navigation";
 import { getMemberSession } from "@/lib/auth";
 import { portalOverview } from "@/lib/pickups";
@@ -14,8 +15,10 @@ export default async function PedidoPage() {
   if (session.mustChangePassword) redirect("/portal/clave");
 
   const [overview, variedades] = await Promise.all([portalOverview(session.memberId), catalogoDelClub()]);
+  const productos = await inventarioProductos();
 
   const data: CheckoutData = {
+    productos: productos.map(({ id, nombre, unidad, libre, precioArs }) => ({ id, nombre, unidad, libre, precioArs })),
     tope: overview.tope,
     topeRetiro: overview.topePorPedido,
     aportePorGramo: overview.club.aportePorGramo,

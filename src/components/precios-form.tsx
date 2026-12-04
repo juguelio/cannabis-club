@@ -222,7 +222,7 @@ export function PreciosForm({ initial }: { initial: Precios }) {
       <Panel title="Productos" subtitle="Extractos y otras preparaciones, con su aporte. Las flores se cargan en Catálogo.">
         <div className="stack" style={{ gap: 10 }}>
           {p.productos.map((prod, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "1.3fr .8fr auto", gap: 10, alignItems: "end" }}>
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(145px, 100%), 1fr))", gap: 10, alignItems: "end" }}>
               <label className="label">
                 Nombre
                 <Input
@@ -233,7 +233,21 @@ export function PreciosForm({ initial }: { initial: Precios }) {
                 />
               </label>
               <label className="label">
-                Aporte ($)
+                Forma de entrega
+                <Select className="input" name={`productos.${i}.unidad`} value={prod.unidad ?? ""}
+                  onChange={(e) => {
+                    const unidad = e.target.value;
+                    if (unidad === "unidad" || unidad === "gramo") {
+                      set("productos", p.productos.map((x, j) => j === i ? { ...x, unidad } : x));
+                    }
+                  }}>
+                  <option value="" disabled>Sin definir</option>
+                  <option value="unidad">Por unidad</option>
+                  <option value="gramo">Por gramo</option>
+                </Select>
+              </label>
+              <label className="label">
+                {prod.unidad ? `Aporte por ${prod.unidad} ($)` : "Aporte ($)"}
                 <Input
                   className="input"
                   type="number"
@@ -257,7 +271,7 @@ export function PreciosForm({ initial }: { initial: Precios }) {
             <button
               type="button"
               className="btn btn-quiet"
-              onClick={() => set("productos", [...p.productos, { nombre: "", precioArs: 0, detalle: "", activo: true }])}
+              onClick={() => set("productos", [...p.productos, { id: crypto.randomUUID(), nombre: "", precioArs: 0, detalle: "", activo: true, unidad: "unidad" }])}
             >
               <Plus aria-hidden style={{ width: 16, height: 16 }} />Agregar producto
             </button>

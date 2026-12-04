@@ -1,3 +1,4 @@
+import { etiquetaPreparacion, seleccionPreparacion } from "./producto-etiqueta";
 import { prisma } from "./db";
 import { dayKeyOf, labelOf } from "./appointments";
 import type { ModoEntrega } from "./entrega";
@@ -65,6 +66,7 @@ export async function tableroPedidos(): Promise<{
           reprocannExpiresAt: true,
         },
       },
+      productos: { select: seleccionPreparacion },
       items: { select: { strainName: true, grams: true } },
       numeroPaquete: true,
       pagoComun: { select: { paquetes: { select: importesPaquete }, paymentProofs: pagos } },
@@ -115,6 +117,7 @@ export async function tableroPedidos(): Promise<{
           ? p.member.reprocannExpiresAt.toISOString().slice(0, 10)
           : null,
       },
+      preparaciones: p.productos.map(etiquetaPreparacion),
       items: p.items.map((i) => ({ nombre: i.strainName, gramos: Number(i.grams) })),
       comprobante: ultimo
         ? {

@@ -7,7 +7,8 @@ import { dayKeyOf } from "@/lib/appointments";
 const Body = z.object({
   /** RETIRO pide día y horario; ENVIO y SUCURSAL piden zona y dirección, y no ocupan turno. */
   mode: z.enum(["RETIRO", "ENVIO", "SUCURSAL"]).default("RETIRO"),
-  grams: z.number().positive().multipleOf(0.01).max(500),
+  grams: z.number().nonnegative().multipleOf(0.01).max(500),
+  productos: z.array(z.object({ productoId: z.uuid(), cantidad: z.number().positive().multipleOf(0.01) })).max(20).optional(),
   intento: z.uuid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   startMin: z.number().int().min(0).max(24 * 60 - 1).optional(),
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
       direccion: body.direccion,
       notes: body.notes,
       items: body.items,
+      productos: body.productos,
     });
     return json(
       {
