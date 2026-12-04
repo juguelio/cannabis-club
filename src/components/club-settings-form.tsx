@@ -48,6 +48,7 @@ export function ClubSettingsForm({ initial }: { initial: ClubSettings }) {
         for (const [key] of money) values[key] = form[key] === "" ? null : Number(String(form[key]).replace(",", "."));
         values.requiereReprocann = form.requiereReprocann === true;
         values.requiereLiberacion = form.requiereLiberacion === true;
+        values.requiereLegajoVerificado = form.requiereLegajoVerificado === true;
         const parsed = clubSettings.safeParse(values);
         setError(null);
         if (!parsed.success) { reportFields(parsed.error.issues); return; }
@@ -105,6 +106,10 @@ export function ClubSettingsForm({ initial }: { initial: ClubSettings }) {
             <label className="check" style={{ gridColumn: "1 / -1" }}>
               <Input type="checkbox" name="requiereLiberacion" defaultChecked={initial.requiereLiberacion} />
               <span>Exigir liberación firmada del lote<span className="hint">El dispensario exige que el lote esté firmado antes de entregarlo. Administración puede firmar los lotes que carga.</span></span>
+            </label>
+            <label className="check" style={{ gridColumn: "1 / -1" }}>
+              <Input type="checkbox" name="requiereLegajoVerificado" defaultChecked={initial.requiereLegajoVerificado} />
+              <span>Exigir legajo verificado para entregar<span className="hint">Sin esto, un legajo importado en papel y todavía sin re-validar puede retirar. Al activarlo, el dispensario frena a todo socio que no esté <strong>VERIFICADO</strong>: revisá primero los legajos pendientes en Socios.</span></span>
             </label>
           </div>
         </section>

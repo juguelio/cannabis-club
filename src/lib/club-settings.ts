@@ -30,6 +30,11 @@ export const clubSettingsFields = z.object({
   /** Exigir la firma de liberación del lote antes de entregar. */
   requiereLiberacion: z.boolean(),
   /**
+   * Exigir legajo VERIFICADO para entregar. Arranca apagado porque hay legajos importados en papel
+   * que operan sin re-validar: encenderlo es una decisión del club, no un default.
+   */
+  requiereLegajoVerificado: z.boolean().default(false),
+  /**
    * Datos para transferir el aporte (alias, CBU, titular, banco, nota). El club los carga porque cambian
    * sin tocar código; sin ellos el portal no puede decir a dónde transferir.
    */

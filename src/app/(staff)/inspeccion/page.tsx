@@ -56,6 +56,7 @@ export default async function InspectionPage() {
                 <dt>Responsable técnico</dt><dd>{club.responsableTecnico || "Sin cargar"}</dd>
                 <dt>REPROCANN del club</dt><dd>{club.reprocannNumber || "Sin cargar"}</dd>
                 <dt>Liberación firmada</dt><dd>{club.requiereLiberacion ? "Exigida" : "No exigida"}</dd>
+                <dt>Legajo verificado para entregar</dt><dd>{club.requiereLegajoVerificado ? "Exigido" : "No exigido"}</dd>
               </dl>
             </div>
           </Panel>
