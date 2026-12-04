@@ -63,6 +63,7 @@ export type PedidoTablero = {
   createdAt: string;
   cuando: string | null;
   member: { id: string; nombre: string; legajo: number; reprocann: string; venceReprocann: string | null };
+  preparaciones?: string[];
   items: { nombre: string; gramos: number }[];
   /** Último comprobante, si hay. */
   comprobante: { id: string; estado: string; monto: number | null; createdAt: string; motivo: string | null } | null;

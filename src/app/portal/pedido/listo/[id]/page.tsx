@@ -96,6 +96,7 @@ export default async function ListoPage({ params }: { params: Promise<{ id: stri
       </ol>
 
       <ul className="cuenta cuenta-grande">
+        {pedido.preparaciones.map(l => <li key={l.id}><span>{l.etiqueta}</span><span>{MONEY.format(l.monto)}</span></li>)}
         {pedido.items.map((i) => (
           <li key={i.nombre}>
             <span>{i.nombre}</span>

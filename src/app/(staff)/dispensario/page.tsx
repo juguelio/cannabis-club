@@ -1,3 +1,5 @@
+import { StockPreparaciones, EntregarPreparaciones } from "@/components/preparaciones-dispensario";
+import { inventarioProductos } from "@/lib/preparaciones";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Inbox, Scale } from "lucide-react";
@@ -23,7 +25,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   const today = dayKeyOf(new Date());
   const onlyToday = sp.libro !== "todo";
 
-  const [pickups, members, batches, dispensations, club, appts] = await Promise.all([
+  const [pickups, members, batches, dispensations, club, productos, appts] = await Promise.all([
     listPickups(),
     prisma.member.findMany({ where: { status: "ACTIVO" }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }], select: { id: true, legajo: true, firstName: true, lastName: true, docLast4: true } }),
     batchesWithTotals({ stage: "DISPONIBLE" }),
@@ -34,6 +36,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
       include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true } }, batch: { include: { strain: true } }, operator: { select: { name: true } } },
     }),
     getClub(),
+    inventarioProductos(),
     prisma.appointment.findMany({
       where: { scheduledAt: { gte: slotInstant(today, 0), lt: slotInstant(addDaysKey(today, 1), 0) }, status: { in: ["PENDIENTE", "CONFIRMADO"] } },
       include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true, status: true } } },
@@ -42,7 +45,8 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   ]);
 
   // Cola del día: turnos de hoy + reservas abiertas (una fila por socio).
-  const pickupByMember = new Map(pickups.map((p) => [p.memberId, p]));
+  const reservasFlores = pickups.filter(p => p.grams > 0);
+  const pickupByMember = new Map(reservasFlores.map((p) => [p.memberId, p]));
   type Item = { id: string; strainId: string; strainName: string; grams: number };
   type Q = { key: string; memberId: string; time: string | null; name: string; legajo: number; pickupId: string | null; pickupG: number | null; pickupItems: Item[]; status: string };
   const queue: Q[] = appts
@@ -61,7 +65,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
         status: a.status,
       };
     });
-  for (const p of pickups) {
+  for (const p of reservasFlores) {
     if (!queue.some((q) => q.memberId === p.memberId) && (!p.pickupAt || dayKeyOf(p.pickupAt) <= today)) {
       queue.push({ key: p.id, memberId: p.memberId, time: null, name: p.memberName, legajo: p.legajo, pickupId: p.id, pickupG: p.grams, pickupItems: p.items, status: p.status });
     }
@@ -70,6 +74,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   const available = batches.filter((b) => b.totals.balanceG > 0).map((b) => ({
     id: b.id, code: b.code, strain: b.strain.name, strainId: b.strainId, balanceG: b.totals.balanceG, thcPct: b.thcPct == null ? null : Number(b.thcPct),
   }));
+  const socios = members.map(m => ({ id: m.id, legajo: m.legajo, name: `${m.lastName}, ${m.firstName}`, docLast4: m.docLast4 }));
   const deliveredToday = dispensations.filter((d) => !d.voidedAt && d.occurredAt >= slotInstant(today, 0)).reduce((a, d) => a + Number(d.grams), 0);
   const minorRule = club.thcMaxMenor ? ` Menores de ${club.edadLimiteMenor}: ${fmtGrams(club.limiteMenorG)} por mes y hasta ${Number(club.thcMaxMenor)}% THC.` : "";
   // Desglose de la reserva: es lo que el mostrador imputa. Sin ítems (reserva vieja o carga manual) queda vacío.
@@ -83,7 +88,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
       />
 
       <DispensaryConsole
-        members={members.map((m) => ({ id: m.id, legajo: m.legajo, name: `${m.lastName}, ${m.firstName}`, docLast4: m.docLast4 }))}
+        members={socios}
         batches={available}
         queue={queue}
         initialMemberId={sp?.socio}
@@ -91,6 +96,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
       />
 
       <div className="stack" style={{ marginTop: 16 }}>
+        <StockPreparaciones socios={socios} productos={productos} puedeIngresar={session.role !== "DISPENSADOR"} />
         <Panel title="Reservas del portal" subtitle="Lo que los socios reservaron desde el celular. Confirmar les avisa; el retiro se registra como entrega y cierra la reserva sola.">
           {pickups.length === 0 ? (
             <Empty icon={Inbox}>No hay reservas abiertas.</Empty>
@@ -98,20 +104,22 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
             <div className="table-wrap">
               <table className="data">
                 <thead>
-                  <tr><th>Socio</th><th className="num">Gramos</th><th>Retira</th><th className="hide-sm">Aporte estimado</th><th>Estado</th><th /></tr>
+                  <tr><th>Socio</th><th className="num">Reserva</th><th>Retira</th><th className="hide-sm">Aporte estimado</th><th>Estado</th><th /></tr>
                 </thead>
                 <tbody>
                   {pickups.map((p) => (
                     <tr key={p.id}>
                       <td><Link className="row-link" href={`/socios/${p.memberId}`}><div className="cell-main">{p.memberName}</div><div className="cell-meta">Legajo {p.legajo}</div></Link></td>
                       <td className="num">
-                        <div className="cell-main tnum">{fmtGrams(p.grams)}</div>
+                        {p.grams > 0 && <div className="cell-main tnum">{fmtGrams(p.grams)}</div>}
+                        {p.productos.map(l => <div key={l.codigo}>{l.nombre} · {l.cantidad} {l.unidad === "unidad" ? "un." : "g"} · lote {l.codigo}{l.entregado ? " · entregado" : ""}</div>)}
                         {p.items.length ? <div className="cell-meta">{itemsLabel(p.items)}</div> : null}
                       </td>
                       <td className="cell-meta">{p.pickupAt ? fmtWhen(p.pickupAt) : "sin horario"}</td>
                       <td className="tnum hide-sm">{p.aporteEstimado != null ? MONEY.format(p.aporteEstimado) : "—"}</td>
                       <td><Chip tone={p.status === "CONFIRMADA" ? "ok" : "brand"}>{p.status === "CONFIRMADA" ? "Confirmada" : "Por confirmar"}</Chip></td>
-                      <td className="num"><PickupActions id={p.id} status={p.status} memberId={p.memberId} puedeForzar={session.role === "ADMIN"} /></td>
+                      <td className="num">{p.status === "CONFIRMADA" && p.productos.some(l => !l.entregado) && <EntregarPreparaciones id={p.id} />}
+                        <PickupActions atender={p.grams > 0} id={p.id} status={p.status} memberId={p.memberId} puedeForzar={session.role === "ADMIN"} /></td>
                     </tr>
                   ))}
                 </tbody>

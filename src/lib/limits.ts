@@ -79,6 +79,7 @@ export function evaluateDispensation(input: {
   grams: number;
   thcPct?: number | null;
   at?: Date;
+  fueraDelCupo?: boolean;
 }): Decision {
   const { member, usage, config } = input;
   const at = input.at ?? new Date();
@@ -110,7 +111,7 @@ export function evaluateDispensation(input: {
 
   const deny = (code: Decision["code"], message: string): Decision => ({ ok: false, code, message, snapshot });
 
-  if (!(grams > 0)) return deny("INVALID_AMOUNT", "La cantidad debe ser mayor a 0 g.");
+  if (!(grams > 0) && !(input.fueraDelCupo && grams === 0)) return deny("INVALID_AMOUNT", "La cantidad debe ser mayor a 0 g.");
   if (member.status !== "ACTIVO")
     return deny("MEMBER_NOT_ACTIVE", `El socio está en estado ${member.status} y no puede retirar.`);
   if (age === null)
@@ -141,9 +142,9 @@ export function evaluateDispensation(input: {
     return deny("THC_LIMIT", `El lote tiene ${thcPct}% THC; para menores de ${config.edadLimiteMenor} el máximo es ${thcMax}%.`);
   // El tope del club es por pedido, no por día (lo pidió el club: dos envíos el mismo día son
   // legítimos, incluso para la misma persona con dos REPROCANN). Se mide esta entrega sola.
-  if (grams > dailyLimit + 1e-9)
+  if (!input.fueraDelCupo && grams > dailyLimit + 1e-9)
     return deny("ORDER_LIMIT", `Esta entrega lleva ${grams} g y el tope por pedido es ${dailyLimit} g.`);
-  if (usageAfter.monthGrams > monthlyLimit + 1e-9)
+  if (!input.fueraDelCupo && usageAfter.monthGrams > monthlyLimit + 1e-9)
     return deny("MONTHLY_LIMIT", `Supera el tope mensual (${monthlyLimit} g): ya retiró ${usageBefore.monthGrams} g este mes.`);
 
   return { ok: true, code: "OK", message: "Entrega habilitada.", snapshot };

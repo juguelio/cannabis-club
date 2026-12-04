@@ -857,6 +857,7 @@ model PickupRequest {
   dispensationId        String?        @unique
   dispensation          Dispensation?  @relation(fields: [dispensationId], references: [id])
   /// Detalle del pedido: qué variedades y cuántos gramos de cada una. `grams` es el total.
+  productos             ReservaProducto[]
   items                 PickupItem[]
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
@@ -990,4 +991,34 @@ enum AccessRequestStatus {
   PENDIENTE
   APROBADA
   RECHAZADA
+}
+
+/// Ingreso físico de una preparación liberada para retiro, en su unidad original.
+model LoteProducto {
+  id         String @id @default(cuid())
+  productoId String
+  codigo     String @unique
+  unidad     String
+  cantidad   Decimal @db.Decimal(12,2)
+  thcPct     Decimal? @db.Decimal(5,2)
+  reservas   ReservaProducto[]
+  creado     DateTime @default(now())
+
+  @@index([productoId])
+}
+
+model ReservaProducto {
+  id          String @id @default(cuid())
+  pickupId    String
+  pickup      PickupRequest @relation(fields: [pickupId], references: [id])
+  loteId      String
+  lote        LoteProducto @relation(fields: [loteId], references: [id])
+  nombre      String
+  unidad      String
+  cantidad    Decimal @db.Decimal(12,2)
+  aporte      Decimal @db.Decimal(12,2)
+  entregadoAt DateTime?
+
+  @@unique([pickupId, loteId])
+  @@index([loteId])
 }

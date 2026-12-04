@@ -4,7 +4,7 @@ import { z } from "zod";
 import { body, route } from "@/lib/api";
 import { clientIp } from "@/lib/http";
 import { badRequest } from "@/lib/errors";
-import { validarPrecios } from "@/lib/precios";
+import { preciosDeClub, validarPrecios } from "@/lib/precios";
 
 /**
  * Precios y aportes del club: membresías, envíos y productos.
@@ -16,6 +16,15 @@ export const PATCH = route(async (req) => {
   const input = await body(req, z.record(z.string(), z.unknown()));
   const r = validarPrecios(input);
   if (!r.ok) throw badRequest("PRECIOS_INVALIDOS", r.error);
+
+  const anterior = await prisma.club.findUniqueOrThrow({ where: { id: "singleton" }, select: { precios: true } });
+  const previos = preciosDeClub(anterior).productos;
+  for (const producto of r.precios.productos) {
+    producto.id ??= previos.find(p => p.nombre === producto.nombre)?.id ?? crypto.randomUUID();
+    if (!z.uuid().safeParse(producto.id).success) throw badRequest("ID_PRODUCTO", "Identificador de producto inválido.");
+  }
+  if (new Set(r.precios.productos.map(p => p.id)).size !== r.precios.productos.length)
+    throw badRequest("ID_PRODUCTO", "Hay productos repetidos.");
 
   const club = await prisma.club.update({
     where: { id: "singleton" },

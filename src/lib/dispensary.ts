@@ -195,10 +195,11 @@ export async function dispense(input: DispenseInput) {
         // Antes se tomaba la más antigua del socio: una entrega de 5 g podía cerrar una reserva
         // de 20 g o una de otro día (R01 del REA de operación).
         const pickup = input.pickupId
-          ? await tx.pickupRequest.findUnique({ where: { id: input.pickupId } })
+          ? await tx.pickupRequest.findUnique({ where: { id: input.pickupId }, include: { productos: { select: { id: true } } } })
           : null;
         if (input.pickupId && !pickup) throw notFound("Reserva inexistente");
         if (pickup) {
+          if (pickup.productos.length) throw conflict("RETIRO_CON_PRODUCTOS", "Registrá las preparaciones desde la fila de la reserva y las flores por variedad.");
           if (pickup.memberId !== member.id) throw conflict("PICKUP_MISMATCH", "La reserva es de otro socio.");
           if (!["SOLICITADA", "CONFIRMADA"].includes(pickup.status))
             throw conflict("PICKUP_NOT_OPEN", "Esa reserva ya está cerrada.");
@@ -328,11 +329,12 @@ export async function dispensePickup(input: DispensePickupInput) {
         async (tx) => {
           const pickup = await tx.pickupRequest.findUnique({
             where: { id: input.pickupId },
-            include: { items: true, member: true },
+            include: { items: true, member: true, productos: { where: { entregadoAt: null }, select: { id: true } } },
           });
           if (!pickup) throw notFound("Reserva inexistente");
           if (!["SOLICITADA", "CONFIRMADA"].includes(pickup.status))
             throw conflict("PICKUP_NOT_OPEN", "Esa reserva ya está cerrada.");
+          if (pickup.productos.length) throw conflict("PRODUCTOS_PENDIENTES", "Registrá primero la entrega de preparaciones de esta reserva.");
           if (!pickup.items.length)
             throw conflict("PICKUP_WITHOUT_ITEMS", "La reserva no tiene variedades: registrá la entrega por total.");
 

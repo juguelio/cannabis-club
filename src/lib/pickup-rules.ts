@@ -8,6 +8,7 @@
 
 export type PickupRulesInput = {
   grams: number;
+  soloPreparaciones?: boolean;
   memberActive: boolean;
   reprocannOk: boolean;
   /** Tope del mes que le aplica (menores tienen otro). */
@@ -44,6 +45,8 @@ export function evaluatePickup(input: PickupRulesInput): PickupRuleOk | PickupRu
       message: "Tu REPROCANN no está vigente. Sin eso el club no puede reservarte un retiro.",
     };
   }
+  if (input.soloPreparaciones && input.grams === 0)
+    return { ok: true, remainingAfterG: round2(Math.max(0, input.monthLimitG - input.monthUsedG - input.pendingGrams)) };
   if (!Number.isFinite(input.grams) || input.grams <= 0) {
     return { ok: false, code: "INVALID_AMOUNT", message: "Indicá cuántos gramos querés reservar." };
   }

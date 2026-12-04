@@ -1,3 +1,4 @@
+import { etiquetaPreparacion } from "./producto-etiqueta";
 import { prisma } from "./db";
 import { estadoDePago, type EstadoPago } from "./comprobante-rules";
 import { dayKeyOf, labelOf } from "./appointments";
@@ -23,6 +24,7 @@ export type PedidoSocio = {
   cuando: string | null;
   direccion: string | null;
   items: { nombre: string; gramos: number; monto: number | null }[];
+  preparaciones: { id: string; etiqueta: string; monto: number }[];
   pago: EstadoPago;
   pagoMotivo: string | null;
   enTraslado: boolean;
@@ -52,6 +54,7 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
       shipmentItem: { select: { id: true } },
       appointment: { select: { scheduledAt: true } },
       items: { select: { strainName: true, grams: true } },
+      productos: true,
       paymentProofs: { select: { status: true, createdAt: true, motivo: true }, orderBy: { createdAt: "asc" } },
     },
   });
@@ -87,6 +90,7 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
       nombre, gramos,
       monto: porGramo == null ? null : Math.round(porGramo * gramos * 100) / 100,
     })),
+    preparaciones: p.productos.map(l => ({ id: l.id, etiqueta: etiquetaPreparacion(l), monto: Math.round(Number(l.cantidad) * Number(l.aporte) * 100) / 100 })),
     pago: estadoDePago(p.paymentProofs),
     pagoMotivo: ultimo?.motivo ?? null,
     enTraslado: filas.some((fila) => !!fila.shipmentItem),
