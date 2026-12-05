@@ -4,6 +4,7 @@ import { avisoDePaquetes } from "@/lib/paquetes";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBasket, Trash2 } from "lucide-react";
 import { faltaParaMinimo } from "@/lib/envios";
+import type { TopeTexto } from "@/lib/tope-rules";
 
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
@@ -12,6 +13,8 @@ export type BasketPanelProps = {
   items: { strainId: string; gramos: number }[];
   total: number;
   tope: number;
+  /** De dónde sale el tope (cupo del mes / tope por pedido / stock), ya redactado. */
+  topeTexto: TopeTexto;
   aportePorGramo: number | null;
   minimoEnvioG: number;
   topeEnvioG: number;
@@ -34,6 +37,7 @@ export function BasketPanel({
   items,
   total,
   tope,
+  topeTexto,
   aportePorGramo,
   minimoEnvioG,
   topeEnvioG,
@@ -61,9 +65,15 @@ export function BasketPanel({
       </div>
 
       {items.length === 0 ? (
-        <p className="basket-panel-vacio">
-          <ShoppingBasket aria-hidden size={18} /> Elegí una variedad y sumá gramos.
-        </p>
+        topeTexto.bloqueado ? (
+          <p className="note note-warn" style={{ margin: 0 }}>
+            <span>{topeTexto.detalle}</span>
+          </p>
+        ) : (
+          <p className="basket-panel-vacio">
+            <ShoppingBasket aria-hidden size={18} /> Elegí una variedad y sumá gramos.
+          </p>
+        )
       ) : (
         <ul className="basket-panel-list">
           {items.map((i) => (
@@ -101,15 +111,23 @@ export function BasketPanel({
       )}
 
       <div className="basket-panel-datos">
-        <div className="cart-linea">
-          <span>Gramos</span>
-          <span className="tnum">{g(total)} de {g(tope)}</span>
-        </div>
+        {/* Sin tope no hay «de cuánto»: «0 g de 0 g» se leía como si el cupo fuera cero (issue #52). */}
+        {topeTexto.bloqueado && total === 0 ? null : (
+          <div className="cart-linea">
+            <span>Gramos</span>
+            <span className="tnum">{topeTexto.bloqueado ? `${g(total)} seleccionados` : `${g(total)} de ${g(tope)}`}</span>
+          </div>
+        )}
         <div className="cart-linea cart-linea--total">
           <span>Aporte</span>
           <span className="tnum">{aporte != null ? MONEY.format(aporte) : "—"}</span>
         </div>
       </div>
+
+      {/* De dónde sale el número: el socio veía «20 g» y lo leía como su cupo. */}
+      {!(items.length === 0 && topeTexto.bloqueado) ? (
+        <p className="basket-panel-nota">{topeTexto.detalle}</p>
+      ) : null}
 
       {items.length > 0 && minimoEnvioG > 0 ? (
         <div className="basket-panel-minimo">
