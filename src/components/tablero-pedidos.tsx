@@ -26,15 +26,18 @@ const hora = (iso: string) =>
 export function TableroPedidos({
   pedidos,
   paraPreparar,
+  abrirInicial = null,
 }: {
   pedidos: PedidoTablero[];
   paraPreparar: ParaPreparar[];
+  /** Pedido que llega abierto desde el aviso de comprobantes por revisar (`?revisar=<id>`). */
+  abrirInicial?: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [filtro, setFiltro] = useState<"TODOS" | "RETIRO" | "ENVIO">("TODOS");
   // El filtro «Envíos» agrupa domicilio y sucursal: los dos salen del club.
-  const [abierto, setAbierto] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<string | null>(abrirInicial);
   const [rechazar, setRechazar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
