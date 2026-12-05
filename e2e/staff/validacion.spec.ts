@@ -101,8 +101,15 @@ test("importar el padrón identifica las filas erróneas antes de permitir la co
 test("el libro de dispensaciones explica un rango invertido y permite descargar tras corregirlo", async ({ page }) => {
   await page.goto("/reportes");
   const form = page.locator('form[action="/api/reports/dispensaciones"]');
-  await form.getByLabel("Desde").fill("2026-10-01");
+  const desde = form.getByLabel("Desde");
   const hasta = form.getByLabel("Hasta");
+  // `Hasta` toma su mínimo del estado de `Desde`, que recién existe cuando el componente hidrató:
+  // si el test llena antes, el evento se pierde y el mínimo queda en el del servidor (primer día del
+  // mes). Se reintenta el llenado hasta que la pantalla reacciona, en vez de esperar un tiempo fijo.
+  await expect(async () => {
+    await desde.fill("2026-10-01");
+    await expect(hasta).toHaveAttribute("min", "2026-10-01", { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await hasta.fill("2026-09-01");
   await form.getByRole("button").click();
   await expect(hasta).toHaveAccessibleDescription(/2026-10-01/);

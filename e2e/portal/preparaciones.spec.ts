@@ -27,7 +27,7 @@ test("el retiro cobra Pens y Rosin por su medida y conserva el cupo de flores", 
     await page.getByRole("link", { name: "Elegir para retirar" }).click();
     await page.getByLabel(/Pen de prueba/).fill("2");
     await page.getByLabel(/Rosin de prueba/).fill("0.5");
-    await elegirRetiro(page);
+    await elegirRetiro(page, 1);
     const respuesta = page.waitForResponse(r => r.url().endsWith("/api/portal/pickups") && r.request().method() === "POST");
     await page.getByRole("button", { name: /Continuar al pago/ }).click();
     const creada = await respuesta;

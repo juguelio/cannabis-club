@@ -12,6 +12,8 @@ export type LimitConfig = {
   edadLimiteMenor: number;
   thcMaxMenor: number | null;
   requiereReprocann: boolean;
+  /** Exigir legajo VERIFICADO para entregar (apagado: los legajos importados pueden retirar). */
+  requiereLegajoVerificado?: boolean;
 };
 
 export type MemberForCheck = {
@@ -21,6 +23,8 @@ export type MemberForCheck = {
   reprocannStatus: string;
   reprocannExpiresAt: Date | string | null;
   monthlyForecastG?: number | null;
+  /// Estado de la re-validación del legajo. Sólo se mira si el club exige legajo verificado.
+  verificationStatus?: string | null;
 };
 
 export type Usage = { dayGrams: number; monthGrams: number };
@@ -30,6 +34,7 @@ export type Decision = {
   code:
     | "OK"
     | "MEMBER_NOT_ACTIVE"
+    | "VERIFICATION_REQUIRED"
     | "UNDERAGE"
     | "BIRTH_MISSING"
     | "REPROCANN_MISSING"
@@ -106,6 +111,7 @@ export function evaluateDispensation(input: {
       status: member.reprocannStatus,
       expiresAt: member.reprocannExpiresAt ? toDate(member.reprocannExpiresAt).toISOString().slice(0, 10) : null,
     },
+    verificationStatus: member.verificationStatus ?? null,
     forecastG: member.monthlyForecastG == null ? null : Number(member.monthlyForecastG),
   };
 
@@ -114,6 +120,16 @@ export function evaluateDispensation(input: {
   if (!(grams > 0) && !(input.fueraDelCupo && grams === 0)) return deny("INVALID_AMOUNT", "La cantidad debe ser mayor a 0 g.");
   if (member.status !== "ACTIVO")
     return deny("MEMBER_NOT_ACTIVE", `El socio está en estado ${member.status} y no puede retirar.`);
+  // El invariante del socio («sólo VERIFICADO habilita reservar y retirar») se exige al reservar
+  // siempre y al entregar sólo si el club lo pide: los legajos importados en papel operan con el
+  // legajo sin re-validar, y bloquearlos sin aviso dejaría al club sin poder entregar.
+  if (config.requiereLegajoVerificado && member.verificationStatus !== "VERIFICADO")
+    return deny(
+      "VERIFICATION_REQUIRED",
+      member.verificationStatus === "EN_REVISION"
+        ? "El legajo está en revisión: el club tiene que aprobarlo antes de entregar."
+        : "El legajo no está verificado: falta validar DNI y REPROCANN antes de entregar.",
+    );
   if (age === null)
     return deny("BIRTH_MISSING", "Falta la fecha de nacimiento del socio: no se puede verificar la edad.");
   if (age < config.edadMinima) return deny("UNDERAGE", `El socio tiene ${age} años; el mínimo es ${config.edadMinima}.`);

@@ -84,3 +84,19 @@ test.describe("login por API", () => {
     expect(despues.status()).toBe(401);
   });
 });
+
+test.describe("cabeceras de seguridad", () => {
+  // La configuración está en next.config.ts y su test unitario cubre el objeto; esto cubre lo otro:
+  // que Next realmente las emita en una respuesta (una regla mal escrita no rompe el build).
+  test("la app responde con las cabeceras puestas", async ({ request }) => {
+    for (const ruta of ["/api/health", "/login", "/sitio"]) {
+      const resp = await request.get(ruta);
+      const h = resp.headers();
+      expect(h["x-content-type-options"], ruta).toBe("nosniff");
+      expect(h["x-frame-options"], ruta).toBe("SAMEORIGIN");
+      expect(h["referrer-policy"], ruta).toBe("strict-origin-when-cross-origin");
+      expect(h["permissions-policy"], ruta).toContain("camera=()");
+      expect(h["x-powered-by"], ruta).toBeUndefined();
+    }
+  });
+});

@@ -34,5 +34,6 @@ export function limitsFromClub(club: Awaited<ReturnType<typeof getClub>>): Limit
     edadLimiteMenor: club.edadLimiteMenor,
     thcMaxMenor: club.thcMaxMenor == null ? null : Number(club.thcMaxMenor),
     requiereReprocann: club.requiereReprocann,
+    requiereLegajoVerificado: club.requiereLegajoVerificado,
   };
 }

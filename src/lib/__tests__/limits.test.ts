@@ -148,3 +148,42 @@ describe("balanceFromMovements", () => {
     expect(balanceFromMovements([{ type: "DISPENSACION", grams: 3 }])).toBe(-3);
   });
 });
+
+describe("legajo verificado para entregar", () => {
+  // El schema declara «sólo VERIFICADO habilita reservar y retirar»: reservar lo exige siempre
+  // (pickups.ts) y retirar sólo si el club lo pide, porque hay legajos importados en papel que operan.
+  const conLegajo = (estado: string | null) => ({ ...adult, verificationStatus: estado });
+
+  it("con el control apagado, un legajo sin verificar puede retirar", () => {
+    const d = evaluateDispensation({ member: conLegajo("PENDIENTE"), usage: usage(), config, grams: 5, thcPct: null, at });
+    expect(d.ok).toBe(true);
+  });
+
+  it("con el control prendido, un legajo PENDIENTE no retira", () => {
+    const d = evaluateDispensation({
+      member: conLegajo("PENDIENTE"), usage: usage(), config: { ...config, requiereLegajoVerificado: true }, grams: 5, thcPct: null, at,
+    });
+    expect(d).toMatchObject({ ok: false, code: "VERIFICATION_REQUIRED" });
+    expect(d.message).toContain("no está verificado");
+  });
+
+  it("con el control prendido, un legajo EN_REVISION no retira y lo dice", () => {
+    const d = evaluateDispensation({
+      member: conLegajo("EN_REVISION"), usage: usage(), config: { ...config, requiereLegajoVerificado: true }, grams: 5, thcPct: null, at,
+    });
+    expect(d).toMatchObject({ ok: false, code: "VERIFICATION_REQUIRED" });
+    expect(d.message).toContain("en revisión");
+  });
+
+  it("con el control prendido, un legajo VERIFICADO retira normalmente", () => {
+    const d = evaluateDispensation({
+      member: conLegajo("VERIFICADO"), usage: usage(), config: { ...config, requiereLegajoVerificado: true }, grams: 5, thcPct: null, at,
+    });
+    expect(d.ok).toBe(true);
+  });
+
+  it("el snapshot guarda el estado del legajo para poder auditar la decisión", () => {
+    const d = evaluateDispensation({ member: conLegajo("PENDIENTE"), usage: usage(), config, grams: 5, thcPct: null, at });
+    expect(d.snapshot).toMatchObject({ verificationStatus: "PENDIENTE" });
+  });
+});

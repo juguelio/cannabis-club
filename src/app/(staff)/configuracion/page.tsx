@@ -57,6 +57,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           cuotaSocialArs: club.cuotaSocialArs == null ? null : Number(club.cuotaSocialArs),
           cuotaIngresoArs: club.cuotaIngresoArs == null ? null : Number(club.cuotaIngresoArs),
           requiereLiberacion: club.requiereLiberacion,
+          requiereLegajoVerificado: club.requiereLegajoVerificado,
         }}
       />
     );
