@@ -158,7 +158,8 @@ export function PreciosForm({ initial }: { initial: Precios }) {
       <Panel title="Envíos" subtitle="Zonas, costo y demora. El retiro en sede se coordina y no se cobra.">
         <div className="stack" style={{ gap: 10 }}>
           {p.envios.map((env, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "1.2fr .8fr 1fr .8fr auto", gap: 10, alignItems: "end" }}>
+            <div key={i} className="stack" style={{ gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.2fr .8fr 1fr .8fr auto", gap: 10, alignItems: "end" }}>
               <label className="label">
                 Zona
                 <Input
@@ -205,6 +206,15 @@ export function PreciosForm({ initial }: { initial: Precios }) {
               >
                 <Trash2 aria-hidden style={{ width: 16, height: 16 }} />
               </button>
+            </div>
+            <label className="check" style={{ fontSize: 12.5 }}>
+              <Input
+                type="checkbox"
+                checked={env.aConfirmar === true}
+                onChange={(e) => set("envios", p.envios.map((x, j) => (j === i ? { ...x, aConfirmar: e.target.checked || undefined } : x)))}
+              />
+              <span>Costo a confirmar según la distancia<span className="hint">Para el delivery propio: el portal no muestra un precio, lo confirma el club al despachar.</span></span>
+            </label>
             </div>
           ))}
           <div>

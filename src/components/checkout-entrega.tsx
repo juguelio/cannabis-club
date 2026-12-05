@@ -18,7 +18,7 @@ const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", 
 
 import { avisoDePaquetes, pesosDePaquetes } from "@/lib/paquetes";
 
-export type ZonaEnvio = { zona: string; precioArs: number; demora: string; transportista?: string | null };
+export type ZonaEnvio = { zona: string; precioArs: number; demora: string; transportista?: string | null; aConfirmar?: boolean | null };
 export type CheckoutData = {
   productos: { id: string; nombre: string; unidad: string; libre: number; precioArs: number }[];
   tope: number;
@@ -137,7 +137,7 @@ export function CheckoutEntrega({
   // Sucursal paga la misma zona que el domicilio: el paquete viaja igual, cambia dónde se retira.
   const paquetes = pesosDePaquetes(total, data.topeEnvioG);
   const aviso = esDespacho(modo) && avisoDePaquetes(total, data.topeEnvioG);
-  const costoEnvio = esDespacho(modo) ? (zonaElegida?.precioArs ?? 0) * paquetes.length : 0;
+  const costoEnvio = esDespacho(modo) && !zonaElegida?.aConfirmar ? (zonaElegida?.precioArs ?? 0) * paquetes.length : 0;
   const aporte = conProductos || data.aportePorGramo != null
     ? (data.aportePorGramo ?? 0) * total + seleccion.reduce((n, l) => n + l.aporte, 0) : null;
   const totalPagar = (aporte ?? 0) + costoEnvio;
@@ -233,7 +233,7 @@ export function CheckoutEntrega({
       <div className="entrega-opciones" role="radiogroup" aria-label="Forma de entrega">
         {([
           { id: "RETIRO" as const, icono: <Store aria-hidden size={18} />, t: "Retiro en el club", d: "Sin costo, con turno" },
-          { id: "ENVIO" as const, icono: <Truck aria-hidden size={18} />, t: "Envío a domicilio", d: data.envios[0] ? `Desde ${MONEY.format(data.envios[0].precioArs)}` : "Consultar" },
+          { id: "ENVIO" as const, icono: <Truck aria-hidden size={18} />, t: "Envío a domicilio (delivery)", d: data.envios[0] ? (data.envios[0].aConfirmar ? "Costo a confirmar según distancia" : `Desde ${MONEY.format(data.envios[0].precioArs)}`) : "Consultar" },
           {
             id: "SUCURSAL" as const,
             icono: <MapPinned aria-hidden size={18} />,
@@ -341,7 +341,7 @@ export function CheckoutEntrega({
             <p className="note note-ok" style={{ margin: 0 }}>
               <MapPin aria-hidden />
               <span>
-                Enviamos a <b>{data.cobertura.zona.zona}</b>: {MONEY.format(data.cobertura.zona.precioArs)} · {data.cobertura.zona.demora}
+                Enviamos a <b>{data.cobertura.zona.zona}</b>: {data.cobertura.zona.aConfirmar ? "costo a confirmar según la distancia" : MONEY.format(data.cobertura.zona.precioArs)} · {data.cobertura.zona.demora}
                 {data.cobertura.aproximada ? ` (${data.cobertura.motivo})` : ""}. Mínimo {g(data.minimoEnvioG)}.
               </span>
             </p>
@@ -433,7 +433,7 @@ export function CheckoutEntrega({
                 {data.envios.map((z) => (
                   <button key={z.zona} type="button" className="zona-op" aria-pressed={zona === z.zona} onClick={() => setZona(z.zona)}>
                     <b>{z.zona}</b>
-                    <small className="tnum">{MONEY.format(z.precioArs)} · {z.demora}</small>
+                    <small className="tnum">{z.aConfirmar ? "Costo a confirmar" : MONEY.format(z.precioArs)} · {z.demora}</small>
                   </button>
                 ))}
               </div>
@@ -456,7 +456,7 @@ export function CheckoutEntrega({
           <ul className="cuenta" style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
             <li><span>Aporte de cultivo</span><span className="tnum">{aporte != null ? MONEY.format(aporte) : "—"}</span></li>
             <li>
-              <span>{esSucursal(modo) ? "Envío a sucursal" : "Envío"} a {zonaElegida?.zona ?? "—"}</span><span className="tnum">{zonaElegida ? MONEY.format(costoEnvio) : "—"}</span></li>
+              <span>{esSucursal(modo) ? "Envío a sucursal" : "Envío"} a {zonaElegida?.zona ?? "—"}</span><span className="tnum">{zonaElegida ? (zonaElegida.aConfirmar ? "A confirmar" : MONEY.format(costoEnvio)) : "—"}</span></li>
             <li className="cuenta-total"><span>Total</span><span className="tnum">{zonaElegida ? MONEY.format(totalPagar) : "—"}</span></li>
           </ul>
         </div>

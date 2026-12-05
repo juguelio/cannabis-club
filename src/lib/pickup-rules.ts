@@ -86,7 +86,7 @@ export function evaluatePickup(input: PickupRulesInput): PickupRuleOk | PickupRu
  * dirección concreta y por una zona que el club cobra. Y el tope por envío no es un capricho: es
  * cuántas membresías entran en una caja (`maxMembresiasPorEnvio`), para que el despacho sea uno.
  */
-export type EnvioZona = { zona: string; precioArs: number; demora: string; transportista?: string };
+export type EnvioZona = { zona: string; precioArs: number; demora: string; transportista?: string; aConfirmar?: boolean };
 
 export type EnvioRulesInput = {
   grams: number;
@@ -102,7 +102,7 @@ export type EnvioRuleError = {
   message: string;
 };
 
-export type EnvioRuleOk = { ok: true; costoArs: number; demora: string; transportista?: string };
+export type EnvioRuleOk = { ok: true; costoArs: number; demora: string; transportista?: string; aConfirmar: boolean };
 
 export function evaluateEnvio(input: EnvioRulesInput): EnvioRuleOk | EnvioRuleError {
   if (input.zonas.length === 0) {
@@ -131,7 +131,15 @@ export function evaluateEnvio(input: EnvioRulesInput): EnvioRuleOk | EnvioRuleEr
       message: `Por envío salen hasta ${fmt(input.topeEnvioG)}. Si necesitás más, dividilo en dos pedidos.`,
     };
   }
-  return { ok: true, costoArs: elegida.precioArs, demora: elegida.demora, transportista: elegida.transportista };
+  // El costo de una zona «a confirmar» no se inventa: queda en 0 acá y el pedido se guarda sin costo de
+  // envío (el club lo confirma al despachar, según la distancia). Lo que sí viaja es la demora.
+  return {
+    ok: true,
+    costoArs: elegida.aConfirmar ? 0 : elegida.precioArs,
+    demora: elegida.demora,
+    transportista: elegida.transportista,
+    aConfirmar: elegida.aConfirmar === true,
+  };
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;

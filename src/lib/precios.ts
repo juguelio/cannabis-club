@@ -8,7 +8,20 @@
 import { COTIZACION_VACIA, type Cotizacion } from "./cotizacion";
 
 export type Moneda = "ARS" | "USD";
-export type Envio = { zona: string; precioArs: number; demora: string; transportista?: string };
+export type Envio = {
+  zona: string;
+  precioArs: number;
+  demora: string;
+  transportista?: string;
+  /**
+   * El club no fija el costo de la zona: lo confirma al despachar, según la distancia.
+   *
+   * Sirve para el AMBA, donde el club manda con delivery propio y el costo depende del viaje. Sin esta
+   * marca la app tendría que mostrar un precio que el club no quiere sostener, o un «$0» que se lee como
+   * envío gratis.
+   */
+  aConfirmar?: boolean;
+};
 export type UnidadProducto = "unidad" | "gramo";
 export type Producto = { id?: string; nombre: string; precioArs: number; detalle?: string; activo: boolean; unidad?: UnidadProducto };
 
@@ -82,6 +95,7 @@ export function preciosDeClub(club: { precios?: unknown; aportePorGramo?: unknow
       precioArs: num(e?.precioArs, 0),
       demora: String(e?.demora ?? "").trim(),
       transportista: e?.transportista ? String(e.transportista).trim() : undefined,
+      aConfirmar: e?.aConfirmar === true ? true : undefined,
     })).filter((e) => e.zona) : [],
     productos: Array.isArray(crudo.productos) ? crudo.productos.map((p) => ({
       id: typeof p?.id === "string" ? p.id : undefined,
