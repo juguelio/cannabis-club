@@ -32,6 +32,11 @@ const buscar = (zonas: Envio[], ...claves: string[]) =>
 /**
  * Rango postal argentino por tramos. `aproximada` avisa cuando la zona surge del rango y no de una
  * tabla fina: el 1.er y 2.º cordón del conurbano comparten rango, y el club los cobra distinto.
+ *
+ * Las claves del conurbano incluyen «AMBA» y «conurbano» a propósito: el nombre de la zona lo escribe
+ * el club en Configuración › Precios, y si lo renombra a «CABA, AMBA y conurbano bonaerense» —sin decir
+ * «Gran Buenos Aires»— un CP 1500–1999 queda sin cobertura y el socio no puede pedir. El nombre es una
+ * etiqueta: la coincidencia se hace por las palabras, no por el texto exacto.
  */
 export function zonaPorCp(cp: string | null | undefined, zonas: Envio[]): Cobertura {
   if (!zonas.length) return { estado: "SIN_ZONAS" };
@@ -48,7 +53,9 @@ export function zonaPorCp(cp: string | null | undefined, zonas: Envio[]): Cobert
   }
 
   if (n >= 1500 && n <= 1999) {
-    const zona = buscar(zonas, "1er", "primer", "cordon", "cordón") ?? buscar(zonas, "gran buenos aires", "gba");
+    const zona =
+      buscar(zonas, "1er", "primer", "cordon", "cordón") ??
+      buscar(zonas, "gran buenos aires", "gba", "amba", "conurbano", "bonaerense");
     if (zona)
       return {
         estado: "CUBIERTA",

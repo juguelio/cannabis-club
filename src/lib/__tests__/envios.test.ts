@@ -33,6 +33,23 @@ describe("zonaPorCp", () => {
     expect(r.motivo).toContain("cordón");
   });
 
+  it("con la zona unificada «CABA, AMBA y conurbano bonaerense» el conurbano no cae en el interior", () => {
+    const unificadas: Envio[] = [
+      { zona: "CABA, AMBA y conurbano bonaerense", precioArs: 0, demora: "Costo a confirmar según distancia", aConfirmar: true, transportista: "Delivery" },
+      { zona: "Interior del país", precioArs: 30000, demora: "5 dias habiles", transportista: "Andreani" },
+    ];
+    for (const cp of ["1425", "1650", "1900"]) {
+      const r = zonaPorCp(cp, unificadas);
+      if (r.estado !== "CUBIERTA") throw new Error(`el CP ${cp} debería estar cubierto`);
+      expect(r.zona.zona).toBe("CABA, AMBA y conurbano bonaerense");
+      expect(r.zona.transportista).toBe("Delivery");
+    }
+    const sma = zonaPorCp("8370", unificadas);
+    if (sma.estado !== "CUBIERTA") throw new Error("8370 debería estar cubierto");
+    expect(sma.zona.zona).toBe("Interior del país");
+    expect(sma.zona.transportista).toBe("Andreani");
+  });
+
   it("sin código postal no adivina la zona", () => {
     expect(zonaPorCp(null, ZONAS).estado).toBe("SIN_CP");
     expect(zonaPorCp("", ZONAS).estado).toBe("SIN_CP");
