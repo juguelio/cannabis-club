@@ -1,0 +1,45 @@
+/**
+ * Hoja de impresión de los documentos del club: etiqueta de lote, remito de traslado e informe
+ * semestral. En pantalla no cambia nada — todo vive dentro de `@media print`.
+ *
+ * Los tres se dibujan dentro del shell del staff, así que al imprimir hay que sacar la barra
+ * lateral, la barra superior, la tabbar del móvil y las acciones de pantalla (`.no-print`). Sin
+ * esto la etiqueta sale con el menú encima y no sirve para pegar en el frasco.
+ */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .rail,
+  .rail-scrim,
+  .topbar,
+  .tabbar,
+  .member-top,
+  .no-print {
+    display: none !important;
+  }
+
+  .shell {
+    display: block;
+    min-height: 0;
+  }
+
+  .page {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .card {
+    background: #fff !important;
+    border-color: #000 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

@@ -28,12 +28,31 @@ test.describe("lotes", () => {
   });
 
   test("la etiqueta del lote se imprime con su código", async ({ page }) => {
+    // `window.print` no abre un diálogo en headless: se intercepta para probar que el botón lo llama.
+    await page.addInitScript(() => {
+      (window as unknown as { __impreso?: boolean }).__impreso = false;
+      window.print = () => {
+        (window as unknown as { __impreso?: boolean }).__impreso = true;
+      };
+    });
+
     await page.goto("/stock");
     await page.getByRole("link", { name: /L-2026-001/ }).first().click();
 
     const etiqueta = page.getByRole("link", { name: /Etiqueta|Imprimir/i }).first();
     await etiqueta.click();
     await expect(page.locator("body")).toContainText("L-2026-001");
+
+    // El «Imprimir» tiene que ser un botón real: el handler en un Server Component no llegaba al
+    // navegador y la etiqueta quedaba sin forma de imprimirse (issue #59).
+    await page.getByRole("button", { name: "Imprimir" }).click();
+    expect(await page.evaluate(() => (window as unknown as { __impreso?: boolean }).__impreso)).toBe(true);
+
+    // En papel sale el documento solo: ni barra lateral, ni barra superior, ni el botón.
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".rail")).toBeHidden();
+    await expect(page.locator(".topbar")).toBeHidden();
+    await expect(page.locator(".no-print")).toBeHidden();
   });
 
   test("un lote que no existe no rompe la pantalla", async ({ page }) => {

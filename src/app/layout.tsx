@@ -5,6 +5,7 @@ import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/montserrat";
 import "@fontsource/unifrakturmaguntia/400.css";
 import "./globals.css";
+import "./print.css";
 import { getAnySession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getBrandView } from "@/lib/brand-db";

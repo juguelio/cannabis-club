@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import QRCode from "qrcode";
 import { fichaState } from "@/lib/batch-quality";
+import { PrintButton } from "@/components/print-button";
 
 export const dynamic = "force-dynamic";
 
@@ -55,8 +56,8 @@ export default async function LabelPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      <div className="flex gap-2">
-        <a className="btn" href={`/stock/${batch.id}/etiqueta?print=1`} onClick={() => setTimeout(() => window.print(), 50)}>Imprimir</a>
+      <div className="no-print flex gap-2">
+        <PrintButton />
         <Link className="btn btn-quiet" href={`/lote/${batch.code}`} target="_blank">Ver ficha pública</Link>
       </div>
       <p className="cell-meta" style={{ margin: 0 }}>
