@@ -1,5 +1,6 @@
+import { PrismaClient } from "@prisma/client";
 import { expect, test } from "../fixtures";
-import { BASE_URL } from "../env";
+import { BASE_URL, E2E_DATABASE_URL } from "../env";
 import { crearPedido, login, PNG_1X1 } from "../helpers";
 
 /**
@@ -80,5 +81,40 @@ test.describe("tablero de pedidos", () => {
     const ver = page.getByRole("link", { name: /Ver el comprobante/ });
     await expect(ver).toBeVisible();
     await expect(page.locator("body")).toContainText(/Cada apertura queda auditada/i);
+  });
+
+  test("el tablero avisa los comprobantes que esperan revisión y abre el primero", async ({ page }) => {
+    // Un comprobante sin decidir retiene los gramos del pedido: el aviso tiene que existir antes de
+    // abrir ningún pedido, o el club cree que ese stock está libre.
+    const db = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
+    const cuenta = await db.user.findFirstOrThrow({ where: { email: "maria@club.test" }, select: { memberId: true } });
+    const pedido = await db.pickupRequest.create({
+      data: { memberId: cuenta.memberId!, grams: 10, status: "SOLICITADA", deliveryMode: "RETIRO" },
+    });
+    await db.paymentProof.create({
+      data: {
+        pickupId: pedido.id,
+        mime: "image/png",
+        size: PNG_1X1.length,
+        sha256: "e2e-comprobante-en-revision",
+        iv: Buffer.alloc(12),
+        tag: Buffer.alloc(16),
+        data: Buffer.alloc(8),
+      },
+    });
+
+    try {
+      await page.goto("/pedidos");
+      const aviso = page.locator(".note-warn");
+      await expect(aviso).toContainText(/comprobante[s]? esperan? revisión/);
+      await expect(aviso).toContainText(/g retenidos/);
+
+      await aviso.getByRole("link", { name: /Revisar el primero/ }).click();
+      await expect(page).toHaveURL(/\/pedidos\?revisar=/);
+      await expect(page.getByRole("complementary")).toBeVisible();
+    } finally {
+      await db.pickupRequest.delete({ where: { id: pedido.id } }).catch(() => undefined);
+      await db.$disconnect();
+    }
   });
 });
