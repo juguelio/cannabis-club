@@ -354,7 +354,7 @@ export async function createPickup(input: {
       const paquetes = esEnvio ? armarPaquetes(input.grams, items, capacidad) : [{ grams: input.grams, items }];
       if (!paquetes.length) throw badRequest("PAQUETE_INVALIDO", "Revisá los gramos y la capacidad de envío.");
       // El envío tiene sus propias condiciones: zona del club, dirección y tope por caja.
-      let envio: { costoArs: number; demora: string; transportista?: string } | null = null;
+      let envio: { costoArs: number; demora: string; transportista?: string; aConfirmar: boolean } | null = null;
       if (esEnvio) {
         const decisionEnvio = evaluateEnvio({
           grams: paquetes[0].grams,
@@ -470,14 +470,14 @@ export async function createPickup(input: {
             deliveryZona: esEnvio ? (input.zona ?? null) : null,
             deliveryDemora: envio?.demora ?? null,
             deliveryTransportista: envio?.transportista ?? null,
-            deliveryCostoArs: envio ? new Prisma.Decimal(envio.costoArs.toFixed(2)) : null,
+            deliveryCostoArs: envio && !envio.aConfirmar ? new Prisma.Decimal(envio.costoArs.toFixed(2)) : null,
             aportePorGramo,
             aporteEstimado: aportePorGramo == null && !lineas.length ? null : round2(Number(aportePorGramo) * paquete.grams + totalProductos),
             productos: lineas.length ? { create: lineas } : undefined,
             limitSnapshot: {
               checkedAt: new Date().toISOString(),
               mode: modo,
-              ...(envio ? { envio: { zona: input.zona, costoArs: envio.costoArs, demora: envio.demora } } : {}),
+              ...(envio ? { envio: { zona: input.zona, costoArs: envio.costoArs, demora: envio.demora, aConfirmar: envio.aConfirmar } } : {}),
               grams: paquete.grams,
               monthLimitG: limits.monthLimitG,
               monthUsedG: usage.monthGrams,

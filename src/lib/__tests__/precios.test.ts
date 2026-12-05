@@ -76,3 +76,31 @@ describe("precios del club", () => {
     expect(p.aporteMembresiaArs).toBe(130000.5);
   });
 });
+
+describe("zonas con costo a confirmar", () => {
+  // El club cobra el delivery del AMBA según la distancia: la zona se guarda sin precio fijo y con la
+  // marca, para que el portal diga «costo a confirmar» en vez de inventar un número.
+  const base = {
+    membresiaGramos: 10, aporteMembresiaArs: 10000, maxMembresiasPorEnvio: 3,
+    envios: [
+      { zona: "CABA y Gran Buenos Aires", precioArs: 0, demora: "Según distancia", transportista: "Delivery", aConfirmar: true },
+      { zona: "Interior del país", precioArs: 30000, demora: "5 días hábiles", transportista: "Andreani" },
+    ],
+  };
+
+  it("conserva la marca al leer lo guardado", () => {
+    const p = preciosDeClub({ precios: base });
+    expect(p.envios[0]).toMatchObject({ zona: "CABA y Gran Buenos Aires", aConfirmar: true });
+    expect(p.envios[1].aConfirmar).toBeUndefined();
+  });
+
+  it("no se inventa la marca si no está en el JSON viejo", () => {
+    const p = preciosDeClub({ precios: { ...base, envios: [{ zona: "CABA", precioArs: 20000, demora: "48 h" }] } });
+    expect(p.envios[0].aConfirmar).toBeUndefined();
+  });
+
+  it("valida igual que antes: el costo no puede ser negativo", () => {
+    const r = validarPrecios({ ...base, envios: [{ zona: "CABA", precioArs: -1, demora: "48 h" }] });
+    expect(r.ok).toBe(false);
+  });
+});
