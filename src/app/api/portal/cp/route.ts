@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 import { requireMember } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { zonaPorCp } from "@/lib/envios";
 import { fail, json } from "@/lib/http";
+import { preciosDeClub } from "@/lib/precios";
 
 /**
  * Código postal → localidad y provincia.
@@ -32,6 +35,12 @@ export async function GET(req: NextRequest) {
     const cp = m[0];
     const n = Number(cp);
 
+    // La cobertura la resuelve el servidor con la config del club: el socio puede editar el CP en el
+    // checkout, y la pantalla tiene que decirle si le llega y cuánto sale para **ese** código, no para
+    // el que quedó guardado en el padrón.
+    const club = await prisma.club.findUnique({ where: { id: "singleton" }, select: { precios: true } });
+    const cobertura = zonaPorCp(cp, preciosDeClub(club ?? {}).envios);
+
     if (n >= 1000 && n <= 1499) {
       return json({
         estado: "OK" as const,
@@ -39,6 +48,7 @@ export async function GET(req: NextRequest) {
         provincia: "Ciudad Autónoma de Buenos Aires",
         localidades: ["Ciudad Autónoma de Buenos Aires"],
         fuente: "rango",
+        cobertura,
       });
     }
 
@@ -54,11 +64,11 @@ export async function GET(req: NextRequest) {
       const lugares = datos.places ?? [];
       const localidades = [...new Set(lugares.map((p) => titulo(p["place name"])))].slice(0, 8);
       const provincia = lugares[0] ? titulo(lugares[0].state) : null;
-      if (localidades.length) return json({ estado: "OK" as const, cp, provincia, localidades, fuente: "cp" });
+      if (localidades.length) return json({ estado: "OK" as const, cp, provincia, localidades, fuente: "cp", cobertura });
     }
 
     // No se pudo resolver: se dice, no se inventa. El socio completa a mano.
-    return json({ estado: "NO_RESUELTO" as const, cp, provincia: null, localidades: [] });
+    return json({ estado: "NO_RESUELTO" as const, cp, provincia: null, localidades: [], cobertura });
   } catch (error) {
     return fail(error);
   }

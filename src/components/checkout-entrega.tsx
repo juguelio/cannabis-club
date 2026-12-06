@@ -91,6 +91,14 @@ export function CheckoutEntrega({
 
   const sugerida = data.cobertura.estado === "CUBIERTA" ? data.cobertura.zona.zona : (data.envios[0]?.zona ?? "");
   const [zona, setZona] = useState<string>(sugerida);
+  /**
+   * La cobertura que se muestra arranca con la del padrón, pero el socio puede cambiar el CP acá mismo:
+   * cuando lo hace, la pantalla tiene que hablar de **ese** código. El servidor la resuelve con la
+   * config del club (`/api/portal/cp`), así que el nombre de la zona es el que el club escribió.
+   */
+  const [cobertura, setCobertura] = useState<CheckoutData["cobertura"]>(data.cobertura);
+  /** Si el socio eligió la zona a mano, el CP no se la cambia por abajo. */
+  const [zonaManual, setZonaManual] = useState(false);
   const [cp, setCp] = useState<string>(data.member.postalCode ?? "");
   const [localidad, setLocalidad] = useState<string>(data.member.locality ?? "");
   const [provincia, setProvincia] = useState<string>(data.member.province ?? "");
@@ -147,11 +155,28 @@ export function CheckoutEntrega({
     if (limpio.length < 4) return;
     setCpEstado("buscando");
     try {
-      const r = await api<{ estado: string; localidades: string[]; provincia: string | null }>(`/api/portal/cp?cp=${limpio}`);
+      const r = await api<{
+        estado: string;
+        localidades: string[];
+        provincia: string | null;
+        cobertura?: CheckoutData["cobertura"] | null;
+      }>(`/api/portal/cp?cp=${limpio}`);
       setLocalidades(r.localidades ?? []);
       if (r.provincia) setProvincia(r.provincia);
       if (r.localidades?.length === 1) setLocalidad(r.localidades[0]);
       else if (r.localidades?.length > 1 && !r.localidades.includes(localidad)) setLocalidad("");
+      // El bloque «Enviamos a…» y la zona siguen al CP que el socio acaba de escribir. La zona sólo se
+      // re-sugiere si no la eligió a mano: cambiarle la elección sin avisar sería el mismo bug al revés.
+      if (r.cobertura) {
+        setCobertura(r.cobertura);
+        if (!zonaManual) {
+          const propuesta =
+            r.cobertura.estado === "CUBIERTA" ? r.cobertura.zona.zona : (data.envios[0]?.zona ?? "");
+          if (propuesta) {
+            setZona((actual) => (actual === propuesta ? actual : propuesta));
+          }
+        }
+      }
       setCpEstado(r.estado === "OK" ? "ok" : "no-resuelto");
     } catch {
       setCpEstado("no-resuelto");
@@ -337,18 +362,18 @@ export function CheckoutEntrega({
         </div>
       ) : (
         <div className="checkout-bloque">
-          {data.cobertura.estado === "CUBIERTA" ? (
+          {cobertura.estado === "CUBIERTA" ? (
             <p className="note note-ok" style={{ margin: 0 }}>
               <MapPin aria-hidden />
               <span>
-                Enviamos a <b>{data.cobertura.zona.zona}</b>: {data.cobertura.zona.aConfirmar ? "costo a confirmar según la distancia" : MONEY.format(data.cobertura.zona.precioArs)} · {data.cobertura.zona.demora}
-                {data.cobertura.aproximada ? ` (${data.cobertura.motivo})` : ""}. Mínimo {g(data.minimoEnvioG)}.
+                Enviamos a <b>{cobertura.zona.zona}</b>: {cobertura.zona.aConfirmar ? "costo a confirmar según la distancia" : MONEY.format(cobertura.zona.precioArs)} · {cobertura.zona.demora}
+                {cobertura.aproximada ? ` (${cobertura.motivo})` : ""}. Mínimo {g(data.minimoEnvioG)}.
               </span>
             </p>
-          ) : data.cobertura.estado === "SIN_COBERTURA" ? (
+          ) : cobertura.estado === "SIN_COBERTURA" ? (
             <p className="note note-warn" style={{ margin: 0 }}>
               <span>
-                No llegamos a {data.cobertura.cp}: {data.cobertura.motivo}. Podés retirar en el club sin costo.
+                No llegamos a {cobertura.cp}: {cobertura.motivo}. Podés retirar en el club sin costo.
               </span>
             </p>
           ) : null}
@@ -431,7 +456,7 @@ export function CheckoutEntrega({
               <span className="label">Zona</span>
               <div className="zona-grid" role="radiogroup" aria-label="Zona de envío">
                 {data.envios.map((z) => (
-                  <button key={z.zona} type="button" className="zona-op" aria-pressed={zona === z.zona} onClick={() => setZona(z.zona)}>
+                  <button key={z.zona} type="button" className="zona-op" aria-pressed={zona === z.zona} onClick={() => { setZona(z.zona); setZonaManual(true); }}>
                     <b>{z.zona}</b>
                     <small className="tnum">{z.aConfirmar ? "Costo a confirmar" : MONEY.format(z.precioArs)} · {z.demora}</small>
                   </button>
