@@ -97,6 +97,35 @@ test.describe("envío por código postal", () => {
     await expect(page.locator("body")).toContainText(`Enviamos a ${INTERIOR}`);
   });
 
+  test("si el socio edita el CP en el formulario, la zona y el costo se recalculan (#69)", async ({ page }) => {
+    // El padrón dice 1650 (AMBA), pero el socio escribe 8370 porque se mudó o manda a un familiar.
+    // Antes, el bloque seguía hablando de AMBA y la zona quedaba en AMBA: pagaba de menos.
+    await conCodigoPostal("1650", "San Martín");
+    await abrirCheckoutDeEnvio(page);
+    await expect(page.locator("body")).toContainText(`Enviamos a ${AMBA}`);
+
+    await page.getByRole("button", { name: /Cambiar/ }).click();
+    await page.getByLabel("Código postal").fill("8370");
+
+    await expect(page.locator("body")).toContainText(`Enviamos a ${INTERIOR}`);
+    await expect(page.locator("body")).toContainText(/30\.000/);
+    await expect(page.getByRole("button", { name: new RegExp(INTERIOR) })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /Continuar al pago/ })).toContainText(/36\.000/);
+  });
+
+  test("si el socio eligió la zona a mano, editar el CP no se la cambia", async ({ page }) => {
+    await conCodigoPostal("1650", "San Martín");
+    await abrirCheckoutDeEnvio(page);
+    // La eligió él: pide delivery al interior aunque su padrón diga AMBA.
+    await page.getByRole("button", { name: new RegExp(INTERIOR) }).click();
+
+    // Cambia el CP a otro del conurbano: la cobertura dice AMBA, pero la elección manual manda.
+    await page.getByRole("button", { name: /Cambiar/ }).click();
+    await page.getByLabel("Código postal").fill("1900");
+    await expect(page.locator("body")).toContainText(`Enviamos a ${AMBA}`);
+    await expect(page.getByRole("button", { name: new RegExp(INTERIOR) })).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("sin zona para ese CP lo dice en vez de dejar seguir", async ({ page }) => {
     // Con sólo la zona AMBA configurada, un CP del interior no tiene a dónde ir.
     await configurar([ENVIOS_CLUB[0]]);
