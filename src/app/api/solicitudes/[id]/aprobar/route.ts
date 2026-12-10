@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { clientIp } from "@/lib/http";
 import { decryptText } from "@/lib/docs-crypto";
-import { AFFIDAVIT_VERSION, faltantesParaAprobar, legajoSiguiente } from "@/lib/access-request";
+import { AFFIDAVIT_VERSION, faltantesParaAprobar, legajoConElMismoDocumento, legajoSiguiente } from "@/lib/access-request";
 import { getBrandView } from "@/lib/brand-db";
 import { enviarEmail, textoAprobado } from "@/lib/mailer";
 import { plantillaEmail } from "@/lib/email-template";
@@ -49,6 +49,24 @@ export const POST = route<{ id: string }>(async (req, { id }) => {
   const legajo = reclamado
     ? reclamado.legajo
     : legajoSiguiente((await prisma.member.findMany({ select: { legajo: true } })).map((m) => m.legajo));
+
+  // Mismo DNI, un solo legajo. Si el documento ya está en otro legajo, no se crea uno nuevo: se completa ése.
+  // Antes de esto, la misma persona podía entrar con dos cuentas y quedarse con dos cupos mensuales.
+  // Se comparan todos los legajos, sin filtrar por estado: el índice único de `docHash` es global, así que
+  // dejar uno afuera sólo cambia el error claro por un `P2002` opaco.
+  const duplicado = legajoConElMismoDocumento({
+    docHash: solicitud.docHash,
+    legajoReclamado: reclamado?.legajo ?? null,
+    legajos: await prisma.member.findMany({
+      where: { docHash: { not: null } },
+      select: { legajo: true, docHash: true },
+    }),
+  });
+  if (duplicado)
+    throw conflict(
+      "DOC_EN_USO",
+      `Ese DNI ya está en el legajo ${duplicado.legajo}. Unificá los legajos antes de aprobar: el cupo mensual es por persona, no por cuenta.`,
+    );
 
   const dni = solicitud.docNumberCipher ? decryptText(solicitud.docNumberCipher) : null;
 
