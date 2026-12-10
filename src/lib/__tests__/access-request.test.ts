@@ -4,6 +4,7 @@ import {
   AFFIDAVIT_VERSION,
   edadEn,
   faltantesParaAprobar,
+  legajoConElMismoDocumento,
   legajoSiguiente,
   limitesFechasAlta,
   soloDigitos,
@@ -145,5 +146,47 @@ describe("cifrado de documentos", () => {
     expect(MAX_DOC_BYTES).toBe(4 * 1024 * 1024);
     expect(DOC_MIMES).toContain("application/pdf");
     expect(AFFIDAVIT_VERSION).toMatch(/^\d{4}-\d{2}$/);
+  });
+
+  describe("un documento no sostiene dos legajos", () => {
+    const legajos = [
+      { legajo: 39, docHash: "huella-alexis" },
+      { legajo: 6, docHash: "huella-alexis" },
+      { legajo: 12, docHash: "otra-huella" },
+    ];
+
+    it("encuentra el legajo que ya tiene ese DNI", () => {
+      expect(legajoConElMismoDocumento({ docHash: "huella-alexis", legajoReclamado: null, legajos })).toEqual({
+        legajo: 39,
+        docHash: "huella-alexis",
+      });
+    });
+
+    it("reclamar un legajo del padrón con el mismo documento no es duplicado", () => {
+      const soloElReclamado = [
+        { legajo: 6, docHash: "huella-alexis" },
+        { legajo: 12, docHash: "otra-huella" },
+      ];
+      expect(
+        legajoConElMismoDocumento({ docHash: "huella-alexis", legajoReclamado: 6, legajos: soloElReclamado }),
+      ).toBeNull();
+      expect(legajoConElMismoDocumento({ docHash: "otra-huella", legajoReclamado: 12, legajos })).toBeNull();
+    });
+
+    it("si el documento ya está en dos legajos, reclamar uno avisa del otro", () => {
+      expect(legajoConElMismoDocumento({ docHash: "huella-alexis", legajoReclamado: 6, legajos })).toEqual({
+        legajo: 39,
+        docHash: "huella-alexis",
+      });
+    });
+
+    it("un documento nuevo no choca con nadie", () => {
+      expect(legajoConElMismoDocumento({ docHash: "huella-nueva", legajoReclamado: null, legajos })).toBeNull();
+    });
+
+    it("sin documento no se bloquea el alta (el DNI puede llegar después)", () => {
+      expect(legajoConElMismoDocumento({ docHash: null, legajoReclamado: null, legajos })).toBeNull();
+      expect(legajoConElMismoDocumento({ docHash: "", legajoReclamado: null, legajos })).toBeNull();
+    });
   });
 });

@@ -150,6 +150,27 @@ export function esDocumentoDelMismoLegajo(params: { legajoDelDocumento: number |
   return params.legajoDelDocumento != null && params.legajoDelDocumento === params.legajoReclamado;
 }
 
+/**
+ * Un documento no puede sostener dos legajos: el cupo mensual es por persona, no por cuenta.
+ *
+ * El alta sólo miraba que la cuenta no tuviera legajo y que el legajo reclamado estuviera libre, así que la
+ * misma persona podía entrar con dos cuentas de Google y quedar con dos legajos activos. Devuelve el legajo
+ * que ya tiene ese documento, salvo que sea el mismo que se está reclamando (ahí no hay duplicado).
+ */
+export function legajoConElMismoDocumento(params: {
+  docHash: string | null;
+  legajoReclamado: number | null;
+  legajos: { legajo: number; docHash: string | null }[];
+}) {
+  if (!params.docHash) return null;
+  const otro = params.legajos.find(
+    (l) =>
+      l.docHash === params.docHash &&
+      !esDocumentoDelMismoLegajo({ legajoDelDocumento: l.legajo, legajoReclamado: params.legajoReclamado }),
+  );
+  return otro ?? null;
+}
+
 export function legajoSiguiente(legajos: number[]) {
   return legajos.length ? Math.max(...legajos) + 1 : 1;
 }

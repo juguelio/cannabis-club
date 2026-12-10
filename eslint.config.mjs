@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Artefactos de Playwright: reporte, resultados y trazas son JS de terceros generado en cada corrida.
+    // Sin esto, `npm run lint` pasa antes de un e2e y falla después con 133 errores que no son del repo.
+    "e2e/.reporte/**",
+    "e2e/.resultados/**",
   ]),
 ]);
 
