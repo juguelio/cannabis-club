@@ -27,6 +27,8 @@ const dosDecimales = (n: number) => Math.round(n * 100) / 100;
 export async function tableroPedidos(): Promise<{
   pedidos: PedidoTablero[];
   paraPreparar: ParaPreparar[];
+  /** Instante del render: el tablero mide la antigüedad de cada pedido contra esta hora. */
+  ahora: string;
 }> {
   // Antes de pintar el tablero se caen los pedidos que ya no están en juego: así el club nunca ve como
   // "pendiente" algo que venció, aunque el cron diario todavía no haya corrido.
@@ -153,6 +155,7 @@ export async function tableroPedidos(): Promise<{
   return {
     pedidos,
     paraPreparar: [...acumulado.values()].sort((a, b) => b.gramos - a.gramos),
+    ahora: new Date().toISOString(),
   };
 }
 

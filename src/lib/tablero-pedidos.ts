@@ -75,3 +75,57 @@ export type PedidoTablero = {
 
 /** Lo que hay que preparar hoy, sumado por variedad. */
 export type ParaPreparar = { nombre: string; gramos: number; pedidos: number };
+
+/** Cómo se ordena el tablero: por la fecha en que el socio hizo el pedido. */
+export type OrdenPedidos = "ANTIGUOS" | "RECIENTES";
+
+/** La marca de tiempo en milisegundos; una fecha ilegible cuenta como la más vieja. */
+const ms = (iso: string) => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? 0 : t;
+};
+
+/**
+ * Ordena por fecha de realización del pedido, sin tocar la lista que vino del servidor.
+ *
+ * Es un orden estable: dos pedidos con la misma marca de tiempo conservan el orden en que llegaron, así
+ * que cambiar de orden no baraja el tablero de una corrida a otra.
+ */
+export function ordenarPorFecha<T extends { createdAt: string }>(pedidos: T[], orden: OrdenPedidos): T[] {
+  return [...pedidos].sort((a, b) => {
+    const diferencia = ms(a.createdAt) - ms(b.createdAt);
+    return orden === "ANTIGUOS" ? diferencia : -diferencia;
+  });
+}
+
+/** El día del club (`America/Argentina/Buenos_Aires`) como `YYYY-MM-DD`. */
+function diaDelClub(fecha: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(fecha);
+}
+
+/**
+ * Días de calendario que el pedido lleva esperando, contados en el día del club.
+ *
+ * Por día y no por horas transcurridas: un pedido de ayer a las 23 no puede decir «hoy» a las 9 de la
+ * mañana, porque el club arma por día de trabajo.
+ */
+export function diasDeEspera(createdAt: string, ahora: Date): number {
+  const hecho = Date.parse(createdAt);
+  if (Number.isNaN(hecho) || Number.isNaN(ahora.getTime())) return 0;
+  const [aY, aM, aD] = diaDelClub(new Date(hecho)).split("-").map(Number);
+  const [hY, hM, hD] = diaDelClub(ahora).split("-").map(Number);
+  return Math.max(0, Math.round((Date.UTC(hY, hM - 1, hD) - Date.UTC(aY, aM - 1, aD)) / 86_400_000));
+}
+
+/** La antigüedad en palabras: «hoy», «ayer» o «hace N días». */
+export function esperaDelPedido(createdAt: string, ahora: Date): string {
+  const dias = diasDeEspera(createdAt, ahora);
+  if (dias === 0) return "hoy";
+  if (dias === 1) return "ayer";
+  return `hace ${dias} días`;
+}

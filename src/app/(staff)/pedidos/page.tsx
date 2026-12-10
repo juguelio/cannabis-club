@@ -24,7 +24,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
   if (session.role !== "ADMIN" && session.role !== "OPERADOR") redirect("/");
 
   const sp = await searchParams;
-  const { pedidos, paraPreparar } = await tableroPedidos();
+  const { pedidos, paraPreparar, ahora } = await tableroPedidos();
 
   const revision = resumenRevision(pedidos);
   const aRevisar = pedidos.filter((p) => p.columna === "A_REVISAR").length;
@@ -62,7 +62,12 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
           </Note>
         </div>
       ) : null}
-      <TableroPedidos pedidos={pedidos} paraPreparar={paraPreparar} abrirInicial={sp.revisar ?? null} />
+      <TableroPedidos
+        pedidos={pedidos}
+        paraPreparar={paraPreparar}
+        abrirInicial={sp.revisar ?? null}
+        ahora={ahora}
+      />
     </>
   );
 }
