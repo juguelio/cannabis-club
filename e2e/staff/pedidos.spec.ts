@@ -117,4 +117,73 @@ test.describe("tablero de pedidos", () => {
       await db.$disconnect();
     }
   });
+
+  test("la fila dice cuándo se hizo el pedido y el club puede ordenar por esa fecha", async ({ page }) => {
+    // Dos pedidos con la misma pinta y distinta antigüedad: el club tiene que ver la fecha y poder poner
+    // adelante el más viejo. Van con comprobante en revisión para que el vencimiento no se los lleve.
+    const db = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
+    const cuenta = await db.user.findFirstOrThrow({ where: { email: "maria@club.test" }, select: { memberId: true } });
+    const viejo = await db.pickupRequest.create({
+      data: {
+        memberId: cuenta.memberId!,
+        grams: 33,
+        status: "SOLICITADA",
+        deliveryMode: "RETIRO",
+        createdAt: new Date(Date.now() - 3 * 86_400_000),
+      },
+    });
+    const nuevo = await db.pickupRequest.create({
+      data: { memberId: cuenta.memberId!, grams: 34, status: "SOLICITADA", deliveryMode: "RETIRO" },
+    });
+    for (const id of [viejo.id, nuevo.id]) {
+      await db.paymentProof.create({
+        data: {
+          pickupId: id,
+          mime: "image/png",
+          size: PNG_1X1.length,
+          sha256: `e2e-fecha-${id}`,
+          iv: Buffer.alloc(12),
+          tag: Buffer.alloc(16),
+          data: Buffer.alloc(8),
+        },
+      });
+    }
+
+    try {
+      await page.goto("/pedidos");
+      const columna = page.getByRole("region", { name: /A revisar/ });
+      const filas = columna.getByRole("listitem");
+      const filaVieja = filas.filter({ hasText: "33 g" }).first();
+
+      // La fecha de realización se ve en la fila, con su antigüedad en palabras.
+      await expect(filaVieja).toContainText(/Pedido \d{1,2}\/\d{1,2}, \d{2}:\d{2}/);
+      await expect(filaVieja).toContainText(/hace 3 días/);
+
+      const posiciones = async () => {
+        const textos = await filas.allInnerTexts();
+        return {
+          viejo: textos.findIndex((t) => t.includes("33 g")),
+          nuevo: textos.findIndex((t) => t.includes("34 g")),
+        };
+      };
+
+      // Por defecto, el más viejo primero: es el orden en que hay que armar y despachar.
+      const porDefecto = await posiciones();
+      expect(porDefecto.viejo).toBeGreaterThanOrEqual(0);
+      expect(porDefecto.nuevo).toBeGreaterThanOrEqual(0);
+      expect(porDefecto.viejo).toBeLessThan(porDefecto.nuevo);
+
+      await page.getByRole("button", { name: "Más recientes" }).click();
+      await expect(page.getByRole("button", { name: "Más recientes" })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("button", { name: "Más antiguos" })).toHaveAttribute("aria-pressed", "false");
+
+      // Y se da vuelta de verdad, no sólo el botón pintado.
+      const alReves = await posiciones();
+      expect(alReves.nuevo).toBeLessThan(alReves.viejo);
+    } finally {
+      await db.paymentProof.deleteMany({ where: { pickupId: { in: [viejo.id, nuevo.id] } } }).catch(() => undefined);
+      await db.pickupRequest.deleteMany({ where: { id: { in: [viejo.id, nuevo.id] } } }).catch(() => undefined);
+      await db.$disconnect();
+    }
+  });
 });

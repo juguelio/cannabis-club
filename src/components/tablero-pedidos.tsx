@@ -6,7 +6,15 @@ import { Check, ChevronRight, CircleAlert, FileText, X } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import { useToast } from "@/components/toast";
 import { ReasonDialog } from "@/components/dialog";
-import { COLUMNAS, type ColumnaTablero, type ParaPreparar, type PedidoTablero } from "@/lib/tablero-pedidos";
+import {
+  COLUMNAS,
+  esperaDelPedido,
+  ordenarPorFecha,
+  type ColumnaTablero,
+  type OrdenPedidos,
+  type ParaPreparar,
+  type PedidoTablero,
+} from "@/lib/tablero-pedidos";
 import { detalleEsperado } from "@/lib/comprobante-rules";
 import { esDespacho, esSucursal, tituloEntrega } from "@/lib/entrega";
 
@@ -14,6 +22,11 @@ const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
 const hora = (iso: string) =>
   new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(iso));
+/** La fecha en que el socio hizo el pedido: lo primero que mira el club para armar por antigüedad. */
+const fechaPedido = (iso: string) =>
+  new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(iso));
+const fechaPedidoLarga = (iso: string) =>
+  new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(iso));
 
 /**
  * Listado de pedidos por estado con un panel de detalle.
@@ -27,23 +40,32 @@ export function TableroPedidos({
   pedidos,
   paraPreparar,
   abrirInicial = null,
+  ahora,
 }: {
   pedidos: PedidoTablero[];
   paraPreparar: ParaPreparar[];
   /** Pedido que llega abierto desde el aviso de comprobantes por revisar (`?revisar=<id>`). */
   abrirInicial?: string | null;
+  /** Hora del render (la pone el servidor): contra ella se mide hace cuánto espera cada pedido. */
+  ahora: string;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [filtro, setFiltro] = useState<"TODOS" | "RETIRO" | "ENVIO">("TODOS");
+  // Por defecto el más viejo primero: el club arma en el orden en que llegaron los pedidos.
+  const [orden, setOrden] = useState<OrdenPedidos>("ANTIGUOS");
+  const ahoraFecha = new Date(ahora);
   // El filtro «Envíos» agrupa domicilio y sucursal: los dos salen del club.
   const [abierto, setAbierto] = useState<string | null>(abrirInicial);
   const [rechazar, setRechazar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const visibles = pedidos.filter((p) =>
-    filtro === "TODOS" ? true : filtro === "ENVIO" ? esDespacho(p.mode) : !esDespacho(p.mode),
+  const visibles = ordenarPorFecha(
+    pedidos.filter((p) =>
+      filtro === "TODOS" ? true : filtro === "ENVIO" ? esDespacho(p.mode) : !esDespacho(p.mode),
+    ),
+    orden,
   );
   const sel = pedidos.find((p) => p.id === abierto) ?? null;
   // Mismo cálculo y mismo formateador que el total: el desglose no puede decir otra cosa.
@@ -91,6 +113,21 @@ export function TableroPedidos({
           ))}
         </div>
 
+        {/* El club arma y despacha por antigüedad: el orden es una decisión de trabajo, no un detalle. */}
+        <div className="filtros" role="group" aria-label="Ordenar pedidos">
+          <span className="cell-meta" style={{ alignSelf: "center" }}>Orden</span>
+          {(
+            [
+              ["ANTIGUOS", "Más antiguos"],
+              ["RECIENTES", "Más recientes"],
+            ] as const
+          ).map(([valor, etiqueta]) => (
+            <button key={valor} type="button" className="filtro-btn" aria-pressed={orden === valor} onClick={() => setOrden(valor)}>
+              {etiqueta}
+            </button>
+          ))}
+        </div>
+
         {paraPreparar.length ? (
           <div className="para-preparar">
             <b>Para preparar hoy</b>
@@ -125,6 +162,7 @@ export function TableroPedidos({
                       <span className="pedidos-socio">
                         <b>{p.member.nombre}</b>
                         <small>Legajo {p.member.legajo}{p.paquete && ` · ${p.paquete}`}</small>
+                        <small>Pedido {fechaPedido(p.createdAt)} · {esperaDelPedido(p.createdAt, ahoraFecha)}</small>
                       </span>
                       <strong className="pedidos-gramos tnum">{[p.grams > 0 ? g(p.grams) : "", ...(p.preparaciones ?? [])].filter(Boolean).join(" · ")}</strong>
                       <span className="pedidos-entrega">
@@ -168,6 +206,14 @@ export function TableroPedidos({
             </header>
 
             <div className="tablero-panel-body">
+              <div className="tablero-linea">
+                <span>Pedido</span>
+                <b>{fechaPedidoLarga(sel.createdAt)}</b>
+              </div>
+              <div className="tablero-linea">
+                <span>Esperando</span>
+                <b>{esperaDelPedido(sel.createdAt, ahoraFecha)}</b>
+              </div>
               <div className="tablero-linea">
                 <span>{tituloEntrega(sel.mode)}</span>
                 <b>{sel.cuando ?? "sin horario"}</b>
