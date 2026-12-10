@@ -281,6 +281,55 @@ export function evaluateBooking(input: {
   return { ok: true, at: slotInstant(input.dayKey, input.startMin, offset) };
 }
 
+/**
+ * Cambio de horario de una franja del club. Todo en minutos desde medianoche, hora del club.
+ * El club lo edita desde Configuración › Agenda; la ruta que escribe usa la misma validación.
+ */
+export type CambioFranja = { startMin?: number; endMin?: number; slotMin?: number };
+export type ProblemaFranja = { code: string; message: string };
+
+/**
+ * Valida mover la apertura, el cierre o la separación entre turnos de una franja.
+ * `otras` son las demás franjas **del mismo día** (sin la que se está editando): dos franjas que
+ * se pisan generarían turnos duplicados a la misma hora.
+ */
+export function validarCambioFranja(
+  actual: { startMin: number; endMin: number; slotMin: number },
+  cambio: CambioFranja,
+  otras: { startMin: number; endMin: number }[] = [],
+): ProblemaFranja | null {
+  const startMin = cambio.startMin ?? actual.startMin;
+  const endMin = cambio.endMin ?? actual.endMin;
+  const slotMin = cambio.slotMin ?? actual.slotMin;
+
+  if (!Number.isInteger(startMin) || startMin < 0 || startMin > 1439) {
+    return { code: "FRANJA_INVALIDA", message: "La apertura tiene que ser una hora del día (00:00 a 23:59)." };
+  }
+  if (!Number.isInteger(endMin) || endMin < 1 || endMin > 1440) {
+    return { code: "FRANJA_INVALIDA", message: "El cierre tiene que ser una hora del día, hasta 24:00." };
+  }
+  if (endMin <= startMin) {
+    return { code: "FRANJA_INVALIDA", message: "El cierre tiene que ser posterior a la apertura." };
+  }
+  if (!Number.isInteger(slotMin) || slotMin < 5 || slotMin > 120) {
+    return { code: "FRANJA_INVALIDA", message: "Los turnos se separan entre 5 y 120 minutos." };
+  }
+  if (endMin - startMin < slotMin) {
+    return {
+      code: "FRANJA_INVALIDA",
+      message: `La franja dura ${endMin - startMin} minutos y los turnos son cada ${slotMin}: no entra ninguno.`,
+    };
+  }
+  const choque = otras.find((o) => startMin < o.endMin && o.startMin < endMin);
+  if (choque) {
+    return {
+      code: "FRANJA_SUPERPUESTA",
+      message: `Se superpone con la otra franja del día (${minutesToLabel(choque.startMin)}–${minutesToLabel(choque.endMin)}).`,
+    };
+  }
+  return null;
+}
+
 /** Resumen del día para los contadores de arriba. */
 export function daySummary(appointments: AppointmentLike[], now: Date = new Date()) {
   const live = appointments.filter((a) => a.status !== "CANCELADO");

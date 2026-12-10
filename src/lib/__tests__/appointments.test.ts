@@ -15,6 +15,7 @@ import {
   calendarDays,
   gridDays,
   mesLargo,
+  validarCambioFranja,
 } from "../appointments";
 
 // 2026-10-26 es lunes (weekday 1). 13:00Z = 10:00 en Buenos Aires.
@@ -264,5 +265,44 @@ describe("grilla del calendario", () => {
   it("el título del mes sale en castellano", () => {
     expect(mesLargo("2026-10-31")).toBe("octubre de 2026");
     expect(mesLargo("2026-01-01")).toBe("enero de 2026");
+  });
+});
+
+describe("cambio de horario de una franja", () => {
+  const FRANJA = { startMin: 600, endMin: 1140, slotMin: 20 }; // 10:00–19:00 cada 20′ (lo que tiene el club)
+
+  it("acepta el horario que pide el club: 12:00 a 20:00", () => {
+    expect(validarCambioFranja(FRANJA, { startMin: 720, endMin: 1200 })).toBeNull();
+  });
+
+  it("usa la apertura actual cuando el cambio sólo trae el cierre", () => {
+    expect(validarCambioFranja(FRANJA, { endMin: 1200 })).toBeNull();
+    // 09:00 con cierre 19:00 sigue siendo válido
+    expect(validarCambioFranja(FRANJA, { startMin: 540 })).toBeNull();
+  });
+
+  it("rechaza un cierre anterior o igual a la apertura", () => {
+    expect(validarCambioFranja(FRANJA, { startMin: 1200 })?.code).toBe("FRANJA_INVALIDA");
+    expect(validarCambioFranja(FRANJA, { startMin: 720, endMin: 720 })?.code).toBe("FRANJA_INVALIDA");
+  });
+
+  it("rechaza una franja donde no entra ningún turno", () => {
+    const problema = validarCambioFranja(FRANJA, { startMin: 720, endMin: 730 });
+    expect(problema?.code).toBe("FRANJA_INVALIDA");
+    expect(problema?.message).toContain("no entra ninguno");
+  });
+
+  it("rechaza horas fuera del día", () => {
+    expect(validarCambioFranja(FRANJA, { endMin: 1500 })?.code).toBe("FRANJA_INVALIDA");
+    expect(validarCambioFranja(FRANJA, { startMin: -20 })?.code).toBe("FRANJA_INVALIDA");
+  });
+
+  it("rechaza pisar otra franja del mismo día", () => {
+    const otra = [{ startMin: 1260, endMin: 1380 }]; // 21:00–23:00
+    const problema = validarCambioFranja(FRANJA, { startMin: 720, endMin: 1300 }, otra);
+    expect(problema?.code).toBe("FRANJA_SUPERPUESTA");
+    expect(problema?.message).toContain("21:00–23:00");
+    // una franja que termina justo cuando la otra empieza no se superpone
+    expect(validarCambioFranja(FRANJA, { endMin: 1260 }, otra)).toBeNull();
   });
 });

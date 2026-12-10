@@ -3,6 +3,7 @@
 import { ValidatedForm, Input, type FormSubmission, type ReportFields } from "./validated-form";
 
 import { ApiError } from "@/lib/client";
+import { labelToMinutes } from "@/lib/appointments";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -20,7 +21,7 @@ export function ScheduleEditor({ rules, closed }: { rules: Rule[]; closed: Close
   const [nuevoDia, setNuevoDia] = useState("");
   const [motivo, setMotivo] = useState("");
 
-  async function saveRule(rule: Rule, patch: { capacity?: number; active?: boolean }) {
+  async function saveRule(rule: Rule, patch: { capacity?: number; active?: boolean; startMin?: number; endMin?: number }) {
     setBusy(true); setError(null);
     try {
       const res = await fetch(`/api/schedule-rules/${rule.id}`, {
@@ -31,8 +32,10 @@ export function ScheduleEditor({ rules, closed }: { rules: Rule[]; closed: Close
       const data = await res.json();
       if (!res.ok) throw new Error(data.message ?? "No se pudo guardar la franja");
       router.refresh();
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -96,7 +99,7 @@ export function ScheduleEditor({ rules, closed }: { rules: Rule[]; closed: Close
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="card card-pad" style={{ minWidth: 0 }}>
         <div className="section-title mb-2">Franjas de atención</div>
-        <p className="cell-meta mb-3">El cupo es por franja, no por día. Pausar una franja la saca de la reserva sin borrar los turnos ya tomados.</p>
+        <p className="cell-meta mb-3">El cupo es por franja, no por día. La apertura y el cierre se editan acá mismo: achicar la franja o pausarla la saca de la reserva sin borrar los turnos ya tomados.</p>
         <div className="overflow-x-auto">
           <table className="data">
             <thead>
@@ -123,7 +126,32 @@ export function ScheduleEditor({ rules, closed }: { rules: Rule[]; closed: Close
                 return (
                 <tr key={r.id}>
                   <td>{WEEKDAYS[r.weekday]}</td>
-                  <td className="cell-meta tnum">{hhmm(r.startMin)}–{hhmm(r.endMin)}</td>
+                  <td>
+                    <ValidatedForm shouldFocusError={false} className="flex items-center gap-1"
+                      onSubmit={async ({ values, form }) => {
+                        const startMin = labelToMinutes(String(values.start ?? ""));
+                        const endMin = labelToMinutes(String(values.end ?? ""));
+                        if (startMin === null || endMin === null) {
+                          setError("Poné la apertura y el cierre como HH:MM.");
+                          return;
+                        }
+                        if (startMin === r.startMin && endMin === r.endMin) return;
+                        const ok = await saveRule(r, { startMin, endMin });
+                        if (!ok) form.reset();
+                      }}>
+                      <Input name="start" type="time" required disabled={busy}
+                        className="input tnum" style={{ width: 104 }}
+                        defaultValue={hhmm(r.startMin)}
+                        aria-label={`Apertura ${WEEKDAYS[r.weekday]}`}
+                        onBlur={(event) => event.currentTarget.form?.requestSubmit()} />
+                      <span className="cell-meta">–</span>
+                      <Input name="end" type="time" required disabled={busy}
+                        className="input tnum" style={{ width: 104 }}
+                        defaultValue={hhmm(r.endMin)}
+                        aria-label={`Cierre ${WEEKDAYS[r.weekday]}`}
+                        onBlur={(event) => event.currentTarget.form?.requestSubmit()} />
+                    </ValidatedForm>
+                  </td>
                   <td className="cell-meta tnum">{r.slotMin}′</td>
                   <td>
                     <ValidatedForm shouldFocusError={false} onSubmit={({ values }) => {
