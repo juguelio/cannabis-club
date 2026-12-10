@@ -32,8 +32,11 @@ export default async function SociosPage({ searchParams }: { searchParams: Promi
   // Las altas viven en Socios, no en Configuración: se aprueban donde se ve el padrón que van a engrosar.
   const altas = session.role === "ADMIN" ? await prisma.accessRequest.count({ where: { status: "PENDIENTE" } }) : 0;
   // La re-validación de los legajos que ya existen se revisa al lado del padrón, no en Configuración.
+  // Un legajo de baja no cuenta: su presentación abierta no es trabajo pendiente (mismo filtro que `colaVerificaciones`).
   const porValidar =
-    session.role === "ADMIN" ? await prisma.memberVerification.count({ where: { status: "EN_REVISION", supersededAt: null } }) : 0;
+    session.role === "ADMIN"
+      ? await prisma.memberVerification.count({ where: { status: "EN_REVISION", supersededAt: null, member: { status: { not: "BAJA" } } } })
+      : 0;
   const tabAltas = (
     <Link href="/socios?ver=altas" aria-current={ver === "altas" ? "true" : undefined}>
       Altas <span className="count">{altas}</span>
