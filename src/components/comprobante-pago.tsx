@@ -8,6 +8,7 @@ import { errMsg } from "@/lib/client";
 import { formatearCbu } from "@/lib/cbu";
 import { ESTADO_PAGO_LABEL, detalleEsperado, esperadoDelPedido, type EstadoPago } from "@/lib/comprobante-rules";
 import { validarComprobante, type ArchivoElegido } from "@/lib/comprobante-cliente";
+import { MAX_SUBIDA_TEXTO, MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
 
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 
@@ -23,7 +24,7 @@ export type CobroClub = {
  * Comprobante del aporte: el socio transfiere y sube la foto, el club la mira y decide.
  * No hay pasarela de pago: esta pantalla es la que cierra el circuito.
  *
- * El archivo se valida **antes** de subirlo (tipo y 6 MB, el mismo límite que el servidor) para no
+ * El archivo se valida **antes** de subirlo (tipo y 4 MB, el mismo límite que el servidor) para no
  * hacer esperar a nadie por un error que se sabe en el primer segundo. Desde el celular se ofrece la
  * cámara y la galería por separado: «elegir archivo» en un iPhone abre una lista que asusta.
  */
@@ -121,6 +122,7 @@ export function ComprobantePago({
         headers: { "Content-Type": archivo.tipo || "application/octet-stream" },
         body: archivo.file,
       });
+      if (res.status === 413) throw new Error(MENSAJE_ARCHIVO_GRANDE);
       if (!res.ok) {
         const json = (await res.json().catch(() => null)) as { message?: string } | null;
         // Nunca «Error interno»: si el servidor no explica, se dice qué hacer.
@@ -238,7 +240,7 @@ export function ComprobantePago({
         >
           <span className="comprobante-zona-txt">
             Arrastrá la foto o el PDF acá
-            <small>JPG, PNG, WEBP o PDF · hasta 6 MB</small>
+            <small>JPG, PNG, WEBP o PDF · hasta {MAX_SUBIDA_TEXTO}</small>
           </span>
           <div className="comprobante-zona-botones">
             <button type="button" className="btn btn-sm btn-quiet" onClick={() => camara.current?.click()}>

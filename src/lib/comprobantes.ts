@@ -11,6 +11,7 @@ import {
 } from "./comprobante-rules";
 import { confirmarEnTransaccion, vencerReservasDelPago } from "./pickups";
 import { importesPaquete, totalDelGrupo } from "./pago-paquetes";
+import { MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
 
 /**
  * Comprobante del aporte: el socio transfiere y sube la foto; el club lo mira y decide.
@@ -44,7 +45,7 @@ export async function subirComprobante(input: {
   ip?: string | null;
 }) {
   if (!input.bytes.length) throw badRequest("ARCHIVO_VACIO", "El archivo llegó vacío.");
-  if (input.bytes.length > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", "El archivo supera los 6 MB.");
+  if (input.bytes.length > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", MENSAJE_ARCHIVO_GRANDE);
   if (input.monto != null && (!Number.isFinite(input.monto) || input.monto <= 0))
     throw badRequest("MONTO_INVALIDO", "Poné el monto que transferiste, en pesos.");
 

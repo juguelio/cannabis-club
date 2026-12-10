@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { clientIp } from "@/lib/http";
 import { leerSesionSolicitud } from "@/lib/onboarding";
 import { DOC_MIMES, DOC_TIPOS, MAX_DOC_BYTES, encryptDoc, sha256, type DocTipo } from "@/lib/docs-crypto";
+import { MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
 
 const esTipo = (v: string | null): v is DocTipo => !!v && (DOC_TIPOS as string[]).includes(v);
 
@@ -25,11 +26,11 @@ export const POST = route(async (req) => {
     throw badRequest("MIME_INVALIDO", "Sólo se aceptan fotos (JPG, PNG, WEBP) o PDF.");
 
   const largo = Number(req.headers.get("content-length") ?? 0);
-  if (largo > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", "El archivo supera los 6 MB.");
+  if (largo > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", MENSAJE_ARCHIVO_GRANDE);
 
   const bytes = Buffer.from(await req.arrayBuffer());
   if (!bytes.length) throw badRequest("ARCHIVO_VACIO", "El archivo llegó vacío.");
-  if (bytes.length > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", "El archivo supera los 6 MB.");
+  if (bytes.length > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", MENSAJE_ARCHIVO_GRANDE);
 
   const solicitud = await prisma.accessRequest.findUnique({ where: { userId }, select: { id: true, status: true } });
   if (!solicitud) throw badRequest("SIN_SOLICITUD", "Primero completá los datos de la solicitud.");

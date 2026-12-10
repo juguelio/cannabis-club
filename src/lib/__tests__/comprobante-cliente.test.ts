@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_BYTES, esHeic, validarArchivo } from "../comprobante-cliente";
+import { MAX_SUBIDA_TEXTO } from "../limites-subida";
 
 describe("validar el comprobante antes de subirlo", () => {
   it("un JPG de tamaño normal pasa", () => {
@@ -10,17 +11,21 @@ describe("validar el comprobante antes de subirlo", () => {
     expect(validarArchivo("transferencia.pdf", "application/pdf", 120_000)).toEqual({ ok: true });
   });
 
-  it("más de 6 MB se rechaza con el peso y qué hacer", () => {
-    const r = validarArchivo("foto.jpg", "image/jpeg", MAX_BYTES + 1);
+  it("un PDF más grande que el tope se rechaza con el peso y qué hacer", () => {
+    const r = validarArchivo("transferencia.pdf", "application/pdf", MAX_BYTES + 1);
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      expect(r.motivo).toContain("límite es 6 MB");
+      expect(r.motivo).toContain(`límite es ${MAX_SUBIDA_TEXTO}`);
       expect(r.motivo).toContain("más chico");
     }
   });
 
-  it("justo en 6 MB todavía entra (el límite es el del servidor)", () => {
-    expect(validarArchivo("foto.jpg", "image/jpeg", MAX_BYTES)).toEqual({ ok: true });
+  it("una foto más grande que el tope no se rechaza: se achica al subir", () => {
+    expect(validarArchivo("foto.jpg", "image/jpeg", MAX_BYTES + 1)).toEqual({ ok: true });
+  });
+
+  it("un PDF justo en el tope todavía entra (el límite es el del servidor)", () => {
+    expect(validarArchivo("transferencia.pdf", "application/pdf", MAX_BYTES)).toEqual({ ok: true });
   });
 
   it("un formato que no es foto ni PDF se rechaza diciendo cuáles sirven", () => {

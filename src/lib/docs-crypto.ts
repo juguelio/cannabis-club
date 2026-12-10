@@ -8,7 +8,9 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
  * sin un plan de re-cifrado.
  */
 
-export const MAX_DOC_BYTES = 6 * 1024 * 1024;
+import { MAX_SUBIDA_BYTES } from "./limites-subida";
+
+export const MAX_DOC_BYTES = MAX_SUBIDA_BYTES;
 export const DOC_MIMES = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
 export type DocTipo = "DNI_FRENTE" | "DNI_DORSO" | "REPROCANN";
 export const DOC_TIPOS: DocTipo[] = ["DNI_FRENTE", "DNI_DORSO", "REPROCANN"];

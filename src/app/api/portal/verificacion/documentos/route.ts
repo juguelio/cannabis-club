@@ -4,6 +4,7 @@ import { clientIp } from "@/lib/http";
 import { badRequest } from "@/lib/errors";
 import { DOC_MIMES, DOC_TIPOS, MAX_DOC_BYTES, type DocTipo } from "@/lib/docs-crypto";
 import { subirDocumentoVerificacion } from "@/lib/verificacion";
+import { MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
 
 const esTipo = (v: string | null): v is DocTipo => !!v && (DOC_TIPOS as string[]).includes(v);
 
@@ -24,11 +25,11 @@ export const POST = route(async (req) => {
     throw badRequest("MIME_INVALIDO", "Sólo se aceptan fotos (JPG, PNG, WEBP) o PDF.");
 
   const largo = Number(req.headers.get("content-length") ?? 0);
-  if (largo > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", "El archivo supera los 6 MB.");
+  if (largo > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", MENSAJE_ARCHIVO_GRANDE);
 
   const bytes = Buffer.from(await req.arrayBuffer());
   if (!bytes.length) throw badRequest("ARCHIVO_VACIO", "El archivo llegó vacío.");
-  if (bytes.length > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", "El archivo supera los 6 MB.");
+  if (bytes.length > MAX_DOC_BYTES) throw badRequest("ARCHIVO_GRANDE", MENSAJE_ARCHIVO_GRANDE);
 
   const doc = await subirDocumentoVerificacion({
     memberId: session.memberId,
