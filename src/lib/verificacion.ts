@@ -241,7 +241,8 @@ export async function subirDocumentoVerificacion(input: {
 export async function colaVerificaciones() {
   const [revision, sinPresentar] = await Promise.all([
     prisma.memberVerification.findMany({
-      where: { status: "EN_REVISION", supersededAt: null },
+      // Un legajo dado de baja no espera revisión: si la presentación quedó abierta, no es trabajo del club.
+      where: { status: "EN_REVISION", supersededAt: null, member: { status: { not: "BAJA" } } },
       orderBy: { submittedAt: "asc" },
       include: {
         member: { select: { id: true, legajo: true, firstName: true, lastName: true, email: true, phone: true } },
