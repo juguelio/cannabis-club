@@ -141,7 +141,8 @@ describe("cifrado de documentos", () => {
   });
 
   it("los límites son los declarados", () => {
-    expect(MAX_DOC_BYTES).toBe(6 * 1024 * 1024);
+    // 4 MB: por encima de esto Vercel corta el cuerpo del pedido (413) antes de que corra la ruta.
+    expect(MAX_DOC_BYTES).toBe(4 * 1024 * 1024);
     expect(DOC_MIMES).toContain("application/pdf");
     expect(AFFIDAVIT_VERSION).toMatch(/^\d{4}-\d{2}$/);
   });

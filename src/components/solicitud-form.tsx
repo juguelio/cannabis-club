@@ -8,6 +8,8 @@ import { validarSolicitud } from "@/lib/access-request";
 import { z } from "zod";
 import { FechaAlta } from "./fecha-alta";
 import Link from "next/link";
+import { MAX_SUBIDA_BYTES, MAX_SUBIDA_TEXTO, MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
+import { prepararParaSubir } from "@/lib/imagen-subida";
 
 const solicitudSchema = z.record(z.string(), z.unknown()).superRefine((values, ctx) => {
   for (const { campo, mensaje } of validarSolicitud(values)) {
@@ -31,7 +33,6 @@ const DOCS = [
   { tipo: "DNI_DORSO", label: "DNI (dorso)", ayuda: "Donde está el número de trámite." },
   { tipo: "REPROCANN", label: "Credencial REPROCANN", ayuda: "La credencial vigente a tu nombre." },
 ];
-const MAX = 6 * 1024 * 1024;
 const MIMES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
 
@@ -126,18 +127,21 @@ export function SolicitudForm({
     if (!file) return;
     setArchivoConError(tipo);
     setError(null);
-    if (file.size > MAX) return setError("El archivo supera los 6 MB.");
-    if (!MIMES.includes(file.type)) return setError("Sólo JPG, PNG, WEBP o PDF.");
-    if (file.type.startsWith("image/")) {
-      setPrevia((p) => ({ ...p, [tipo]: URL.createObjectURL(file) }));
-    }
     setSubiendo(tipo);
     try {
+      // La foto del celular se achica (y el HEIC se convierte) antes de salir: el deploy corta en 4,5 MB.
+      const enviar = await prepararParaSubir(file);
+      if (enviar.size > MAX_SUBIDA_BYTES) throw new Error(MENSAJE_ARCHIVO_GRANDE);
+      if (!MIMES.includes(enviar.type)) throw new Error("Sólo JPG, PNG, WEBP o PDF.");
+      if (enviar.type.startsWith("image/")) {
+        setPrevia((p) => ({ ...p, [tipo]: URL.createObjectURL(enviar) }));
+      }
       const r = await fetch(`/api/solicitud/documentos?tipo=${tipo}`, {
         method: "POST",
-        headers: { "Content-Type": file.type },
-        body: file,
+        headers: { "Content-Type": enviar.type },
+        body: enviar,
       });
+      if (r.status === 413) throw new Error(MENSAJE_ARCHIVO_GRANDE);
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.message ?? "No pudimos subir el archivo.");
       const fresco = await fetch("/api/solicitud").then((x) => x.json());
@@ -210,7 +214,7 @@ export function SolicitudForm({
                     </label>
                     {archivoConError === d.tipo && error && <small role="alert" className="field-error" id={`archivo-error-${d.tipo}`}>{error}</small>}
                     <small className="muted" style={{ fontSize: 11.5, display: "block", marginTop: 4 }}>
-                      JPG, PNG o PDF · hasta 6 MB
+                      JPG, PNG o PDF · hasta {MAX_SUBIDA_TEXTO}
                     </small>
                   </div>
                 ))}

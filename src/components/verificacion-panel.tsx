@@ -6,6 +6,8 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { api, errMsg } from "@/lib/client";
 import { useToast } from "@/components/toast";
+import { MAX_SUBIDA_BYTES, MAX_SUBIDA_TEXTO, MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
+import { prepararParaSubir } from "@/lib/imagen-subida";
 
 type DocMeta = { id: string; tipo: string; size: number; subido: string };
 
@@ -110,11 +112,15 @@ export function VerificacionPanel({ inicial }: { inicial: VerificacionEstado }) 
     setDocConError(tipo);
     setError(null);
     try {
+      // La foto del celular pesa más de lo que el deploy acepta: se achica acá y se manda el JPEG.
+      const enviar = await prepararParaSubir(file);
+      if (enviar.size > MAX_SUBIDA_BYTES) throw new Error(MENSAJE_ARCHIVO_GRANDE);
       const res = await fetch(`/api/portal/verificacion/documentos?tipo=${tipo}`, {
         method: "POST",
-        headers: { "content-type": file.type || "application/octet-stream" },
-        body: file,
+        headers: { "content-type": enviar.type || "application/octet-stream" },
+        body: enviar,
       });
+      if (res.status === 413) throw new Error(MENSAJE_ARCHIVO_GRANDE);
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.message ?? "No pudimos subir el archivo.");
@@ -286,8 +292,8 @@ export function VerificacionPanel({ inicial }: { inicial: VerificacionEstado }) 
           <div>
             <h3 className="panel-title">Paso 2 · Los archivos</h3>
             <p className="panel-sub">
-              Foto o PDF de cada uno, hasta 6 MB. Se guardan cifrados y sólo los abre un administrador: cada
-              apertura queda registrada.
+              Foto o PDF de cada uno, hasta {MAX_SUBIDA_TEXTO}. Las fotos del celular se achican solas al subirlas y
+              se guardan cifradas: sólo las abre un administrador y cada apertura queda registrada.
             </p>
           </div>
         </div>
