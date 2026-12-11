@@ -5,6 +5,7 @@ import { hashPassword, requireUser } from "@/lib/auth";
 import { body, route } from "@/lib/api";
 import { clientIp } from "@/lib/http";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { motivoEmailTomado, puedeAdoptarCuenta } from "@/lib/acceso-portal";
 
 /** Clave temporal legible para dictar en el mostrador (sin 0/O/1/l). */
 function tempPassword() {
@@ -29,8 +30,16 @@ export const POST = route<{ id: string }>(async (req, { id }) => {
 
   const email = input.email ?? member.user?.email ?? member.email?.toLowerCase();
   if (!email) throw unprocessable("EMAIL_REQUIRED", "Cargá un email en el legajo para crear el acceso.");
-  const taken = await prisma.user.findUnique({ where: { email } });
-  if (taken && taken.memberId !== member.id) throw conflict("EMAIL_TAKEN", "Ese email ya lo usa otra cuenta.");
+
+  // El email puede estar tomado por una cuenta que quedó a mitad de camino (alta con Google que nunca se
+  // completó): esa se adopta en vez de bloquear el acceso. Si es de otro legajo o ya tiene clave, no.
+  const taken = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true, memberId: true, passwordHash: true, active: true, member: { select: { legajo: true } } },
+  });
+  const ajeno = taken && taken.memberId !== member.id;
+  if (ajeno && !puedeAdoptarCuenta(taken))
+    throw conflict("EMAIL_TAKEN", motivoEmailTomado({ ...taken, legajo: taken.member?.legajo ?? null }));
 
   const password = tempPassword();
   const passwordHash = await hashPassword(password);
@@ -47,19 +56,42 @@ export const POST = route<{ id: string }>(async (req, { id }) => {
             tokenVersion: { increment: 1 },
           },
         })
-      : await tx.user.create({
-          data: {
-            email,
-            name: `${member.firstName} ${member.lastName}`,
-            passwordHash,
-            role: "SOCIO",
-            memberId: member.id,
-            mustChangePassword: true,
-            passwordChangedAt: new Date(),
-          },
-        });
+      : ajeno && taken
+        ? // Cuenta abandonada: pasa a nombre del legajo, con clave nueva y activa.
+          await tx.user.update({
+            where: { id: taken.id },
+            data: {
+              email,
+              name: `${member.firstName} ${member.lastName}`,
+              passwordHash,
+              active: true,
+              memberId: member.id,
+              role: "SOCIO",
+              mustChangePassword: true,
+              passwordChangedAt: new Date(),
+              tokenVersion: { increment: 1 },
+            },
+          })
+        : await tx.user.create({
+            data: {
+              email,
+              name: `${member.firstName} ${member.lastName}`,
+              passwordHash,
+              role: "SOCIO",
+              memberId: member.id,
+              mustChangePassword: true,
+              passwordChangedAt: new Date(),
+            },
+          });
     await tx.auditLog.create({
-      data: { actorId: actor.id, action: member.user ? "PORTAL_RESET" : "PORTAL_GRANT", entity: "Member", entityId: member.id, ip: clientIp(req), payload: { email } },
+      data: {
+        actorId: actor.id,
+        action: member.user ? "PORTAL_RESET" : "PORTAL_GRANT",
+        entity: "Member",
+        entityId: member.id,
+        ip: clientIp(req),
+        payload: { email, adoptada: Boolean(ajeno && taken) },
+      },
     });
     return user;
   });
