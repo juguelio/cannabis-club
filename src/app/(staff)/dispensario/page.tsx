@@ -8,7 +8,7 @@ import { getSession } from "@/lib/auth";
 import { getClub } from "@/lib/club";
 import { batchesWithTotals } from "@/lib/stock";
 import { listPickups } from "@/lib/pickups";
-import { addDaysKey, dayKeyOf, labelOf, slotInstant } from "@/lib/appointments";
+import { addDaysKey, dayKeyOf, etiquetaDia, labelOf, slotInstant } from "@/lib/appointments";
 import { Chip, Empty, PageHead, Panel } from "@/components/ui";
 import { DispensaryConsole } from "@/components/dispensary-console";
 import { PickupActions } from "@/components/pickup-actions";
@@ -48,7 +48,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   const reservasFlores = pickups.filter(p => p.grams > 0);
   const pickupByMember = new Map(reservasFlores.map((p) => [p.memberId, p]));
   type Item = { id: string; strainId: string; strainName: string; grams: number };
-  type Q = { key: string; memberId: string; time: string | null; name: string; legajo: number; pickupId: string | null; pickupG: number | null; pickupItems: Item[]; status: string };
+  type Q = { key: string; memberId: string; time: string | null; day: string | null; name: string; legajo: number; pickupId: string | null; pickupG: number | null; pickupItems: Item[]; status: string };
   const queue: Q[] = appts
     .filter((a) => a.member.status === "ACTIVO")
     .map((a) => {
@@ -57,6 +57,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
         key: a.id,
         memberId: a.memberId,
         time: labelOf(a.scheduledAt),
+        day: "hoy",
         name: `${a.member.lastName}, ${a.member.firstName}`,
         legajo: a.member.legajo,
         pickupId: p?.id ?? null,
@@ -65,10 +66,17 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
         status: a.status,
       };
     });
-  for (const p of reservasFlores) {
-    if (!queue.some((q) => q.memberId === p.memberId) && (!p.pickupAt || dayKeyOf(p.pickupAt) <= today)) {
-      queue.push({ key: p.id, memberId: p.memberId, time: null, name: p.memberName, legajo: p.legajo, pickupId: p.id, pickupG: p.grams, pickupItems: p.items, status: p.status });
-    }
+  // Las reservas abiertas entran todas, tengan turno hoy o no: el club aprueba en Pedidos y atiende en el
+  // mostrador cuando el socio llega, no el día que agendó. Antes se filtraban por fecha y el botón
+  // «Atender» abría el dispensario sin precargar nada (4 pedidos de Mancini con turnos del 12 al 16/12).
+  const abiertas = reservasFlores
+    .filter((p) => !queue.some((q) => q.memberId === p.memberId))
+    .sort((a, b) => (a.pickupAt ?? "9999").localeCompare(b.pickupAt ?? "9999"));
+  for (const p of abiertas) {
+    queue.push({
+      key: p.id, memberId: p.memberId, time: p.pickupAt ? labelOf(p.pickupAt) : null, day: etiquetaDia(p.pickupAt, today),
+      name: p.memberName, legajo: p.legajo, pickupId: p.id, pickupG: p.grams, pickupItems: p.items, status: p.status,
+    });
   }
 
   const available = batches.filter((b) => b.totals.balanceG > 0).map((b) => ({

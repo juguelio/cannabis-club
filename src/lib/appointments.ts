@@ -80,6 +80,22 @@ export function addDaysKey(dayKey: string, delta: number): string {
   return base.toISOString().slice(0, 10);
 }
 
+/**
+ * Cómo se nombra el día de una reserva en la cola del mostrador: «hoy», «mañana» o «12/12».
+ *
+ * Hace falta porque la cola del dispensario tiene que mostrar también las reservas confirmadas con turno
+ * para otro día: si no, el club aprueba el pedido en Pedidos, toca «Atender» y no se precarga nada (pasó
+ * el 11/12 con cuatro pedidos de Mateo Mancini, con turnos del 12 al 16).
+ */
+export function etiquetaDia(iso: string | Date | null | undefined, hoyKey: string) {
+  if (!iso) return null;
+  const key = dayKeyOf(iso);
+  if (key === hoyKey) return "hoy";
+  if (key === addDaysKey(hoyKey, 1)) return "mañana";
+  const [, mes, dia] = key.split("-");
+  return `${dia}/${mes}`;
+}
+
 /** Día de la semana de una clave de día (0 = domingo). */
 export function weekdayOfKey(dayKey: string): number {
   const [y, m, d] = dayKey.split("-").map(Number);

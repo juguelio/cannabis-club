@@ -3,6 +3,7 @@ import {
   addDaysKey,
   buildSlots,
   dayKeyOf,
+  etiquetaDia,
   daySummary,
   evaluateBooking,
   labelOf,
@@ -304,5 +305,24 @@ describe("cambio de horario de una franja", () => {
     expect(problema?.message).toContain("21:00–23:00");
     // una franja que termina justo cuando la otra empieza no se superpone
     expect(validarCambioFranja(FRANJA, { endMin: 1260 }, otra)).toBeNull();
+  });
+});
+
+describe("día de una reserva en la cola del mostrador", () => {
+  const hoy = "2026-12-11";
+  it("marca hoy, mañana y la fecha corta para el resto", () => {
+    expect(etiquetaDia("2026-12-11T16:00:00-03:00", hoy)).toBe("hoy");
+    expect(etiquetaDia("2026-12-12T13:00:00-03:00", hoy)).toBe("mañana");
+    expect(etiquetaDia("2026-12-16T13:00:00-03:00", hoy)).toBe("16/12");
+    expect(etiquetaDia("2026-12-09T13:00:00-03:00", hoy)).toBe("09/12");
+  });
+  it("una reserva sin turno no inventa día", () => {
+    expect(etiquetaDia(null, hoy)).toBeNull();
+    expect(etiquetaDia(undefined, hoy)).toBeNull();
+  });
+  it("respeta el huso del club en el borde de la medianoche", () => {
+    // 00:30 del 12/12 en Argentina ya es «mañana»; en UTC todavía sería el 12 a las 03:30.
+    expect(etiquetaDia("2026-12-12T00:30:00-03:00", hoy)).toBe("mañana");
+    expect(etiquetaDia("2026-12-11T23:30:00-03:00", hoy)).toBe("hoy");
   });
 });
