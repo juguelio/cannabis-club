@@ -70,6 +70,12 @@ test("ficha del lote: editar código, THC y descripción, y subir la foto", asyn
   expect(repetido.status()).toBe(409);
   expect(JSON.stringify(await repetido.json())).toContain("CODIGO_EN_USO");
 
+  // La pantalla: la ficha se ve en el panel, con su descripción y el botón de editar.
+  await page.goto("/dispensario");
+  await expect(page.getByText(corregido).first()).toBeVisible();
+  await expect(page.getByText("Live rosin prensado en frío, 90u.").first()).toBeVisible();
+  await expect(page.getByText("Editar ficha y foto").first()).toBeVisible();
+
   const db2 = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
   try {
     const lote = await db2.loteProducto.findUniqueOrThrow({
