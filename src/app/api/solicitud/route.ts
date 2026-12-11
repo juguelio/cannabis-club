@@ -30,7 +30,7 @@ const schema = z.object({
   docNumber: z.string().trim().default(""),
   reprocannNumber: z.string().trim().default(""),
   reprocannExpiresAt: z.string({ error: FALTA_VENCIMIENTO }).default(""),
-  consumptionType: z.enum(["LUDICO", "TERAPEUTICO"]).optional(),
+  consumptionType: z.enum(["TERAPEUTICO"]).optional(),
   affidavitAccepted: z.boolean({ error: CONFIRMAR_DECLARACION }).default(false),
 });
 
@@ -116,7 +116,7 @@ export const POST = route(async (req) => {
     docNumberCipher: encryptText(input.docNumber.replace(/\D/g, "")),
     reprocannNumber: input.reprocannNumber.trim(),
     reprocannExpiresAt: new Date(`${input.reprocannExpiresAt}T00:00:00Z`),
-    consumptionType: input.consumptionType ?? "LUDICO",
+    consumptionType: input.consumptionType ?? "TERAPEUTICO",
     affidavitAccepted: true,
     affidavitVersion: AFFIDAVIT_VERSION,
     status: "PENDIENTE" as const,

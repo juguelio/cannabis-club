@@ -201,7 +201,6 @@ export function MemberForm() {
             <label className="label" htmlFor="consumptionType">Tipo de consumo</label>
             <Select className="select" id="consumptionType" name="consumptionType" defaultValue="TERAPEUTICO">
               <option value="TERAPEUTICO">Terapéutico</option>
-              <option value="LUDICO">Lúdico</option>
             </Select>
           </div>
           <div><label className="label" htmlFor="monthlyForecastG">Previsión mensual (g)</label><Input className="input tnum" id="monthlyForecastG" name="monthlyForecastG" inputMode="decimal" /></div>

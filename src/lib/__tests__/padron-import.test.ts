@@ -22,7 +22,8 @@ describe("importación del padrón", () => {
     expect(r.issues).toEqual([]);
     expect(r.rows).toHaveLength(2);
     expect(r.rows[0]).toMatchObject({ lastName: "Gómez", docNumber: "30111222", birthDate: "1988-04-12", reprocannStatus: "VIGENTE", consumptionType: "TERAPEUTICO" });
-    expect(r.rows[1]).toMatchObject({ reprocannStatus: "NO_APORTA", consumptionType: "LUDICO" });
+    // La planilla decía "ludico": ahora se importa como terapéutico, igual que todo el padrón.
+    expect(r.rows[1]).toMatchObject({ reprocannStatus: "NO_APORTA", consumptionType: "TERAPEUTICO" });
   });
   it("acepta 'Apellido y nombre' en una sola columna y separador coma", () => {
     const r = parsePadron("Apellido y nombre,Documento,Nacimiento,Vence REPROCANN,REPROCANN\n\"Ruiz, Ana\",28777888,22/07/1981,01/08/2026,REP-3\n", today);

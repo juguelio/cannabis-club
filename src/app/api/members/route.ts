@@ -18,7 +18,7 @@ const CreateBody = z.object({
   reprocannNumber: z.string().optional(),
   reprocannStatus: z.enum(["NO_APORTA", "EN_TRAMITE", "VIGENTE", "VENCIDO", "RECHAZADO"]).default("NO_APORTA"),
   reprocannExpiresAt: optionalDate.optional(),
-  consumptionType: z.enum(["LUDICO", "TERAPEUTICO"]).default("LUDICO"),
+  consumptionType: z.enum(["TERAPEUTICO"]).default("TERAPEUTICO"),
   monthlyForecastG: z.number().nonnegative().optional(),
   consentSignedAt: optionalDate.optional(),
   notes: z.string().optional(),
