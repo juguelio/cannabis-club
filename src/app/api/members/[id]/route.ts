@@ -17,7 +17,7 @@ const PatchBody = z.object({
   reprocannNumber: z.string().trim().max(100).optional(),
   reprocannStatus: z.enum(["NO_APORTA", "EN_TRAMITE", "VIGENTE", "VENCIDO", "RECHAZADO"]).optional(),
   reprocannExpiresAt: optionalDate.optional().nullable(),
-  consumptionType: z.enum(["LUDICO", "TERAPEUTICO"]).optional(),
+  consumptionType: z.enum(["TERAPEUTICO"]).optional(),
   monthlyForecastG: z.number().nonnegative().max(10000).optional().nullable(),
   consentSignedAt: optionalDate.optional().nullable(),
   phone: z.string().trim().max(40).optional(),

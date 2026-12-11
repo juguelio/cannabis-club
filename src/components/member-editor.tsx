@@ -97,7 +97,6 @@ export function MemberEditor({ id, initial, isAdmin }: { id: string; initial: De
                 <label className="label" htmlFor="e-cons">Tipo de consumo</label>
                 <Select className="select" id="e-cons" name="consumptionType" defaultValue={initial.consumptionType}>
                   <option value="TERAPEUTICO">Terapéutico</option>
-                  <option value="LUDICO">Lúdico</option>
                 </Select>
               </div>
               <div><label className="label" htmlFor="e-fc">Previsión mensual (g)</label><Input className="input tnum" id="e-fc" name="monthlyForecastG" inputMode="decimal" defaultValue={initial.monthlyForecastG} /></div>

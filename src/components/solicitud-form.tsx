@@ -86,7 +86,7 @@ export function SolicitudForm({
     docNumber: "",
     reprocannNumber: "",
     reprocannExpiresAt: "",
-    consumptionType: "LUDICO",
+    consumptionType: "TERAPEUTICO",
   };
 
   const campos = (k: keyof typeof datosIniciales) => ({
@@ -371,7 +371,6 @@ export function SolicitudForm({
           <label className="label">
             Tipo de consumo
             <Select className="select" {...campos("consumptionType")}>
-              <option value="LUDICO">Lúdico</option>
               <option value="TERAPEUTICO">Terapéutico</option>
             </Select>
           </label>

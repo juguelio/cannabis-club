@@ -14,7 +14,8 @@ export type ImportRow = {
   reprocannNumber: string | null;
   reprocannExpiresAt: string | null;
   reprocannStatus: "VIGENTE" | "VENCIDO" | "EN_TRAMITE" | "NO_APORTA";
-  consumptionType: "LUDICO" | "TERAPEUTICO";
+  // El club quedó sólo en terapéutico: la importación ya no produce "LUDICO" (ver más abajo).
+  consumptionType: "TERAPEUTICO";
   monthlyForecastG: number | null;
   consentSignedAt: string | null;
 };
@@ -119,7 +120,6 @@ export function parsePadron(text: string, today: Date = new Date()): ImportResul
     const email = get("email") || null;
     const forecastRaw = get("monthlyForecastG").replace(",", ".");
     const forecast = forecastRaw ? Number(forecastRaw) : null;
-    const consumo = norm(get("consumptionType"));
 
     const before = issues.length;
     if (lastName.length < 2 || firstName.length < 2) bad("nombre", "Falta apellido o nombre.");
@@ -147,7 +147,8 @@ export function parsePadron(text: string, today: Date = new Date()): ImportResul
       reprocannNumber,
       reprocannExpiresAt: expires,
       reprocannStatus: !reprocannNumber ? "NO_APORTA" : !expires ? "EN_TRAMITE" : expires < todayKey ? "VENCIDO" : "VIGENTE",
-      consumptionType: consumo.startsWith("terap") || consumo === "medicinal" ? "TERAPEUTICO" : "LUDICO",
+      // La columna "consumo" de la planilla se ignora a propósito: el club no admite lúdico.
+      consumptionType: "TERAPEUTICO",
       monthlyForecastG: forecast,
       consentSignedAt: consent,
     });
