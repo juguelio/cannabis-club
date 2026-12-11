@@ -8,6 +8,7 @@ import { prisma } from "./db";
 import { forbidden, unauthorized, unprocessable } from "./errors";
 import { tempPasswordExpired } from "./credentials";
 import { assertNotLocked, recordFailure } from "./login-guard";
+import { CLAVE_VENCIDA, CREDENCIALES, CUENTA_INACTIVA, SIN_LEGAJO, mensajeSinClave } from "./login-mensajes";
 
 export const SESSION_COOKIE = "cc_session";
 const SESSION_HOURS = 8;
@@ -141,41 +142,37 @@ export async function authenticate(rawEmail: string, password: string, ip: strin
   const user = await prisma.user.findUnique({ where: { email } });
 
   if (!user) {
-    await recordFailure(email, ip);
-    throw unauthorized("Email o contraseña incorrectos");
+    await recordFailure(email, ip, "sin_cuenta");
+    throw unauthorized(CREDENCIALES);
   }
 
   // Cuenta creada con Google: no hay clave que verificar y nunca va a haber una válida. Decirlo es la
   // diferencia entre «me sale denegado» y «tocá el botón de Google»: once cuentas quedaron trabadas sin
   // entender por qué fallaban (medido el 27/11 en producción).
   if (!user.passwordHash) {
-    await recordFailure(email, ip);
-    throw unauthorized(
-      user.active
-        ? "Esa cuenta se creó con Google y no tiene clave: entrá con «Continuar con Google»."
-        : "Esa cuenta se creó con Google y tu alta quedó a mitad de camino. Entrá con «Continuar con Google» y completá tus datos.",
-    );
+    await recordFailure(email, ip, "sin_clave");
+    throw unauthorized(mensajeSinClave(user.active));
   }
 
   // Acá ya hay clave: si no coincide, la respuesta no distingue nada (no se filtra si el email existe).
   if (!(await verifyPassword(password, user.passwordHash))) {
-    await recordFailure(email, ip);
-    throw unauthorized("Email o contraseña incorrectos");
+    await recordFailure(email, ip, "clave_mala");
+    throw unauthorized(CREDENCIALES);
   }
 
   // La clave era correcta: recién ahora se puede decir qué falta.
   if (!user.active) {
-    await recordFailure(email, ip);
-    throw unauthorized("Tu cuenta todavía no está habilitada. El club tiene que aprobarla.");
+    await recordFailure(email, ip, "inactiva");
+    throw unauthorized(CUENTA_INACTIVA);
   }
   if (user.role === "SOCIO" && !user.memberId) {
-    await recordFailure(email, ip);
-    throw unauthorized("Tu cuenta no está vinculada a ningún legajo del padrón. Pedí el alta en la secretaría.");
+    await recordFailure(email, ip, "sin_legajo");
+    throw unauthorized(SIN_LEGAJO);
   }
   // La clave dictada en el mostrador vence: no se puede seguir usando para siempre.
   if (user.mustChangePassword && tempPasswordExpired(user.passwordChangedAt)) {
-    await recordFailure(email, ip);
-    throw unprocessable("TEMP_PASSWORD_EXPIRED", "Esa clave temporal venció. Pedí una nueva en la secretaría del club.");
+    await recordFailure(email, ip, "clave_vencida");
+    throw unprocessable("TEMP_PASSWORD_EXPIRED", CLAVE_VENCIDA);
   }
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   return {

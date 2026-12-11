@@ -4,6 +4,7 @@
  */
 import { prisma } from "./db";
 import { AppError } from "./errors";
+import type { CausaDeFallo } from "./login-mensajes";
 
 export const MAX_FAILURES = 5;
 export const WINDOW_MIN = 15;
@@ -28,9 +29,11 @@ export async function assertNotLocked(email: string) {
     throw new AppError(429, "TOO_MANY_ATTEMPTS", `Demasiados intentos fallidos. Probá de nuevo en ${decision.minutes} min.`);
 }
 
-export async function recordFailure(email: string, ip: string | null) {
+export async function recordFailure(email: string, ip: string | null, causa: CausaDeFallo = "clave_mala") {
   try {
-    await prisma.auditLog.create({ data: { action: "LOGIN_FAILED", entity: "User", payload: { email }, ip } });
+    // `causa` es para el club, no para el socio: el mensaje que ve es el mismo, pero en el AuditLog queda
+    // por qué falló (sin cuenta, sin clave, clave mala…) y eso permite ver el patrón sin adivinar.
+    await prisma.auditLog.create({ data: { action: "LOGIN_FAILED", entity: "User", payload: { email, causa }, ip } });
   } catch (error) {
     console.error("[login-guard] no se pudo registrar el intento", error);
   }

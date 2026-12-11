@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { asignarLotes } from "../preparaciones";
 import { evaluatePickup } from "../pickup-rules";
 
+const lote = (id: string, libre: number) => ({ id, codigo: id, libre, cantidad: libre, reservado: 0,
+  thcPct: null, descripcion: null, fotoVersion: 0, creado: "2026-12-11T00:00:00.000Z" });
+
 const rosin = { id: "rosin", unidad: "gramo" as const, nombre: "Rosin", libre: 2.25, precioArs: 110000,
-  lotes: [{ id: "A", codigo: "A", libre: 0.25 }, { id: "B", codigo: "B", libre: 2 }] };
+  lotes: [lote("A", 0.25), lote("B", 2)] };
 
 describe("stock de preparaciones", () => {
   it("completa la cantidad con lotes sucesivos y conserva el aporte por gramo", () => {

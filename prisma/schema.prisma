@@ -1004,6 +1004,12 @@ model LoteProducto {
   unidad     String
   cantidad   Decimal @db.Decimal(12,2)
   thcPct     Decimal? @db.Decimal(5,2)
+  /// Ficha del lote tal como la escribe el club: qué es, de dónde viene, cómo se usa.
+  descripcion String?
+  /// Foto del producto para el panel y el catálogo. Sin foto se muestra un recuadro provisorio.
+  fotoData    Bytes?
+  fotoMime    String?
+  fotoVersion Int     @default(0)
   reservas   ReservaProducto[]
   creado     DateTime @default(now())
 

@@ -9,6 +9,7 @@ import { api, errMsg } from "@/lib/client";
 import { useToast } from "./toast";
 import { ReasonDialog } from "./dialog";
 import { ORIGIN, REPROCANN_STATUS, STAGE } from "@/lib/labels";
+import { ALTA_CON_GOOGLE } from "@/lib/login-mensajes";
 
 const num = (v: unknown) => {
   const s = String(v ?? "").trim().replace(",", ".");
@@ -116,7 +117,9 @@ export function LoginForm({ google = false, webview = null }: { google?: boolean
       </div>
       {error ? <div className="note note-danger" role="alert">{error}</div> : null}
       <button className="btn btn-lg btn-block" disabled={busy}><LogIn aria-hidden />{busy ? "Ingresando…" : "Ingresar"}</button>
-      <p className="hint" style={{ margin: 0 }}>¿Sos socio y no tenés acceso? Pedilo en la secretaría del club.</p>
+      <p className="hint" style={{ margin: 0 }}>
+        {ALTA_CON_GOOGLE} ¿Ya sos socio y seguís sin entrar? Pedilo en la secretaría del club.
+      </p>
     </ValidatedForm>
   );
 }

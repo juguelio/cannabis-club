@@ -23,6 +23,9 @@ export async function inventarioProductos(tx: Tx = prisma) {
     if (!p.activo || !p.id || !p.unidad) return [];
     const lotesProducto = lotes.filter(l => l.productoId === p.id && l.unidad === p.unidad).map(l => ({
       id: l.id, codigo: l.codigo, libre: round2(Number(l.cantidad) - (usado.get(l.id) ?? 0)),
+      cantidad: Number(l.cantidad), reservado: round2(usado.get(l.id) ?? 0),
+      thcPct: l.thcPct == null ? null : Number(l.thcPct), descripcion: l.descripcion,
+      fotoVersion: l.fotoVersion, creado: l.creado.toISOString(),
     }));
     return [{ id: p.id, nombre: p.nombre, unidad: p.unidad, precioArs: p.precioArs,
       libre: round2(lotesProducto.reduce((n,l) => n + l.libre, 0)), lotes: lotesProducto }];
