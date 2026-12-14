@@ -11,7 +11,9 @@ test.describe("dispensario", () => {
     await page.goto("/dispensario");
     await expect(page.locator("body")).toContainText(/25 g por pedido/);
     await expect(page.locator("body")).toContainText(/\b150 g por mes/);
-    await expect(page.locator("body")).toContainText("Esperados hoy");
+    // El panel cambió de nombre al sumar reservas con turno de otro día: cubre hoy y lo que viene.
+    await expect(page.locator("body")).toContainText("Para atender");
+    await expect(page.locator("body")).toContainText(/Turnos de hoy y reservas confirmadas/);
     await expect(page.locator("body")).toContainText("Gómez, María");
   });
 
