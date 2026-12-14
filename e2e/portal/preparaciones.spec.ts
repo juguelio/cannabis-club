@@ -93,8 +93,10 @@ test("un pen viaja al interior con su lote, costo de zona y un solo cargo al ent
     await testInfo.attach("Catálogo en escritorio", { body: await page.locator(".catalogo-grid").screenshot(), contentType: "image/png" });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(basket).toBeHidden();
-    await page.locator(".catalogo-principal").scrollIntoViewIfNeeded();
-    await page.locator(".catalogo-principal").evaluate(el => el.scrollIntoView({ block: "start" }));
+    await page.locator("#preparaciones-title").evaluate(el => el.scrollIntoView({ block: "start" }));
+    const cabecera = await page.locator(".ph").boundingBox();
+    const titulo = await page.locator("#preparaciones-title").boundingBox();
+    expect(titulo!.y).toBeGreaterThanOrEqual(cabecera!.y + cabecera!.height);
     await testInfo.attach("Catálogo en celular", { body: await page.screenshot(), contentType: "image/png" });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("link", { name: "Elegir preparaciones" }).click();

@@ -557,7 +557,8 @@ dialog.dlg[open] { animation: rise .16s ease-out; }
 .member-card:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
 .member-card > :last-child { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .member-card .qr-box svg { width: 100%; height: 100%; }
-.member-main [id] { scroll-margin-top: 24px; }
+.member-main [id] { scroll-margin-top: 86px; }
+@media (max-width: 900px) { .member-main [id] { scroll-margin-top: 160px; } }
 .member-history-filter { display: grid; gap: 8px; border-bottom: 1px solid var(--line-soft); }
 .member-history-filter .input { max-width: 260px; }
 .allowance { background: var(--pine); color: var(--on-dark-2); border-radius: var(--r-lg); padding: 22px; }
@@ -945,7 +946,10 @@ details.card > div { min-width: 0; max-width: 100%; }
 }
 @media (max-width: 640px) {
   .ph { margin: -8px -8px 12px; padding: 0 10px; }
-  .ph-top { min-height: 56px; gap: 10px; }
+  .ph-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; }
+  .ph-marca { display: grid; justify-items: start; gap: 4px; }
+  .ph-marca > a, .ph-dir > span { min-width: 0; max-width: 100%; }
+  .ph-nav { grid-column: 1 / -1; }
   .ph-nav { order: 3; width: 100%; margin: 0 0 6px; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .ph-link { white-space: nowrap; }
   .ph-dir b { max-width: 150px; }
