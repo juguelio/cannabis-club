@@ -134,7 +134,7 @@ export async function irAlPago(page: Page, gramos = "5 g", dia = 0) {
 
 /**
  * Elige al socio en el mostrador usando el buscador (legajo, apellido o DNI), que es como lo hace el
- * club: la fila de «Esperados hoy» se puede tocar, pero el buscador siempre está y no depende del día.
+ * club: la fila de «Para atender» se puede tocar, pero el buscador siempre está y no depende del día.
  */
 export async function elegirSocioEnMostrador(page: Page, texto = "Gómez", legajo = 1) {
   await page.goto("/dispensario");
