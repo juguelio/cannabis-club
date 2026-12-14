@@ -1,3 +1,4 @@
+import { etiquetaPreparacion } from "@/lib/producto-etiqueta";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -55,7 +56,7 @@ export default async function RemitoPage({ params }: { params: Promise<{ id: str
               <th>Legajo</th>
               <th>Lote</th>
               <th>Variedad</th>
-              <th className="num">Gramos</th>
+              <th className="num">Flores (g)</th>
               <th>DDJJ</th>
             </tr>
           </thead>
@@ -64,8 +65,8 @@ export default async function RemitoPage({ params }: { params: Promise<{ id: str
               <tr key={item.id}>
                 <td>{item.member.lastName}, {item.member.firstName}</td>
                 <td className="tnum">{item.member.legajo}</td>
-                <td className="tnum">{item.batch.code}</td>
-                <td>{item.batch.strain?.name ?? "—"}</td>
+                <td className="tnum">{item.batch?.code}{item.pickupRequest?.productos.map(l => <div key={l.lote.codigo}>{l.lote.codigo}</div>)}</td>
+                <td>{item.batch?.strain?.name}{item.pickupRequest?.productos.map(l => <div key={l.lote.codigo}>{etiquetaPreparacion(l)}</div>)}</td>
                 <td className="num tnum">{fmtGrams(item.grams)}</td>
                 <td>{item.ddjjSignedAt ? "Firmada" : "—"}</td>
               </tr>

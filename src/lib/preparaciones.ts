@@ -71,9 +71,11 @@ export async function retiroEnMostrador(input: { memberId: string; intento: stri
   }, { isolationLevel: "Serializable" });
 }
 
-async function registrarEntrega(tx: Tx, id: string, actorId: string, config: ReturnType<typeof limitsFromClub>) {
-  const p = await tx.pickupRequest.findUnique({ where: { id }, include: { member: true, productos: { include: { lote: true } } } });
+export async function registrarEntrega(tx: Tx, id: string, actorId: string, config: ReturnType<typeof limitsFromClub>, shipmentItemId?: string) {
+  const p = await tx.pickupRequest.findUnique({ where: { id }, include: { member: true, shipmentItem: { select: { id: true, shipment: { select: { status: true } } } }, productos: { include: { lote: true } } } });
   if (!p || !p.productos.length) throw notFound("Reserva de preparaciones inexistente.");
+  if (p.deliveryMode !== "RETIRO" && (!shipmentItemId || p.shipmentItem?.id !== shipmentItemId || p.shipmentItem.shipment.status !== "DESPACHADO"))
+    throw conflict("REQUIERE_TRASLADO", "Registrá la entrega desde su traslado despachado.");
   const pendientes = p.productos.filter(l => !l.entregadoAt);
   if (!pendientes.length) return { ok: true };
   if (p.status !== "CONFIRMADA") throw conflict("RESERVA_NO_CONFIRMADA", "Confirmá la reserva antes de registrar el retiro.");

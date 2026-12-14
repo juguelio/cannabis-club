@@ -4,6 +4,8 @@ import { permite, seccionDeRuta, seccionesDe, esStaff, ROLES_EQUIPO } from "../r
 describe("permisos por rol", () => {
   it("el dispensador ve el mostrador y nada de gestión", () => {
     expect(permite("DISPENSADOR", "dispensario")).toBe(true);
+    expect(permite("DISPENSADOR", "pedidos")).toBe(false);
+    expect(permite("OPERADOR", "pedidos")).toBe(true);
     expect(permite("DISPENSADOR", "socios")).toBe(true);
     expect(permite("DISPENSADOR", "stock")).toBe(true);
     expect(permite("DISPENSADOR", "configuracion")).toBe(false);

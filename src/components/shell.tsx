@@ -33,7 +33,7 @@ export function Shell(props: {
 }) {
   return (
     <ToastProvider>
-      <CommandPalette isAdmin={props.userRole === "ADMIN"}>
+      <CommandPalette userRole={props.userRole}>
         <ShellInner {...props} />
       </CommandPalette>
     </ToastProvider>

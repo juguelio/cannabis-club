@@ -268,7 +268,7 @@ export function MemberPortal({
           <div>
             <b>
               {esDespacho(activos[0].deliveryMode)
-                ? `Tenés ${esSucursal(activos[0].deliveryMode) ? "un envío a sucursal" : "un envío"} de ${g(activos[0].grams)} en camino a prepararse.`
+                ? `Tenés ${esSucursal(activos[0].deliveryMode) ? "un envío a sucursal" : "un envío"} de ${[activos[0].grams ? g(activos[0].grams) : "", activos[0].preparaciones].filter(Boolean).join(" · ")}.`
                 : `Tenés un retiro de ${[activos[0].grams ? g(activos[0].grams) : "", activos[0].preparaciones].filter(Boolean).join(" · ")}${activos[0].pickupLabel ? ` el ${activos[0].pickupLabel.replace(" · ", " a las ")}` : ""}.`}
             </b>{" "}
             {activos[0].status === "CONFIRMADA" ? "El club ya lo confirmó." : "El club lo va a confirmar."}{" "}
@@ -311,104 +311,120 @@ export function MemberPortal({
       ) : null}
 
       <div className="catalogo-grid">
-      {productos.length > 0 && <section className="panel">
-        <h2 className="panel-title">Pens y extracciones</h2>
-        <ul>{productos.map(p => <li key={p.id}>{p.nombre} · {p.libre} {p.unidad === "unidad" ? "un." : "g"} disponibles</li>)}</ul>
-        {productos.some(p => p.libre > 0) && <Link className="btn btn-sm" href="/portal/pedido#preparaciones">Elegir para retirar</Link>}
-      </section>}
-
-      <section className="panel" id="variedades" aria-labelledby="variedades-title">
-        <div className="panel-head"><div>
-          <h2 className="panel-title" style={{ fontSize: 20 }} id="variedades-title">Variedades disponibles</h2>
-          <p className="panel-sub">
-            {data.club.aportePorGramo != null
-              ? `Aporte de cultivo: ${MONEY.format(data.club.aportePorGramo)} por gramo. No es una venta: cubre lo que cuesta cultivar.`
-              : "El club todavía no fijó el aporte de cultivo por gramo."}
-          </p>
-        </div></div>
-        <div className="panel-body" style={{ display: "grid", gap: 14 }}>
-          {/* El stock por variedad es real, pero si todo está reservado el socio no puede sumar nada:
-              se explica arriba de la grilla para que las tarjetas no se lean como «podés pedir». */}
-          {topeTexto.porStock && topeTexto.bloqueado ? (
-            <div className="note note-warn">
-              <CircleAlert aria-hidden />
-              <div>
-                <b>El club no tiene stock libre para reservar ahora.</b>{" "}
-                Lo disponible ya está reservado en otros pedidos. Tu cupo del mes sigue en {g(data.disponibleMes)}.
+        <div className="catalogo-principal">
+          {productos.length > 0 && (
+            <section className="panel catalogo-preparaciones" aria-labelledby="preparaciones-title">
+              <div className="panel-head">
+                <h2 className="panel-title" id="preparaciones-title">Pens y extracciones</h2>
+                {productos.some(p => p.libre > 0) && (
+                  <Link className="btn btn-sm btn-quiet" href="/portal/pedido#preparaciones">Elegir preparaciones</Link>
+                )}
               </div>
-            </div>
-          ) : null}
-          {variedades.length === 0 ? (
-            <div className="note note-mute">
-              <Leaf aria-hidden />
-              <div>Todavía no hay variedades publicadas. Cuando el club cierre una cosecha, aparecen acá.</div>
-            </div>
-          ) : (
-            <>
-              <div className="filtros" role="group" aria-label="Filtrar variedades">
-                {(
-                  [
-                    ["TODAS", "Todas"],
-                    ["INDICA", "Índica"],
-                    ["SATIVA", "Sativa"],
-                    ["CBD", "Alto CBD"],
-                  ] as const
-                ).map(([valor, etiqueta]) => (
-                  <button
-                    key={valor}
-                    type="button"
-                    className="filtro-btn"
-                    aria-pressed={filtroCatalogo === valor}
-                    onClick={() => setFiltroCatalogo(valor)}
-                  >
-                    {etiqueta}
-                  </button>
+              <ul className="catalogo-productos">
+                {productos.map(p => (
+                  <li key={p.id}>
+                    <strong>{p.nombre}</strong>
+                    <span>{p.libre > 0 ? `${p.libre.toLocaleString("es-AR")} ${p.unidad === "unidad" ? "un." : "g"} disponibles` : "Sin stock"}</span>
+                  </li>
                 ))}
-              </div>
-
-              <div className="vcard-grid">
-                {catalogoVisible.map((v) => (
-                  <VariedadCard
-                    key={v.id}
-                    v={v}
-                    carrito={
-                      open
-                        ? {
-                            gramos: gramosDe(carrito, v.id),
-                            puedeSubir: puedeSubir(v.id),
-                            restante: disponibleCarrito(carrito, data.tope),
-                            aportePorGramo: data.club.aportePorGramo,
-                            onDelta: (paso) => setCarrito(moverItem(carrito, v.id, paso, data.tope)),
-                            onSet: (gramos) => setCarrito(fijarItem(carrito, v.id, gramos, data.tope)),
-                            onQuitar: () => setCarrito(quitarItem(carrito, v.id)),
-                          }
-                        : undefined
-                    }
-                  />
-                ))}
-              </div>
-
-              {sinStockVisible.length ? (
-                <div className="agotadas">
-                  <b>Sin gramos disponibles para reservar</b>
-                  <ul>
-                    {sinStockVisible.map((v) => (
-                      <li key={v.id}>
-                        <span>{v.nombre} · 0 g disponibles para reservar</span>
-                        <small>
-                          {[v.genetica, v.thc != null ? `THC ${v.thc} %` : null, v.cbd != null ? `CBD ${v.cbd} %` : null]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
-                      </li>
-                    ))}
-                  </ul>
+              </ul>
+            </section>
+          )}
+          <section className="panel" id="variedades" aria-labelledby="variedades-title">
+            <div className="panel-head"><div>
+              <h2 className="panel-title" style={{ fontSize: 20 }} id="variedades-title">Variedades disponibles</h2>
+              <p className="panel-sub">
+                {data.club.aportePorGramo != null
+                  ? `Aporte de cultivo por gramo: ${MONEY.format(data.club.aportePorGramo)}.`
+                  : "El club todavía no fijó el aporte de cultivo por gramo."}
+              </p>
+            </div></div>
+            <div className="panel-body" style={{ display: "grid", gap: 14 }}>
+              {/* El stock por variedad es real, pero si todo está reservado el socio no puede sumar nada:
+                  se explica arriba de la grilla para que las tarjetas no se lean como «podés pedir». */}
+              {topeTexto.porStock && topeTexto.bloqueado ? (
+                <div className="note note-warn">
+                  <CircleAlert aria-hidden />
+                  <div>
+                    <b>El club no tiene stock libre para reservar ahora.</b>{" "}
+                    Lo disponible ya está reservado en otros pedidos. Tu cupo del mes sigue en {g(data.disponibleMes)}.
+                  </div>
                 </div>
               ) : null}
-            </>
-          )}
+              {variedades.length === 0 ? (
+                <div className="note note-mute">
+                  <Leaf aria-hidden />
+                  <div>Todavía no hay variedades publicadas. Cuando el club cierre una cosecha, aparecen acá.</div>
+                </div>
+              ) : (
+                <>
+                  <div className="filtros" role="group" aria-label="Filtrar variedades">
+                    {(
+                      [
+                        ["TODAS", "Todas"],
+                        ["INDICA", "Índica"],
+                        ["SATIVA", "Sativa"],
+                        ["CBD", "Alto CBD"],
+                      ] as const
+                    ).map(([valor, etiqueta]) => (
+                      <button
+                        key={valor}
+                        type="button"
+                        className="filtro-btn"
+                        aria-pressed={filtroCatalogo === valor}
+                        onClick={() => setFiltroCatalogo(valor)}
+                      >
+                        {etiqueta}
+                      </button>
+                    ))}
+                  </div>
+
+                  {!conFiltro.length && <p className="cell-meta">No hay variedades con este filtro.</p>}
+                  <div className="vcard-grid">
+                    {catalogoVisible.map((v) => (
+                      <VariedadCard
+                        key={v.id}
+                        v={v}
+                        carrito={
+                          open
+                            ? {
+                                gramos: gramosDe(carrito, v.id),
+                                puedeSubir: puedeSubir(v.id),
+                                restante: disponibleCarrito(carrito, data.tope),
+                                aportePorGramo: data.club.aportePorGramo,
+                                onDelta: (paso) => setCarrito(moverItem(carrito, v.id, paso, data.tope)),
+                                onSet: (gramos) => setCarrito(fijarItem(carrito, v.id, gramos, data.tope)),
+                                onQuitar: () => setCarrito(quitarItem(carrito, v.id)),
+                              }
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+
+                  {sinStockVisible.length ? (
+                    <div className="agotadas">
+                      <b>Sin gramos disponibles para reservar</b>
+                      <ul>
+                        {sinStockVisible.map((v) => (
+                          <li key={v.id}>
+                            <span>{v.nombre} · 0 g disponibles para reservar</span>
+                            <small>
+                              {[v.genetica, v.thc != null ? `THC ${v.thc} %` : null, v.cbd != null ? `CBD ${v.cbd} %` : null]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </section>
+
         </div>
-      </section>
 
       <BasketPanel
         items={carrito}

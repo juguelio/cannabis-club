@@ -111,7 +111,7 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         <h1 className="checkout-title">La cuenta</h1>
         <p className="checkout-sub">
           {pedido.cuando ? `${pedido.cuando} · ` : ""}
-          {pedido.grams > 0 ? g(pedido.grams) : "Retiro de preparaciones"}
+          {pedido.grams > 0 ? g(pedido.grams) : "Pedido de preparaciones"}
           {pedido.pesosPaquetes.length > 1 && ` · Un pago por ${pedido.pesosPaquetes.length} paquetes (${pedido.pesosPaquetes.map(g).join(" + ")})`}
         </p>
       </div>

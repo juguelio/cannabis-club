@@ -6,8 +6,8 @@ import { gramsAmount } from "@/lib/validation";
 
 const Body = z.object({
   memberId: z.string().min(1),
-  batchId: z.string().min(1),
-  grams: gramsAmount,
+  batchId: z.string().min(1).optional(),
+  grams: z.union([gramsAmount, z.literal(0)]),
   note: z.string().trim().max(200).optional(),
   /** Pedido de envío del portal que cierra este ítem al entregarse. */
   pickupRequestId: z.string().min(1).optional(),

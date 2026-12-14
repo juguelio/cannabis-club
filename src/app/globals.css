@@ -375,8 +375,10 @@ table.data tbody tr:hover td { background: var(--paper-2); }
 .lot[aria-checked="true"] .lot-dot { border-color: var(--violet); background: var(--violet); }
 .lot-g { font-family: var(--font-display); font-weight: 650; font-size: 17px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
-.queue > li { cursor: pointer; }
-.queue > li[aria-current="true"] { background: var(--violet-faint); box-shadow: inset 3px 0 0 var(--violet); }
+.rows.queue > li { padding: 0; }
+.queue-select { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 16px; text-align: left; color: inherit; background: transparent; }
+.queue-select .grow > span { display: block; }
+.queue-select[aria-pressed="true"] { background: var(--violet-faint); box-shadow: inset 3px 0 0 var(--violet); }
 .time-tag { font-family: var(--font-display); font-weight: 650; font-variant-numeric: tabular-nums; font-size: 15px; width: 48px; flex: none; }
 
 .receipt { border: 1px dashed var(--line-hover); border-radius: 12px; padding: 16px; background: var(--paper-2); }
@@ -1109,6 +1111,11 @@ details.card > div { min-width: 0; max-width: 100%; }
 
 /* ── Catálogo con basket fijo al costado (escritorio) ─────────────────────────── */
 .catalogo-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.catalogo-principal { display: grid; gap: 16px; min-width: 0; }
+.catalogo-preparaciones .panel-head { align-items: center; flex-wrap: wrap; gap: 10px; }
+.catalogo-productos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); list-style: none; margin: 0; padding: 12px 18px 16px; gap: 10px; }
+.catalogo-productos li { display: grid; align-content: start; gap: 3px; border-inline-start: 2px solid var(--line); padding-inline-start: 10px; overflow-wrap: anywhere; }
+.catalogo-productos span { font-size: 13px; color: var(--muted); }
 .catalogo-grid > * { min-width: 0; }
 @media (min-width: 1100px) {
   .catalogo-grid { grid-template-columns: minmax(0, 1fr) 320px; }

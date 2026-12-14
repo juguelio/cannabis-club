@@ -1,3 +1,4 @@
+import { etiquetaPreparacion } from "@/lib/producto-etiqueta";
 import { ArchivoLegajoInput } from "./archivo-legajo-input";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
@@ -88,10 +89,10 @@ async function filas(memberId: string, seccion: Historial, pagina: number, admin
     }
     case "envios": {
       const items = await prisma.shipmentItem.findMany({ ...filtro, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: {
-        id: true, grams: true, ddjjSignedAt: true, batch: { select: { code: true } }, shipment: { select: {
+        pickupRequest: { select: { productos: { select: { nombre: true, cantidad: true, unidad: true, lote: { select: { codigo: true } } } } } }, id: true, grams: true, ddjjSignedAt: true, batch: { select: { code: true } }, shipment: { select: {
           id: true, code: true, status: true, mode: true, toAddress: true, createdAt: true, departedAt: true, deliveredAt: true } } } });
       return items.map(({ shipment: s, ...i }) => <li key={i.id}><div><Link href={`/traslados/${s.id}`}>{s.code}</Link> · {texto(s.status)} · {texto(s.mode)}
-        <div>{s.toAddress} · Lote {i.batch.code} · {fmtGrams(i.grams)}</div>
+        <div>{s.toAddress}{i.batch && ` · Lote ${i.batch.code} · ${fmtGrams(i.grams)}`}{i.pickupRequest?.productos.map(l => <span key={l.lote.codigo}> · {etiquetaPreparacion(l)} · lote {l.lote.codigo}</span>)}</div>
         <div className="cell-meta">Creado {fmtDateTime(s.createdAt)}{s.departedAt && ` · Despacho ${fmtDateTime(s.departedAt)}`}{s.deliveredAt && ` · Entrega ${fmtDateTime(s.deliveredAt)}`}{i.ddjjSignedAt && ` · DDJJ firmada ${fmtDate(i.ddjjSignedAt)}`}</div>
       </div></li>);
     }

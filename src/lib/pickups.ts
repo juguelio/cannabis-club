@@ -204,7 +204,8 @@ async function readPortalOverview(memberId: string) {
       status: p.status,
       createdAt: p.createdAt.toISOString(),
       pickupAt: p.appointment?.scheduledAt.toISOString() ?? null,
-      pickupLabel: p.appointment
+      appointmentId: p.appointmentId,
+    pickupLabel: p.appointment
         ? `${dayKeyOf(p.appointment.scheduledAt).split("-").reverse().slice(0, 2).join("/")} · ${labelOf(p.appointment.scheduledAt)}`
         : null,
       aporteEstimado: p.aporteEstimado == null ? null : Number(p.aporteEstimado),
@@ -240,6 +241,7 @@ export async function createPickup(input: {
   dayKey?: string;
   startMin?: number;
   zona?: string;
+  postalCode?: string;
   direccion?: string;
   notes?: string;
   /**
@@ -258,7 +260,6 @@ export async function createPickup(input: {
   const precios = preciosDeClub(club);
 
   const conProductos = Boolean(input.productos?.length);
-  if (conProductos && esEnvio) throw badRequest("RETIRO_PRODUCTOS", "Las preparaciones se retiran en el dispensario.");
   if (conProductos && input.grams > 0 && !input.items?.length) throw badRequest("SIN_VARIEDADES", "Elegí las variedades del retiro.");
   const idIntento = input.intento && (esEnvio || conProductos) ? createHash("sha256")
     .update(JSON.stringify([input.memberId, input.intento, input.mode, input.grams, input.items, input.zona, input.direccion, input.notes, ...(conProductos ? [input.productos, input.dayKey, input.startMin] : [])]))
@@ -344,6 +345,11 @@ export async function createPickup(input: {
       }
 
       const lineas = conProductos ? asignarLotes(await inventarioProductos(tx), input.productos!) : [];
+      if (esEnvio && lineas.some(l => l.unidad !== "unidad"))
+        throw badRequest("RETIRO_PRODUCTOS", "Las extracciones por gramo se retiran en el club.");
+      if (esEnvio && conProductos && zonaPorCp(input.postalCode ?? member.postalCode, precios.envios).estado !== "CUBIERTA")
+        throw unprocessable("SIN_COBERTURA", "El club no tiene cobertura para ese código postal.");
+      const soloProductos = lineas.length > 0 && input.grams === 0;
       const totalProductos = lineas.reduce((n, l) => n + round2(l.aporte * l.cantidad), 0);
       const pendingGrams = round2(pendingRows.reduce((a, p) => a + Number(p.grams), 0));
       // Lo que se puede prometer es el stock físico menos lo que ya está reservado por cualquiera:
@@ -351,7 +357,7 @@ export async function createPickup(input: {
       const reservado = round2(Number(reservadoGlobal._sum.grams ?? 0));
       const stock = round2(Math.max(0, stockFisico - reservado));
       const capacidad = Math.min(MAX_GRAMOS_PAQUETE, gramosPorEnvio(precios), limits.perOrderLimitG);
-      const paquetes = esEnvio ? armarPaquetes(input.grams, items, capacidad) : [{ grams: input.grams, items }];
+      const paquetes = esEnvio && !soloProductos ? armarPaquetes(input.grams, items, capacidad) : [{ grams: input.grams, items }];
       if (!paquetes.length) throw badRequest("PAQUETE_INVALIDO", "Revisá los gramos y la capacidad de envío.");
       // El envío tiene sus propias condiciones: zona del club, dirección y tope por caja.
       let envio: { costoArs: number; demora: string; transportista?: string; aConfirmar: boolean } | null = null;
@@ -365,7 +371,7 @@ export async function createPickup(input: {
         });
         if (!decisionEnvio.ok) throw unprocessable(decisionEnvio.code, decisionEnvio.message);
         const falta = faltaParaMinimo(input.grams, precios.minimoEnvioG);
-        if (falta > 0)
+        if (!soloProductos && falta > 0)
           throw unprocessable(
             "ENVIO_MINIMO",
             `El envío sale desde ${precios.minimoEnvioG} g: te faltan ${falta} g. Si no llegás, podés retirar en el club.`,
@@ -472,8 +478,8 @@ export async function createPickup(input: {
             deliveryTransportista: envio?.transportista ?? null,
             deliveryCostoArs: envio && !envio.aConfirmar ? new Prisma.Decimal(envio.costoArs.toFixed(2)) : null,
             aportePorGramo,
-            aporteEstimado: aportePorGramo == null && !lineas.length ? null : round2(Number(aportePorGramo) * paquete.grams + totalProductos),
-            productos: lineas.length ? { create: lineas } : undefined,
+            aporteEstimado: aportePorGramo == null && !(indice === 0 && lineas.length) ? null : round2(Number(aportePorGramo) * paquete.grams + (indice === 0 ? totalProductos : 0)),
+            productos: indice === 0 && lineas.length ? { create: lineas } : undefined,
             limitSnapshot: {
               checkedAt: new Date().toISOString(),
               mode: modo,
@@ -665,12 +671,12 @@ export async function expireStale() {
   return { vencidos };
 }
 
-export async function listPickups() {
+export async function listPickups(soloMostrador = false) {
   await expireStale();
   const rows = await prisma.pickupRequest.findMany({
-    where: { status: { in: [...OPEN_STATUSES] } },
+    where: { status: { in: [...OPEN_STATUSES] }, ...(soloMostrador && { deliveryMode: "RETIRO", member: { status: "ACTIVO" } }) },
     orderBy: { createdAt: "asc" },
-    take: 40,
+    take: soloMostrador ? undefined : 40,
     include: {
       member: true,
       productos: { include: { lote: { select: { codigo: true } } } },
@@ -690,6 +696,7 @@ export async function listPickups() {
     items: p.items.map((i) => ({ id: i.id, strainId: i.strainId, strainName: i.strainName, grams: Number(i.grams) })),
     status: p.status,
     aporteEstimado: p.aporteEstimado == null ? null : Number(p.aporteEstimado),
+    appointmentId: p.appointmentId,
     pickupLabel: p.appointment
       ? `${dayKeyOf(p.appointment.scheduledAt).split("-").reverse().slice(0, 2).join("/")} · ${labelOf(p.appointment.scheduledAt)}`
       : null,

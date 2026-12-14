@@ -38,9 +38,9 @@ export const SECCIONES = [
 export type Seccion = (typeof SECCIONES)[number];
 
 /** Lo mínimo para entregar: saber a quién y qué hay. */
-const MOSTRADOR: Seccion[] = ["panel", "pedidos", "dispensario", "turnos", "calendario", "socios", "stock", "avisos"];
+const MOSTRADOR: Seccion[] = ["panel", "dispensario", "turnos", "calendario", "socios", "stock", "avisos"];
 /** Operador: agrega movimientos de stock, traslados y libros, pero no la configuración del club. */
-const OPERADOR: Seccion[] = [...MOSTRADOR, "traslados", "aportes", "control", "reportes", "cierre"];
+const OPERADOR: Seccion[] = [...MOSTRADOR, "pedidos", "traslados", "aportes", "control", "reportes", "cierre"];
 const ADMIN: Seccion[] = [...SECCIONES];
 
 const POR_ROL: Record<Exclude<Rol, "SOCIO">, Seccion[]> = { ADMIN, OPERADOR, DISPENSADOR: MOSTRADOR };

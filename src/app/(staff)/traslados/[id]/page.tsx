@@ -1,3 +1,4 @@
+import { etiquetaPreparacion } from "@/lib/producto-etiqueta";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -45,10 +46,10 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
 
   const effective = resolveShipmentStatus(
     shipment.status,
-    shipment.items.map((i) => ({ dispensationId: i.dispensationId, dispensationVoidedAt: i.dispensation?.voidedAt ?? null })),
+    shipment.items.map((i) => ({ dispensationId: i.dispensationId, productosEntregadosAt: i.productosEntregadosAt, dispensationVoidedAt: i.dispensation?.voidedAt ?? null })),
   );
   const meta = STATUS[effective] ?? { label: effective, tone: "mute" as const };
-  const ready = canDispatch(shipment.items.map((i) => ({ grams: Number(i.grams), ddjjSignedAt: i.ddjjSignedAt })));
+  const ready = canDispatch(shipment.items.map((i) => ({ grams: Number(i.grams), conProductos: Boolean(i.pickupRequest?.productos.length), ddjjSignedAt: i.ddjjSignedAt })));
 
   return (
     <div className="stack" style={{ gap: 18 }}>
@@ -92,7 +93,7 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
               <tr>
                 <th>Paciente</th>
                 <th>Lote</th>
-                <th className="num">Gramos</th>
+                <th className="num">Flores (g)</th>
                 <th>DDJJ</th>
                 <th>Entrega</th>
                 {shipment.status === "PREPARACION" ? <th /> : null}
@@ -106,8 +107,8 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
                     <div className="cell-meta">Legajo {item.member.legajo}{item.member.docLast4 ? ` · DNI ····${item.member.docLast4}` : ""}</div>
                   </td>
                   <td>
-                    {item.batch.code}
-                    <div className="cell-meta">{item.batch.strain?.name ?? ""}</div>
+                    {item.batch?.code}{item.pickupRequest?.productos.map(l => <div key={l.lote.codigo}>{l.lote.codigo}</div>)}
+                    <div className="cell-meta">{item.batch?.strain?.name}{item.pickupRequest?.productos.map(l => <div key={l.lote.codigo}>{etiquetaPreparacion(l)}</div>)}</div>
                   </td>
                   <td className="num tnum">{fmtGrams(item.grams)}</td>
                   <td>
@@ -116,7 +117,7 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
                   <td>
                     {item.dispensationId && item.dispensation?.voidedAt ? (
                       <Chip tone="danger">Anulada</Chip>
-                    ) : item.dispensationId ? (
+                    ) : item.dispensationId || item.productosEntregadosAt ? (
                       <Chip tone="ok">Registrada</Chip>
                     ) : (
                       <span className="cell-meta">Pendiente</span>

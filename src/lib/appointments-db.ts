@@ -30,6 +30,7 @@ export type AppointmentView = {
   channel: string;
   notes: string | null;
   dispatchId: string | null;
+  pickupId: string | null;
 };
 
 const STATUSES = ["PENDIENTE", "CONFIRMADO", "ATENDIDO", "AUSENTE", "CANCELADO"] as const;
@@ -80,7 +81,7 @@ export async function dayBoard(dayKey: string, now: Date = new Date()): Promise<
     rulesFor(prisma),
     prisma.appointment.findMany({
       where: { scheduledAt: dayRange(dayKey) },
-      include: { member: true },
+      include: { member: true, pickup: { select: { id: true, status: true } } },
       orderBy: { scheduledAt: "asc" },
     }),
   ]);
@@ -100,6 +101,7 @@ export async function dayBoard(dayKey: string, now: Date = new Date()): Promise<
       channel: r.channel,
       notes: r.notes,
       dispatchId: r.dispensationId,
+      pickupId: r.pickup && ["SOLICITADA", "CONFIRMADA"].includes(r.pickup.status) ? r.pickup.id : null,
     };
   });
 

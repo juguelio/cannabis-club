@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Clock } from "lucide-react";
 import { redirect } from "next/navigation";
+import { permite } from "@/lib/roles";
 import { getSession } from "@/lib/auth";
 import { Note, PageHead } from "@/components/ui";
 import { tableroPedidos } from "@/lib/tablero-pedidos-server";
@@ -21,7 +22,7 @@ const GRAMOS = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 export default async function PedidosPage({ searchParams }: { searchParams: Promise<{ revisar?: string }> }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "ADMIN" && session.role !== "OPERADOR") redirect("/");
+  if (!permite(session.role, "pedidos")) redirect("/");
 
   const sp = await searchParams;
   const { pedidos, paraPreparar, ahora } = await tableroPedidos();

@@ -61,7 +61,7 @@ export default async function ListoPage({ params }: { params: Promise<{ id: stri
           <span className="linea-tiempo-punto"><Check aria-hidden size={12} /></span>
           <div>
             <b>Pedido hecho</b>
-            <small>Elegiste la entrega y reservamos los gramos.</small>
+            <small>Elegiste la entrega y reservamos tu pedido.</small>
           </div>
         </li>
         <li className="hecho">

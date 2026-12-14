@@ -1,3 +1,4 @@
+import { seleccionPreparacion, etiquetaPreparacion } from "@/lib/producto-etiqueta";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { Chip, Empty, PageHead, Panel } from "@/components/ui";
@@ -29,7 +30,7 @@ export default async function ShipmentsPage() {
       // Sucursal y domicilio se despachan igual: las dos esperan traslado.
       where: { shipmentItem: null, deliveryMode: { in: ["ENVIO", "SUCURSAL"] }, status: { in: ["SOLICITADA", "CONFIRMADA"] } },
       orderBy: { createdAt: "asc" },
-      include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true } }, pagoComun: { select: { _count: { select: { paquetes: true } } } } },
+      include: { productos: { select: seleccionPreparacion }, member: { select: { id: true, legajo: true, firstName: true, lastName: true } }, pagoComun: { select: { _count: { select: { paquetes: true } } } } },
     }),
     prisma.shipment.findMany({ where: { status: "PREPARACION" }, select: { id: true, code: true }, orderBy: { createdAt: "desc" } }),
     prisma.batch.findMany({
@@ -53,6 +54,8 @@ export default async function ShipmentsPage() {
     memberName: `${p.member.lastName}, ${p.member.firstName}`,
     legajo: p.member.legajo,
     grams: Number(p.grams),
+    preparaciones: p.productos.map(etiquetaPreparacion),
+    confirmado: p.status === "CONFIRMADA",
     zona: p.deliveryZona,
     costoArs: p.deliveryCostoArs == null ? null : Number(p.deliveryCostoArs),
     direccion: componerDireccion(p.deliveryAddress),
@@ -122,10 +125,10 @@ export default async function ShipmentsPage() {
               {shipments.map((s) => {
                 const effective = resolveShipmentStatus(
                   s.status,
-                  s.items.map((i) => ({ dispensationId: i.dispensationId, dispensationVoidedAt: i.dispensation?.voidedAt ?? null })),
+                  s.items.map((i) => ({ dispensationId: i.dispensationId, productosEntregadosAt: i.productosEntregadosAt, dispensationVoidedAt: i.dispensation?.voidedAt ?? null })),
                 );
                 const meta = STATUS[effective] ?? { label: effective, tone: "mute" as const };
-                const entregados = s.items.filter((i) => i.dispensationId && !i.dispensation?.voidedAt).length;
+                const entregados = s.items.filter((i) => i.productosEntregadosAt || (i.dispensationId && !i.dispensation?.voidedAt)).length;
                 return (
                   <tr key={s.id}>
                     <td>

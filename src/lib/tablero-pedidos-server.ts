@@ -68,8 +68,8 @@ export async function tableroPedidos(): Promise<{
           reprocannExpiresAt: true,
         },
       },
-      productos: { select: seleccionPreparacion },
-      items: { select: { strainName: true, grams: true } },
+      productos: { select: { ...seleccionPreparacion, entregadoAt: true } },
+      items: { select: { strainName: true, grams: true, dispensationId: true } },
       numeroPaquete: true,
       pagoComun: { select: { paquetes: { select: importesPaquete }, paymentProofs: pagos } },
       paymentProofs: pagos,
@@ -79,6 +79,7 @@ export async function tableroPedidos(): Promise<{
   });
 
   const pedidos: PedidoTablero[] = [];
+  const acumulado = new Map<string, ParaPreparar>();
   for (const p of rows) {
     const ultimo = (p.pagoComun?.paymentProofs ?? p.paymentProofs).at(-1) ?? null;
     const pago =
@@ -97,6 +98,24 @@ export async function tableroPedidos(): Promise<{
 
     const columna = columnaDelPedido({ status: p.status, pago, salio, traslado, cerradoHoy });
     if (!columna) continue;
+
+    if (columna === "A_PREPARAR") {
+      const lineas = [
+        ...p.items.filter(i => !i.dispensationId).map(i => ({ nombre: i.strainName, unidad: "g", cantidad: Number(i.grams) })),
+        ...p.productos.filter(i => !i.entregadoAt).map(i => ({
+          nombre: i.nombre, unidad: i.unidad === "unidad" ? "un." : "g", cantidad: Number(i.cantidad),
+        })),
+      ];
+      const contado = new Set<string>();
+      for (const linea of lineas) {
+        const key = JSON.stringify([linea.nombre, linea.unidad]);
+        const suma = acumulado.get(key) ?? { ...linea, cantidad: 0, pedidos: 0 };
+        suma.cantidad = dosDecimales(suma.cantidad + linea.cantidad);
+        if (!contado.has(key)) suma.pedidos += 1;
+        contado.add(key);
+        acumulado.set(key, suma);
+      }
+    }
 
     const cuando = p.appointment
       ? `${dayKeyOf(p.appointment.scheduledAt).split("-").reverse().slice(0, 2).join("/")} · ${labelOf(p.appointment.scheduledAt)}`
@@ -137,24 +156,9 @@ export async function tableroPedidos(): Promise<{
     });
   }
 
-  // «Para preparar hoy»: lo que está en A_PREPARAR, sumado por variedad. El club arma una vez y no
-  // pedido por pedido.
-  const acumulado = new Map<string, ParaPreparar>();
-  for (const p of pedidos.filter((x) => x.columna === "A_PREPARAR")) {
-    for (const i of p.items) {
-      const actual = acumulado.get(i.nombre) ?? { nombre: i.nombre, gramos: 0, pedidos: 0 };
-      actual.gramos = dosDecimales(actual.gramos + i.gramos);
-      acumulado.set(i.nombre, actual);
-    }
-    for (const nombre of new Set(p.items.map((i) => i.nombre))) {
-      const a = acumulado.get(nombre);
-      if (a) a.pedidos += 1;
-    }
-  }
-
   return {
     pedidos,
-    paraPreparar: [...acumulado.values()].sort((a, b) => b.gramos - a.gramos),
+    paraPreparar: [...acumulado.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es-AR")),
     ahora: new Date().toISOString(),
   };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { permite, seccionDeRuta } from "@/lib/roles";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { maskDoc } from "@/lib/doc-format";
@@ -30,7 +31,7 @@ type Found = {
   batches: { id: string; code: string; stage: string; strain: { name: string } }[];
 };
 
-export function CommandPalette({ children, isAdmin }: { children: React.ReactNode; isAdmin: boolean }) {
+export function CommandPalette({ children, userRole }: { children: React.ReactNode; userRole: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -65,7 +66,7 @@ export function CommandPalette({ children, isAdmin }: { children: React.ReactNod
   }, [q, open]);
 
   const items: Item[] = useMemo(() => {
-    const nav = NAV.filter((n) => isAdmin || n.href !== "/configuracion");
+    const nav = NAV.filter(n => permite(userRole, seccionDeRuta(n.href) ?? "panel"));
     const query = q.trim().toLowerCase();
     if (!query) return nav;
     const members: Item[] = (found?.members ?? []).map((m) => ({
@@ -81,7 +82,7 @@ export function CommandPalette({ children, isAdmin }: { children: React.ReactNod
       key: `b-${b.id}`, group: "Lotes", label: b.code, meta: b.strain.name, href: `/stock/${b.id}`, icon: Leaf,
     }));
     return [...members, ...batches, ...nav.filter((n) => n.label.toLowerCase().includes(query))];
-  }, [q, found, isAdmin]);
+  }, [q, found, userRole]);
 
   const go = (item: Item | undefined, alt = false) => {
     if (!item) return;
