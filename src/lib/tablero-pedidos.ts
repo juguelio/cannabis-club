@@ -74,7 +74,7 @@ export type PedidoTablero = {
 };
 
 /** Lo que hay que preparar hoy, sumado por variedad. */
-export type ParaPreparar = { nombre: string; gramos: number; pedidos: number };
+export type ParaPreparar = { nombre: string; unidad: string; cantidad: number; pedidos: number };
 
 /** Cómo se ordena el tablero: por la fecha en que el socio hizo el pedido. */
 export type OrdenPedidos = "ANTIGUOS" | "RECIENTES";

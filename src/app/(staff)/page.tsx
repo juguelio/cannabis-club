@@ -44,7 +44,7 @@ export default async function Dashboard() {
   });
   const avance = progresoArranque(arranque);
 
-  const attention = d.blocked.length + d.expiring.length;
+  const attention = d.blockedCount + d.expiringCount;
   const maxBar = Math.max(1, ...d.series.map((p) => p.grams));
   const nextIndex = d.agenda.findIndex((a) => ["PENDIENTE", "CONFIRMADO"].includes(a.status) && new Date(a.at).getTime() >= now.getTime() - 20 * 60_000);
   const weekDelta = d.prevWeek > 0 ? Math.round(((d.week - d.prevWeek) / d.prevWeek) * 100) : null;
@@ -99,11 +99,11 @@ export default async function Dashboard() {
             {notices.urgent ? `${plural(notices.urgent, "urgente", "urgentes")} · ${plural(notices.sinAvisar, "sin avisar", "sin avisar")}` : notices.total ? `${plural(notices.sinAvisar, "sin avisar", "sin avisar")}` : "Nadie pendiente"}
           </div>
         </Link>
-        <Link className="fact" href="/socios?filtro=reprocann" data-tone={d.blocked.length ? "danger" : d.expiring.length ? "warn" : undefined}>
+        <Link className="fact" href="/socios?filtro=reprocann" data-tone={d.blockedCount ? "danger" : d.expiringCount ? "warn" : undefined}>
           <div className="fact-label">REPROCANN a revisar</div>
           <div className="fact-value">{attention}</div>
           <div className="fact-hint">
-            {d.blocked.length ? `${plural(d.blocked.length, "no puede", "no pueden")} retirar` : d.expiring.length ? `${plural(d.expiring.length, "vence", "vencen")} en 30 días` : "Todos al día"}
+            {d.blockedCount ? `${plural(d.blockedCount, "no puede", "no pueden")} retirar` : d.expiringCount ? `${plural(d.expiringCount, "vence", "vencen")} en 30 días` : "Todos al día"}
           </div>
         </Link>
       </div>
@@ -150,7 +150,7 @@ export default async function Dashboard() {
                       key={a.id}
                       className="agenda-item"
                       data-state={done ? "done" : i === nextIndex ? "next" : undefined}
-                      href={done ? `/socios/${a.memberId}` : `/dispensario?socio=${a.memberId}`}
+                      href={done ? `/socios/${a.memberId}` : `/dispensario?socio=${a.memberId}${a.pickupId ? `&pickup=${a.pickupId}` : ""}`}
                     >
                       <span className="agenda-time">{a.time}</span>
                       <span className="truncate" style={{ fontWeight: 600, fontSize: 14 }}>{a.name}</span>

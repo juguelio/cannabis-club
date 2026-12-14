@@ -65,14 +65,13 @@ export function DispensaryConsole({
   const toast = useToast();
   const initial = initialMemberId && members.some((m) => m.id === initialMemberId) ? initialMemberId : "";
   // Una reserva sólo se cierra si el mostrador la atiende explícitamente (R01): por enlace o tocándola en la cola.
-  const initialRes = initial ? queue.find((q) => q.memberId === initial && q.pickupId && (!initialPickupId || q.pickupId === initialPickupId)) : undefined;
-  // Si el enlace trae una reserva que no está en la cola, igual se prende: la entrega la cierra y no queda
-  // un pedido abierto que después hay que anular a mano.
-  const enlazada = initial && initialPickupId && !initialRes ? initialPickupId : null;
+  const initialRes = initial && initialPickupId
+    ? queue.find(q => q.memberId === initial && q.pickupId === initialPickupId)
+    : undefined;
   const [memberId, setMemberId] = useState(initial);
   const [batchId, setBatchId] = useState(batches.length === 1 ? batches[0].id : "");
   const [grams, setGrams] = useState(initialRes?.pickupG ? String(initialRes.pickupG) : "");
-  const [pickupId, setPickupId] = useState<string | null>(initialRes?.pickupId ?? enlazada ?? null);
+  const [pickupId, setPickupId] = useState<string | null>(initialRes?.pickupId ?? null);
   // Atender una reserva con variedades: una fila por genética, con la cantidad reservada ya puesta.
   const [lines, setLines] = useState<PickupLine[]>(() => (initialRes?.pickupItems?.length ? draftLines(initialRes.pickupItems) : []));
   const [mode, setMode] = useState<"variedad" | "total">("variedad");
@@ -220,14 +219,15 @@ export function DispensaryConsole({
   }
 
   const selectMember = (id: string, picked?: QueueItem) => {
-    // Si el socio tiene una reserva abierta, la entrega la toma: gramos y variedades precargados.
-    const item = picked ?? queue.find((q) => q.memberId === id && q.pickupId);
+    // Sólo la selección explícita de una reserva precarga cantidades y variedades.
+    setBatchId(batches.length === 1 ? batches[0].id : "");
+    setIntentKey(newKey());
     setMemberId(id);
     setFailure(null);
     setReceipt(null);
-    setPickupId(item?.pickupId ?? null);
-    setGrams(item?.pickupG ? String(item.pickupG) : "");
-    setLines(item?.pickupItems?.length ? draftLines(item.pickupItems) : []);
+    setPickupId(picked?.pickupId ?? null);
+    setGrams(picked?.pickupG ? String(picked.pickupG) : "");
+    setLines(picked?.pickupItems?.length ? draftLines(picked.pickupItems) : []);
     setMode("variedad");
     setTimeout(() => readout.current?.focus(), 50);
   };
@@ -250,20 +250,22 @@ export function DispensaryConsole({
           {queue.length ? (
             <>
               <div className="panel-head" style={{ paddingTop: 4 }}>
-                <div><h2 className="panel-title" style={{ fontSize: 15 }}>Para atender</h2><p className="panel-sub">Turnos de hoy y reservas confirmadas, con el día del turno. Tocá para empezar la entrega.</p></div>
+                <div><h2 className="panel-title" style={{ fontSize: 15 }}>Para atender</h2><p className="panel-sub">Turnos de hoy y reservas abiertas, con el día del turno. Tocá para empezar la entrega.</p></div>
               </div>
               <ul className="rows queue">
                 {queue.map((q) => (
-                  <li key={q.key} aria-current={q.memberId === memberId ? "true" : undefined} onClick={() => selectMember(q.memberId, q)}>
-                    <span className="time-tag" title={q.day && q.day !== "hoy" ? `Turno ${q.day}` : undefined}>
-                      {q.day && q.day !== "hoy" ? `${q.day}${q.time ? ` ${q.time}` : ""}` : (q.time ?? "—")}
-                    </span>
-                    <div className="grow">
-                      <div className="cell-main truncate">{q.name}</div>
-                      <div className="cell-meta">Legajo {q.legajo}{q.pickupG ? ` · reservó ${g(q.pickupG)}` : ""}</div>
-                      {q.pickupItems.length ? <div className="cell-meta">{itemsLabel(q.pickupItems)}</div> : null}
-                    </div>
-                    {q.status === "CONFIRMADO" || q.status === "CONFIRMADA" ? <span className="chip chip-ok">Confirmado</span> : null}
+                  <li key={q.key}>
+                    <button type="button" className="queue-select" aria-pressed={q.memberId === memberId && q.pickupId === pickupId} onClick={() => selectMember(q.memberId, q)}>
+                      <span className="time-tag" title={q.day && q.day !== "hoy" ? `Turno ${q.day}` : undefined}>
+                        {q.day && q.day !== "hoy" ? `${q.day}${q.time ? ` ${q.time}` : ""}` : (q.time ?? "—")}
+                      </span>
+                      <span className="grow">
+                        <span className="cell-main truncate">{q.name}</span>
+                        <span className="cell-meta">Legajo {q.legajo}{q.pickupG ? ` · reservó ${g(q.pickupG)}` : ""}</span>
+                        {q.pickupItems.length ? <span className="cell-meta">{itemsLabel(q.pickupItems)}</span> : null}
+                      </span>
+                      {q.status === "CONFIRMADO" || q.status === "CONFIRMADA" ? <span className="chip chip-ok">Confirmado</span> : null}
+                    </button>
                   </li>
                 ))}
               </ul>

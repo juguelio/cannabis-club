@@ -16,11 +16,11 @@ export type DispatchCheck = { ok: true } | { ok: false; reason: string };
  * ¿Puede salir el traslado? Sin ítems no hay traslado; todo ítem necesita gramos y DDJJ firmada.
  * La liberación del lote, el recall y el stock se revalidan al entregar (los hace el dispensario).
  */
-export function canDispatch(items: { grams: number; ddjjSignedAt: Date | string | null }[]): DispatchCheck {
+export function canDispatch(items: { grams: number; conProductos?: boolean; ddjjSignedAt: Date | string | null }[]): DispatchCheck {
   if (items.length === 0) return { ok: false, reason: "El traslado no tiene pacientes cargados." };
   const sinDdjj = items.filter((i) => !i.ddjjSignedAt).length;
   if (sinDdjj > 0) return { ok: false, reason: sinDdjj === 1 ? "Falta la DDJJ firmada de un paciente." : `Faltan ${sinDdjj} DDJJ firmadas.` };
-  const sinGramos = items.filter((i) => Number(i.grams) <= 0).length;
+  const sinGramos = items.filter((i) => Number(i.grams) <= 0 && !i.conProductos).length;
   if (sinGramos > 0) return { ok: false, reason: "Hay ítems sin gramos." };
   return { ok: true };
 }
@@ -29,14 +29,14 @@ export function canDispatch(items: { grams: number; ddjjSignedAt: Date | string 
  * Un ítem está entregado sólo si su dispensa existe y **no** fue anulada. Anular una entrega
  * devuelve el traslado a "despachado": el estado no puede decir entregado sobre un asiento anulado.
  */
-export function isItemDelivered(item: { dispensationId: string | null; dispensationVoidedAt?: Date | string | null }): boolean {
-  return Boolean(item.dispensationId) && !item.dispensationVoidedAt;
+export function isItemDelivered(item: { dispensationId: string | null; productosEntregadosAt?: Date | string | null; dispensationVoidedAt?: Date | string | null }): boolean {
+  return Boolean(item.productosEntregadosAt || (item.dispensationId && !item.dispensationVoidedAt));
 }
 
 /** Estado real del traslado según sus ítems (la base guarda el último estado escrito). */
 export function resolveShipmentStatus(
   current: string,
-  items: { dispensationId: string | null; dispensationVoidedAt?: Date | string | null }[],
+  items: { dispensationId: string | null; productosEntregadosAt?: Date | string | null; dispensationVoidedAt?: Date | string | null }[],
 ): string {
   if (current === "CANCELADO") return "CANCELADO";
   if (items.length === 0) return current;

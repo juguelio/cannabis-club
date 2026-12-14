@@ -41,6 +41,14 @@ test("dispensario: una reserva confirmada con turno para mañana se puede atende
       },
     });
     pickupId = pickup.id;
+    // Mismo socio y dos turnos. Crear el de hoy último hace visible una asociación por socio.
+    const hoy = new Date(manana);
+    hoy.setDate(hoy.getDate() - 1);
+    const turnoHoy = await db.appointment.create({ data: { memberId, scheduledAt: hoy, status: "CONFIRMADO" } });
+    await db.pickupRequest.create({ data: {
+      memberId, appointmentId: turnoHoy.id, grams: 5, status: "CONFIRMADA",
+      items: { create: [{ strainId: strain.id, strainName: strain.name, grams: 5 }] },
+    } });
   } finally {
     await db.$disconnect();
   }
@@ -49,7 +57,10 @@ test("dispensario: una reserva confirmada con turno para mañana se puede atende
   await sinCargando(page);
 
   // La cola del mostrador: lista propia, no la del buscador de socios.
-  const fila = page.locator("ul.rows.queue li").filter({ hasText: `Mancini${sello}` }).first();
+  const reservas = page.locator("ul.rows.queue li").filter({ hasText: `Mancini${sello}` });
+  await expect(reservas).toHaveCount(2);
+  await expect(reservas.filter({ hasNotText: "mañana" })).toContainText("reservó 5 g");
+  const fila = reservas.filter({ hasText: "mañana" });
   await expect(fila).toBeVisible();
   // El día del turno se ve en la fila: no es una reserva «de hoy».
   await expect(fila).toContainText("mañana");

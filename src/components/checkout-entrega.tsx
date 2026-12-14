@@ -69,6 +69,8 @@ export function CheckoutEntrega({
     return cantidad > 0 ? [{ productoId: p.id, cantidad, aporte: Math.round(p.precioArs * cantidad * 100) / 100 }] : [];
   });
   const conProductos = seleccion.length > 0;
+  const soloProductos = conProductos && total === 0;
+  const retiroExclusivo = data.productos.some(p => p.unidad !== "unidad" && Number(cantidades[p.id]) > 0);
   const [modo, setModo] = useState<ModoEntrega>("RETIRO");
 
   const [day, setDay] = useState<string>("");
@@ -135,8 +137,10 @@ export function CheckoutEntrega({
   const [revisados, setRevisados] = useState({ cp: false, calle: false });
   const errorCp = revisados.cp && cp.length !== 4;
   const errorCalle = revisados.calle && calle.trim().length < 4;
-  const entregaLista =
-    modo === "RETIRO" ? slot != null && (total > 0 || conProductos) && total <= data.topeRetiro : Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4;
+  const hayPedido = total > 0 || conProductos;
+  const entregaLista = hayPedido && (modo === "RETIRO"
+    ? slot != null && total <= data.topeRetiro
+    : !retiroExclusivo && cobertura.estado !== "SIN_COBERTURA" && Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4);
 
   const libre = slots.filter((s) => !s.past && !s.full);
   const proximo = libre[0] ?? null;
@@ -145,7 +149,7 @@ export function CheckoutEntrega({
   // Sucursal paga la misma zona que el domicilio: el paquete viaja igual, cambia dónde se retira.
   const paquetes = pesosDePaquetes(total, data.topeEnvioG);
   const aviso = esDespacho(modo) && avisoDePaquetes(total, data.topeEnvioG);
-  const costoEnvio = esDespacho(modo) && !zonaElegida?.aConfirmar ? (zonaElegida?.precioArs ?? 0) * paquetes.length : 0;
+  const costoEnvio = esDespacho(modo) && !zonaElegida?.aConfirmar ? (zonaElegida?.precioArs ?? 0) * (soloProductos ? 1 : paquetes.length) : 0;
   const aporte = conProductos || data.aportePorGramo != null
     ? (data.aportePorGramo ?? 0) * total + seleccion.reduce((n, l) => n + l.aporte, 0) : null;
   const totalPagar = (aporte ?? 0) + costoEnvio;
@@ -197,6 +201,8 @@ export function CheckoutEntrega({
                 intento,
                 grams: total,
                 items: aEnviar(items),
+                postalCode: cp,
+                productos: seleccion.map(({ productoId, cantidad }) => ({ productoId, cantidad })),
                 zona,
                 direccion,
                 notes: indicaciones.trim() || undefined,
@@ -244,12 +250,12 @@ export function CheckoutEntrega({
         </p>
       </div>
 
-      {modo === "RETIRO" && data.productos.length > 0 && <section className="panel stack" id="preparaciones">
+      {data.productos.length > 0 && <section className="checkout-bloque" id="preparaciones">
         <h2 className="panel-title">Pens y extracciones</h2>
-        <p className="panel-sub">Elegí cuánto retirar. Estos productos tienen stock propio y se cuentan aparte del cupo de flores.</p>
+        <p className="panel-sub">Los pens se pueden enviar o retirar. Las extracciones por gramo se retiran en el club.</p>
         {data.productos.map(p => <label className="label" key={p.id}>
           {p.nombre} · {MONEY.format(p.precioArs)} por {p.unidad} · {p.libre} {p.unidad === "unidad" ? "un." : "g"} disponibles
-          <Input className="input" name={`cantidad-${p.id}`} type="number" min="0" max={p.libre} disabled={p.libre <= 0}
+          <Input className="input" name={`cantidad-${p.id}`} type="number" min="0" max={p.libre} disabled={p.libre <= 0 || (esDespacho(modo) && p.unidad !== "unidad")}
             step={p.unidad === "unidad" ? 1 : 0.01} placeholder="0" value={cantidades[p.id] ?? ""}
             onChange={e => setCantidades({ ...cantidades, [p.id]: e.target.value })} />
         </label>)}
@@ -266,7 +272,7 @@ export function CheckoutEntrega({
             d: "Lo llevamos a la más cercana",
           },
         ]).map((op) => (
-          <button key={op.id} type="button" className="entrega-op" aria-pressed={modo === op.id} disabled={op.id !== "RETIRO" && (conProductos || !total)} onClick={() => setModo(op.id)}>
+          <button key={op.id} type="button" className="entrega-op" aria-pressed={modo === op.id} disabled={op.id !== "RETIRO" && (retiroExclusivo || (!total && !conProductos))} onClick={() => setModo(op.id)}>
             {op.icono}
             <b>{op.t}</b>
             <small>{op.d}</small>
@@ -367,7 +373,7 @@ export function CheckoutEntrega({
               <MapPin aria-hidden />
               <span>
                 Enviamos a <b>{cobertura.zona.zona}</b>: {cobertura.zona.aConfirmar ? "costo a confirmar según la distancia" : MONEY.format(cobertura.zona.precioArs)} · {cobertura.zona.demora}
-                {cobertura.aproximada ? ` (${cobertura.motivo})` : ""}. Mínimo {g(data.minimoEnvioG)}.
+                {cobertura.aproximada ? ` (${cobertura.motivo})` : ""}.{!soloProductos && ` Mínimo de flores: ${g(data.minimoEnvioG)}.`}
               </span>
             </p>
           ) : cobertura.estado === "SIN_COBERTURA" ? (

@@ -192,7 +192,7 @@ export function AppointmentsBoard({ initial, today, members }: { initial: DayBoa
                           {open ? (
                             <div className="flex flex-wrap items-center justify-end gap-1">
                               {a.status === "PENDIENTE" ? <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setStatus(a.id, "CONFIRMADO")}>Confirmar</button> : null}
-                              <Link className="btn btn-sm" href={`/dispensario?socio=${a.memberId}`}>Entregar</Link>
+                              <Link className="btn btn-sm" href={`/dispensario?socio=${a.memberId}${a.pickupId ? `&pickup=${a.pickupId}#reserva-${a.pickupId}` : ""}`}>Entregar</Link>
                               <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setStatus(a.id, "AUSENTE")}>No vino</button>
                               <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => { setCancelError(null); setCanceling(a.id); }}>Cancelar</button>
                             </div>

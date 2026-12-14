@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronRight, CircleAlert, FileText, X } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
@@ -133,9 +134,9 @@ export function TableroPedidos({
             <b>Para preparar hoy</b>
             <ul>
               {paraPreparar.map((p) => (
-                <li key={p.nombre}>
+                <li key={JSON.stringify([p.nombre, p.unidad])}>
                   <span>{p.nombre}</span>
-                  <span className="tnum">{g(p.gramos)}</span>
+                  <span className="tnum">{p.cantidad.toLocaleString("es-AR")} {p.unidad}</span>
                   <small>{p.pedidos} {p.pedidos === 1 ? "pedido" : "pedidos"}</small>
                 </li>
               ))}
@@ -278,6 +279,13 @@ export function TableroPedidos({
               {error ? <p className="form-error" role="alert" style={{ margin: 0 }}>{error}</p> : null}
             </div>
 
+            {sel.columna === "A_PREPARAR" && (
+              <footer className="tablero-panel-pie">
+                <Link className="btn" href={esDespacho(sel.mode) ? `/traslados#pedido-${sel.id}` : `/dispensario?socio=${sel.member.id}&pickup=${sel.id}${sel.preparaciones?.length ? `#reserva-${sel.id}` : ""}`}>
+                  {esDespacho(sel.mode) ? "Preparar traslado" : "Atender esta reserva"}
+                </Link>
+              </footer>
+            )}
             {sel.comprobante?.estado === "EN_REVISION" ? (
               <footer className="tablero-panel-pie">
                 <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setRechazar(true)}>

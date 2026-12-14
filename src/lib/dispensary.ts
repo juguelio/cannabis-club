@@ -4,6 +4,7 @@ import { getClub, limitsFromClub } from "./club";
 import { chargeDispensation } from "./account";
 import { conflict, notFound, unprocessable } from "./errors";
 import { evaluateDispensation, type Usage } from "./limits";
+import { registrarEntrega } from "./preparaciones";
 import { cierreReserva } from "./pickup-lines";
 
 type Tx = Prisma.TransactionClient | PrismaClient;
@@ -49,6 +50,7 @@ export type DispenseInput = {
   signatureType?: "REGISTRO_OPERADOR" | "PIN" | "FIRMA_DIGITAL" | "QR";
   /** Reserva que se está atendiendo, si el mostrador abrió el caso desde el portal. */
   pickupId?: string;
+  shipmentItemId?: string;
   /** Clave del intento: si se repite (reintento, doble clic, red caída), devuelve la entrega ya hecha. */
   idempotencyKey?: string;
   signatureRef?: string | null;
@@ -200,7 +202,9 @@ export async function dispense(input: DispenseInput) {
           : null;
         if (input.pickupId && !pickup) throw notFound("Reserva inexistente");
         if (pickup) {
-          if (pickup.productos.length) throw conflict("RETIRO_CON_PRODUCTOS", "Registrá las preparaciones desde la fila de la reserva y las flores por variedad.");
+          if (pickup.productos.length && input.shipmentItemId) {
+            await registrarEntrega(tx, pickup.id, input.operatorId, config, input.shipmentItemId);
+          } else if (pickup.productos.length) throw conflict("RETIRO_CON_PRODUCTOS", "Registrá las preparaciones desde la fila de la reserva y las flores por variedad.");
           if (pickup.memberId !== member.id) throw conflict("PICKUP_MISMATCH", "La reserva es de otro socio.");
           if (!["SOLICITADA", "CONFIRMADA"].includes(pickup.status))
             throw conflict("PICKUP_NOT_OPEN", "Esa reserva ya está cerrada.");

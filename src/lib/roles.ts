@@ -37,7 +37,7 @@ export const SECCIONES = [
 
 export type Seccion = (typeof SECCIONES)[number];
 
-/** Lo mínimo para entregar: saber a quién y qué hay. */
+/** Lo mínimo para entregar: saber a quién, qué hay y qué se pidió. */
 const MOSTRADOR: Seccion[] = ["panel", "pedidos", "dispensario", "turnos", "calendario", "socios", "stock", "avisos"];
 /** Operador: agrega movimientos de stock, traslados y libros, pero no la configuración del club. */
 const OPERADOR: Seccion[] = [...MOSTRADOR, "traslados", "aportes", "control", "reportes", "cierre"];

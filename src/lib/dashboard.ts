@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 /**
  * Datos del panel en un solo lugar: el día del club (hora local), sin cálculos repetidos en la página.
  */
@@ -14,18 +15,22 @@ export async function dashboardData(now = new Date()) {
   const today = dayKeyOf(now);
   const in30 = new Date(now.getTime() + 30 * 86_400_000);
 
-  const [counts, blocked, expiring, stockG, lots, series, todayAppts, pickups, latest] = await Promise.all([
+  const blockedWhere: Prisma.MemberWhereInput = { status: "ACTIVO", OR: [{ reprocannStatus: { not: "VIGENTE" } }, { reprocannExpiresAt: { lt: now } }] };
+  const expiringWhere: Prisma.MemberWhereInput = { status: "ACTIVO", reprocannStatus: "VIGENTE", reprocannExpiresAt: { gte: now, lte: in30 } };
+  const [counts, blocked, expiring, blockedCount, expiringCount, stockG, lots, series, todayAppts, pickups, latest] = await Promise.all([
     prisma.member.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.member.findMany({
-      where: { status: "ACTIVO", OR: [{ reprocannStatus: { not: "VIGENTE" } }, { reprocannExpiresAt: { lt: now } }] },
+      where: blockedWhere,
       orderBy: { lastName: "asc" },
       take: 20,
     }),
     prisma.member.findMany({
-      where: { status: "ACTIVO", reprocannStatus: "VIGENTE", reprocannExpiresAt: { gte: now, lte: in30 } },
+      where: expiringWhere,
       orderBy: { reprocannExpiresAt: "asc" },
       take: 20,
     }),
+    prisma.member.count({ where: blockedWhere }),
+    prisma.member.count({ where: expiringWhere }),
     availableStock(),
     batchesWithTotals({ stage: { in: ["DISPONIBLE", "CURADO", "COSECHA", "FLORACION", "VEGETATIVO", "PROPAGACION"] } }),
     prisma.$queryRaw<{ day: Date; grams: unknown; count: bigint }[]>`
@@ -39,7 +44,7 @@ export async function dashboardData(now = new Date()) {
       GROUP BY d.day ORDER BY d.day`,
     prisma.appointment.findMany({
       where: { scheduledAt: { gte: slotInstant(today, 0), lt: slotInstant(addDaysKey(today, 1), 0) }, status: { not: "CANCELADO" } },
-      include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true } }, pickup: { select: { grams: true, status: true } } },
+      include: { member: { select: { id: true, legajo: true, firstName: true, lastName: true } }, pickup: { select: { id: true, grams: true, status: true } } },
       orderBy: { scheduledAt: "asc" },
     }),
     prisma.pickupRequest.count({ where: { status: { in: ["SOLICITADA", "CONFIRMADA"] } } }),
@@ -76,6 +81,8 @@ export async function dashboardData(now = new Date()) {
       suspended: byStatus.SUSPENDIDO ?? 0,
       total: Object.values(byStatus).reduce((a, b) => a + b, 0),
     },
+    blockedCount,
+    expiringCount,
     blocked,
     expiring,
     stockG,
@@ -94,6 +101,7 @@ export async function dashboardData(now = new Date()) {
       memberId: a.member.id,
       legajo: a.member.legajo,
       name: `${a.member.firstName} ${a.member.lastName}`,
+      pickupId: a.pickup && ["SOLICITADA", "CONFIRMADA"].includes(a.pickup.status) ? a.pickup.id : null,
       pickupG: a.pickup && ["SOLICITADA", "CONFIRMADA"].includes(a.pickup.status) ? Number(a.pickup.grams) : null,
     })),
     pickups,

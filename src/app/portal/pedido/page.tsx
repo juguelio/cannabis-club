@@ -28,6 +28,7 @@ export default async function PedidoPage() {
       zona: z.zona,
       precioArs: z.precioArs,
       demora: z.demora,
+      aConfirmar: z.aConfirmar,
       transportista: z.transportista ?? null,
     })),
     cobertura: overview.club.cobertura ?? { estado: "SIN_ZONAS" },

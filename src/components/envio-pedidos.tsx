@@ -14,6 +14,8 @@ type Pedido = {
   paquete: string | null;
   legajo: number;
   grams: number;
+  preparaciones: string[];
+  confirmado: boolean;
   zona: string | null;
   costoArs: number | null;
   direccion: string | null;
@@ -47,7 +49,7 @@ export function EnvioPedidos({ pedidos, traslados, lotes }: { pedidos: Pedido[];
     setError((e) => ({ ...e, [pedido.id]: "" }));
     try {
       await api(`/api/shipments/${ship}/items`, {
-        body: { memberId: pedido.memberId, batchId: batch, grams: pedido.grams, pickupRequestId: pedido.id },
+        body: { memberId: pedido.memberId, batchId: batch || undefined, grams: pedido.grams, pickupRequestId: pedido.id },
       });
       toast({ tone: "ok", title: "Cargado en el traslado", text: "Falta la DDJJ del socio para despachar." });
       router.refresh();
@@ -61,12 +63,12 @@ export function EnvioPedidos({ pedidos, traslados, lotes }: { pedidos: Pedido[];
   return (
     <ul className="rows">
       {pedidos.map((p) => (
-        <li key={p.id} style={{ display: "block" }}>
+        <li key={p.id} id={`pedido-${p.id}`} style={{ display: "block" }}>
           <div className="flex items-center gap-2 flex-wrap">
             <b>{p.memberName}</b>
             {p.paquete && <span className="chip">{p.paquete}</span>}
             <span className="cell-meta">legajo {p.legajo}</span>
-            <span className="chip chip-brand">{g(p.grams)}</span>
+            <span className="chip chip-brand">{[p.grams > 0 ? g(p.grams) : "", ...p.preparaciones].filter(Boolean).join(" · ")}</span>
             {p.zona ? <span className="chip">{p.zona}</span> : null}
             {p.costoArs != null ? <span className="cell-meta">envío {MONEY.format(p.costoArs)}</span> : null}
             <span className="cell-meta">{p.creado}</span>
@@ -87,7 +89,7 @@ export function EnvioPedidos({ pedidos, traslados, lotes }: { pedidos: Pedido[];
                 ))}
               </Select>
             </label>
-            <label className="stack" style={{ gap: 4 }}>
+            {p.grams > 0 && <label className="stack" style={{ gap: 4 }}>
               <span className="cell-meta">Lote</span>
               <Select required name="batchId" className="input" value={batchId[p.id] ?? ""} onChange={(e) => setBatchId((s) => ({ ...s, [p.id]: e.target.value }))}>
                 <option value="">Elegir lote…</option>
@@ -97,9 +99,9 @@ export function EnvioPedidos({ pedidos, traslados, lotes }: { pedidos: Pedido[];
                   </option>
                 ))}
               </Select>
-            </label>
-            <button type="submit" className="btn btn-sm" disabled={busy === p.id}>
-              {busy === p.id ? "Cargando…" : "Cargar en el traslado"}
+            </label>}
+            <button type="submit" className="btn btn-sm" disabled={busy === p.id || (p.preparaciones.length > 0 && !p.confirmado)}>
+              {busy === p.id ? "Cargando…" : p.preparaciones.length && !p.confirmado ? "Falta confirmar el pedido" : "Cargar en el traslado"}
             </button>
           </ValidatedForm>
           {error[p.id] ? <div className="note note-danger" role="alert" style={{ marginTop: 8 }}>{error[p.id]}</div> : null}

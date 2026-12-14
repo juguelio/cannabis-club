@@ -723,8 +723,10 @@ model ShipmentItem {
   shipment        Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   memberId        String
   member          Member         @relation(fields: [memberId], references: [id])
-  batchId         String
-  batch           Batch          @relation(fields: [batchId], references: [id])
+  batchId         String?
+  batch           Batch?         @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  /// Entrega de un paquete sin flores, registrada con sus líneas de ReservaProducto.
+  productosEntregadosAt DateTime?
   grams           Decimal        @db.Decimal(10, 2)
   /// La DDJJ por paciente es lo que se muestra a la autoridad: sin fecha, el traslado no sale.
   ddjjSignedAt    DateTime?

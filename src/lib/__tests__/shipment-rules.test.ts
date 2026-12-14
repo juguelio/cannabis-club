@@ -10,6 +10,12 @@ describe("código del traslado", () => {
 });
 
 describe("¿puede salir el traslado?", () => {
+  it("un paquete de unidades requiere contenido y DDJJ aunque no lleve flores", () => {
+    expect(canDispatch([{ grams: 0, conProductos: true, ddjjSignedAt: null }]).ok).toBe(false);
+    expect(canDispatch([{ grams: 0, conProductos: true, ddjjSignedAt: new Date() }]).ok).toBe(true);
+    expect(isItemDelivered({ dispensationId: null, productosEntregadosAt: new Date() })).toBe(true);
+  });
+
   it("sin pacientes no sale", () => {
     expect(canDispatch([]).ok).toBe(false);
   });

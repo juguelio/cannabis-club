@@ -26,7 +26,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   const onlyToday = sp.libro !== "todo";
 
   const [pickups, members, batches, dispensations, club, productos, appts] = await Promise.all([
-    listPickups(),
+    listPickups(true),
     prisma.member.findMany({ where: { status: "ACTIVO" }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }], select: { id: true, legajo: true, firstName: true, lastName: true, docLast4: true } }),
     batchesWithTotals({ stage: "DISPONIBLE" }),
     prisma.dispensation.findMany({
@@ -44,15 +44,15 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
     }),
   ]);
 
-  // Cola del día: turnos de hoy + reservas abiertas (una fila por socio).
+  // El turno y la reserva se vinculan por ID aunque un socio tenga varios retiros abiertos.
   const reservasFlores = pickups.filter(p => p.grams > 0);
-  const pickupByMember = new Map(reservasFlores.map((p) => [p.memberId, p]));
+  const pickupByTurno = new Map(reservasFlores.map((p) => [p.appointmentId, p]));
   type Item = { id: string; strainId: string; strainName: string; grams: number };
   type Q = { key: string; memberId: string; time: string | null; day: string | null; name: string; legajo: number; pickupId: string | null; pickupG: number | null; pickupItems: Item[]; status: string };
   const queue: Q[] = appts
     .filter((a) => a.member.status === "ACTIVO")
     .map((a) => {
-      const p = pickupByMember.get(a.memberId);
+      const p = pickupByTurno.get(a.id);
       return {
         key: a.id,
         memberId: a.memberId,
@@ -69,8 +69,9 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   // Las reservas abiertas entran todas, tengan turno hoy o no: el club aprueba en Pedidos y atiende en el
   // mostrador cuando el socio llega, no el día que agendó. Antes se filtraban por fecha y el botón
   // «Atender» abría el dispensario sin precargar nada (4 pedidos de Mancini con turnos del 12 al 16/12).
+  const enAgenda = new Set(queue.map(q => q.pickupId));
   const abiertas = reservasFlores
-    .filter((p) => !queue.some((q) => q.memberId === p.memberId))
+    .filter((p) => !enAgenda.has(p.id))
     .sort((a, b) => (a.pickupAt ?? "9999").localeCompare(b.pickupAt ?? "9999"));
   for (const p of abiertas) {
     queue.push({
@@ -79,6 +80,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
     });
   }
 
+  const elegida = sp.pickup ? pickups.find(p => p.id === sp.pickup && p.memberId === sp.socio) : undefined;
   const available = batches.filter((b) => b.totals.balanceG > 0).map((b) => ({
     id: b.id, code: b.code, strain: b.strain.name, strainId: b.strainId, balanceG: b.totals.balanceG, thcPct: b.thcPct == null ? null : Number(b.thcPct),
   }));
@@ -95,11 +97,13 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
         subtitle={`Topes del club: ${fmtGrams(club.limitePorPedidoG)} por pedido y ${fmtGrams(club.limiteMensualG)} por mes.${minorRule} Cada entrega se valida otra vez al confirmar.`}
       />
 
+      {sp.pickup && !elegida && <p className="note note-warn" role="status">Esta reserva ya no está disponible en el mostrador. Elegí una reserva abierta.</p>}
       <DispensaryConsole
+        key={`${sp.socio ?? ""}/${sp.pickup ?? ""}`}
         members={socios}
         batches={available}
         queue={queue}
-        initialMemberId={sp?.socio}
+        initialMemberId={sp.pickup && !elegida?.grams ? undefined : sp.socio}
         initialPickupId={sp?.pickup}
       />
 
@@ -116,7 +120,7 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
                 </thead>
                 <tbody>
                   {pickups.map((p) => (
-                    <tr key={p.id}>
+                    <tr id={`reserva-${p.id}`} key={p.id}>
                       <td><Link className="row-link" href={`/socios/${p.memberId}`}><div className="cell-main">{p.memberName}</div><div className="cell-meta">Legajo {p.legajo}</div></Link></td>
                       <td className="num">
                         {p.grams > 0 && <div className="cell-main tnum">{fmtGrams(p.grams)}</div>}
