@@ -281,9 +281,20 @@ export function TableroPedidos({
 
             {sel.columna === "A_PREPARAR" && (
               <footer className="tablero-panel-pie">
-                <Link className="btn" href={esDespacho(sel.mode) ? `/traslados#pedido-${sel.id}` : `/dispensario?socio=${sel.member.id}&pickup=${sel.id}${sel.preparaciones?.length ? `#reserva-${sel.id}` : ""}`}>
-                  {esDespacho(sel.mode) ? "Preparar traslado" : "Atender esta reserva"}
+                {/* El camino principal es el mostrador para cualquier modalidad: es donde el club
+                    asigna el lote y la entrega cierra el pedido. Para envío/sucursal queda también
+                    el enlace al traslado, para quien despache con DDJJ. */}
+                <Link
+                  className="btn"
+                  href={`/dispensario?socio=${sel.member.id}&pickup=${sel.id}${sel.preparaciones?.length ? `#reserva-${sel.id}` : ""}`}
+                >
+                  Atender esta reserva
                 </Link>
+                {esDespacho(sel.mode) ? (
+                  <Link className="btn btn-quiet" href={`/traslados#pedido-${sel.id}`}>
+                    Traslado
+                  </Link>
+                ) : null}
               </footer>
             )}
             {sel.comprobante?.estado === "EN_REVISION" ? (

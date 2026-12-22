@@ -26,7 +26,10 @@ export default async function DispensarioPage({ searchParams }: { searchParams: 
   const onlyToday = sp.libro !== "todo";
 
   const [pickups, members, batches, dispensations, club, productos, appts] = await Promise.all([
-    listPickups(true),
+    // Todas las modalidades: el club entrega también los pedidos de envío/sucursal desde el mostrador
+    // (asignando lote) y eso es lo que cierra el pedido y descuenta stock. Filtrar por RETIRO los
+    // dejaba sin pantalla y sin botón «Atender» (medido: 11 pedidos ENVIO/SUCURSAL trabados).
+    listPickups(),
     prisma.member.findMany({ where: { status: "ACTIVO" }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }], select: { id: true, legajo: true, firstName: true, lastName: true, docLast4: true } }),
     batchesWithTotals({ stage: "DISPONIBLE" }),
     prisma.dispensation.findMany({
