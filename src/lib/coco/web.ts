@@ -3,6 +3,7 @@ import type { CheckoutData } from "@/components/checkout-entrega";
 import type { ItemCarrito } from "@/lib/carrito";
 import { PASO_G, totalCarrito } from "@/lib/carrito";
 import { questionKey } from "./rules";
+import { visitFollowUp, type VisitWeek } from "./visits";
 import { memberIntent, memberPrompt, memberTopics, varietyKey } from "./portal";
 
 export { memberTopics };
@@ -34,6 +35,7 @@ export type Draft = {
   pending: { id: string; grams: number } | null;
 };
 export type Answer = {
+  week?: VisitWeek;
   title: string;
   text: string;
   rows?: { label: string; value: string; orderId?: string }[];
@@ -81,6 +83,7 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
     if (/\b(socios?|socias?|padron|legajos)\b/.test(q)) return { topic: "socios" };
   } else {
     if (/\b(otr[ao]s?|ajena|legajo|socio|socia|admin|administrador|padron)\b/.test(q)) return null;
+    if (previous === "turnos" && visitFollowUp(raw)) return { topic: "turnos" };
     const topic = memberIntent(q, previous);
     if (topic) return { topic };
   }

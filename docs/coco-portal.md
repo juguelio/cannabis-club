@@ -8,6 +8,12 @@ Podés ampliar la ventana, minimizarla con el botón de la barra o apretar Escap
 
 Coco reacciona al saludo, a la escritura, a las consultas y a los cambios del borrador. Los gestos son ilustrativos. El estado de un pedido se consulta en **Mis pedidos**. Si activaste la reducción de movimiento en tu dispositivo, vas a ver el dibujo y sus objetos sin animación.
 
+## Reservar una visita a la sede
+
+Con tu cuenta activa y verificada, tocá la mascota y preguntá «¿Puedo pasar mañana por la tarde?» o elegí **Mis turnos**. También podés abrir [la agenda de Coco](https://republicacannabis.com.ar/portal/coco?tema=turnos). Vas a ver los próximos siete días en horario argentino, con los cierres del Club y tus reservas. Elegí la fecha, tocá la hora y confirmá con **Reservar**. Si ya tenés un turno ese día, podés elegir otra fecha. Si se ocupó el horario, Coco actualiza la agenda.
+
+El turno se guarda en la agenda del Club como **Pendiente** hasta que el equipo lo confirme. Reservar una visita no crea un pedido ni habilita una entrega. Para revisar el turno más adelante podés volver a **Mis turnos**.
+
 ## Consultas y pedidos
 
 Desde WhatsApp, escribile a Coco «¿Puedo armar un pedido de 40 gramos a mi nombre?». Tocá el enlace y, si hace falta, iniciá sesión. Los 40 g sirven de referencia para el borrador. El portal muestra cuánto podés elegir en ese momento. Elegir las variedades y confirmar el pedido queda a tu cargo. Si reenviás el enlace, cada persona verá su propia cuenta.

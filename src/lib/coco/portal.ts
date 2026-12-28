@@ -86,6 +86,16 @@ function wantsOrder(q: string) {
   return /\bpedido nuevo\b|^(?:(?:me pasas |pasame )?el (?:link|enlace) para |quiero |quisiera |puedo |podria |necesito )?(?:pedir|un pedido)(?: (?:de )?\d{1,3} ?(?:g|grs?|gramos?))?(?: a mi nombre)?$/.test(q);
 }
 
+// Reconocer visitas aunque no mencionen la palabra «turno».
+export function asksToVisit(q: string) {
+  if (/\b(?:cancel\w*|anular|cambiar|reprogramar|modificar|otro|otra|ajeno|ajena|para mi (?:amig\w+|pareja|herman\w+)|a nombre de|no (?:quiero|puedo|voy a))\b/.test(q)) return false;
+  return /\b(?:ir|pasar|acercar(?:me)?|caer|venir|voy|paso|llegar|visitar\w*|arrimarme|concurrir|darme una vuelta|porir)\b/.test(q) &&
+    (/\b(?:sede|cede|club|local|dispensario|retirar|hoy|manana|cuando|hora|horario|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(q) ||
+    /(?:puedo|podria|quiero|quisiera|me gustaria|necesito|se puede|puede) (?:ir|pasar|acercar(?:me)?|caer|venir|porir)(?: por ahi| por alla| porfa)?$/.test(q)) ||
+    /\b(?:anotame|me anotas|agendame|me agendas|reservame|me reservas) (?:para |el )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(q) ||
+    /\b(?:sacar|reservar|pedir|agendar|darme|sacas|agendas|conseguir|sacarme|sacame|das|busco|quiero|hay|tienen|me das|tenes|dame|reservame|agendame) (?:un |una |algun |otro )?(?:turnos?|turnito|cita|horarios? libres?)\b/.test(q);
+}
+
 // Intenciones de socio que se pueden abrir directamente en el portal.
 export function memberIntent(q: string, previous?: string): MemberTopic | undefined {
   if (wantsOrder(q)) return "armar";
@@ -96,5 +106,5 @@ export function memberIntent(q: string, previous?: string): MemberTopic | undefi
   if (/\b(saldo|cuenta|aportes?|debo|deuda)\b/.test(q)) return "cuenta";
   if (/\b(mis datos|domicilio|direccion|telefono|celu|me mude|cambie de casa)\b/.test(q)) return "datos";
   if (/\b(envios?|entregas?|cobertura|despacho|zona de envio)\b/.test(q)) return "envios";
-  if (!/\b(pedidos?|reservas?|retiros?)\b/.test(q) && /\b(turnos?|agenda|citas?)\b/.test(q)) return "turnos";
+  if (asksToVisit(q) || (!/\b(pedidos?|reservas?|retiros?)\b/.test(q) && /\b(turnos?|turnito|agenda|citas?)\b/.test(q))) return "turnos";
 }

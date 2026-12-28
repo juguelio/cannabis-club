@@ -8,6 +8,7 @@ import { deliveryFor } from "@/lib/checkout-data";
 import { PASO_G } from "@/lib/carrito";
 import { clubInfo, human, link, row, when } from "./internal";
 import type { Answer, MemberQuery } from "./web";
+import { visitWeek } from "./visit-server";
 
 export async function canConsult(memberId: string) {
   const member = await prisma.member.findUnique({
@@ -31,19 +32,24 @@ export async function memberAnswer(memberId: string, topic: MemberQuery["topic"]
       links: [data],
     };
   if (topic === "turnos") {
-    const bookings = await prisma.appointment.findMany({
-      where: { memberId, scheduledAt: { gte: new Date() }, status: { in: ["PENDIENTE", "CONFIRMADO"] } },
-      orderBy: { scheduledAt: "asc" },
-      take: 8,
-      select: { scheduledAt: true, status: true },
-    });
+    const [week, bookings] = await Promise.all([
+      visitWeek(memberId),
+      prisma.appointment.findMany({
+        where: { memberId, scheduledAt: { gte: new Date() }, status: { in: ["PENDIENTE", "CONFIRMADO"] } },
+        orderBy: { scheduledAt: "asc" },
+        take: 8,
+        select: { scheduledAt: true, status: true },
+      }),
+    ]);
     return {
       title: "Mis turnos",
-      text: bookings.length
-        ? "Estos son tus próximos turnos en horario argentino."
-        : "No tenés turnos pendientes o confirmados a futuro.",
+      text:
+        (bookings.length ? "Estos son tus próximos turnos." : "No tenés turnos próximos.") +
+        (week.days.some((d) => d.slots.length)
+          ? " ¿Cuándo querés pasar por la sede? Elegí un día y un horario."
+          : " Por ahora no quedan horarios libres en los próximos 7 días."),
       rows: bookings.map((t) => row(when(t.scheduledAt), human(t.status))),
-      links: [orders],
+      week,
     };
   }
   const o = await portalOverview(memberId);

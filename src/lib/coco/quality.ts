@@ -79,7 +79,7 @@ export type Summary = {
 // La misma función se ejecuta antes de salir del navegador y al validar en el servidor.
 const safeWords = new Set(
   `
-  a abajo agenda abierto abiertos abren abrira activas actividad activos afecta ahi ahora al
+  a abajo agenda acercarme caer ir pasar sede cede manana tarde acercar turno turnito lunes martes miercoles jueves viernes sabado domingo abierto abiertos abren abrira activas actividad activos afecta ahi ahora al
   algo algun alguna algunas algunos altas antes apertura aporte aportes asi atencion atender
   atendiendo atiende atienden avisos ayer bajas buscar busco busqueda cada cambiar cambio cambios
   casa catalogo cepa cepas cerca cerrado cita citas cierran cierre club cobertura como comprobante comprobantes
@@ -128,7 +128,7 @@ export function suggest(question: string, scope: Scope): Destination | null {
       /\b(stock|hay para|variedad\w*|cep[a-z]+|dispo|disponib\w+|menu|opciones|ofrecen|pinta|flores|inventario|manejan|catalogo|queda hoy)\b/,
       "stock",
     ],
-    [/\b(turnos?|citas?|agenda)\b/, "turnos"],
+    [/\b(turnos?|turnito|citas?|agenda|sede|cede)\b/, "turnos"],
     [/\b(pedidos?|retiros?|reservas?|orden\w*)\b/, "pedidos"],
     [/\b(transferencias?|pagos?|comprobantes?|deposito)\b/, scope === "ADMIN" ? "comprobantes" : "pagos"],
     [/\b(permiso|repro|venc\w+)\b/, scope === "ADMIN" ? "vencimientos" : "permiso"],

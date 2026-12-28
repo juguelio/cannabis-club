@@ -42,6 +42,23 @@ export function command(text) {
 
 // El cliente de PostgreSQL ya está autenticado como el rol limitado del puente.
 export class Accounts {
+  async visits(line,sender,command,active) {
+    if (!this.db || !active()) return;
+    this.refresh?.();
+    const {rows}=await this.db.query("SELECT coco_rele.pase_turno($1,$2,$3) AS token",[line,sender,command.action]);
+    const token=rows[0]?.token;
+    if(!token)return "publico";
+    if(!active())return;
+    const res=await fetch("https://republicacannabis.com.ar/api/coco/turnos",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(14000),
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify(command)
+    });
+    if(res.status===403)return "publico";
+    if([409,422].includes(res.status))return "ocupado";
+    if(!res.ok)throw Error("Agenda no disponible");
+    return res.json();
+  }
   connect(db, channel) {
     this.db = db;
     let last;
@@ -74,11 +91,12 @@ export class Accounts {
   }
 }
 
-export async function resolve(store, c, action) {
+export async function resolve(store, c, action, active) {
   if (c.test || !store.channel.real || !store.canSend(c) || !store.accounts) return "publico";
   // El emisor proviene del evento directo de WhatsApp, nunca del texto o el perfil.
   const match = /^(549?(?:11|[23]\d)\d{8})@s\.whatsapp\.net$/.exec(c.peer);
   if (!match || (c.target !== c.peer && !/^\d{5,22}@lid$/.test(c.target))) return "publico";
+  if(typeof action==="object")return store.accounts.visits?.(c.line, match[1],action,active);
   return store.accounts.run(action, c.line, match[1]);
 }
 

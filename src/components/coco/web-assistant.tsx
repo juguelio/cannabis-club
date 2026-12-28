@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import { WebRating } from "./web-rating";
+import { WebVisits } from "./web-visits";
+import { visitFollowUp, visitPreference } from "@/lib/coco/visits";
 import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
 import { normalize } from "@/lib/coco/rules";
 import { memberHome, memberPrompt, mentionedVariety, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
@@ -25,7 +27,14 @@ import { AssistedOrder } from "./web-order";
 import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
 import "./web.css";
 
-type Turn = { question: string; answer: Answer; quality?: Omit<QualityAnswer, "answer">; topic?: string; time: string };
+type Turn = {
+  question: string;
+  answer: Answer;
+  quality?: Omit<QualityAnswer, "answer">;
+  topic?: string;
+  time: string;
+  preferred?: string;
+};
 type Props = (
   | { admin: true; memberId?: never; initial?: never }
   | { admin?: false; memberId: string; initial?: { target: PortalTarget; answer: Answer } }
@@ -56,6 +65,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     () => initial?.answer.draft && orderDraft(initial.answer.draft, initial.target),
   );
   const box = useRef<HTMLDivElement>(null);
+  const visitDay = useRef<string | undefined>(undefined);
   const prompts = admin ? adminExamples : memberExamples;
   const last = turns.at(-1);
   useEffect(() => {
@@ -65,7 +75,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     const log = box.current;
     if (!log) return;
     const turn = log.lastElementChild;
-    if (turn && floating && last && !busy && turn.clientHeight > log.clientHeight - 24) {
+    if (turn && (floating || last?.answer.week) && last && !busy && turn.clientHeight > log.clientHeight - 24) {
       log.scrollTop += turn.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
     } else log.scrollTop = !last && !busy ? 0 : log.scrollHeight;
   }, [last, busy, draft, showTopics, floating]);
@@ -135,7 +145,12 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
       setBusy(false);
     }
     if (!admin && answer.draft) {
-      const variedad = gramos && mentionedVariety(question, answer.draft.options.map((v) => v.nombre));
+      const variedad =
+        gramos &&
+        mentionedVariety(
+          question,
+          answer.draft.options.map((v) => v.nombre),
+        );
       const target: PortalTarget = { tema: "armar", gramos, variedad };
       if (floating) {
         router.push(memberHome(target));
@@ -143,7 +158,13 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
       }
       setDraft(orderDraft(answer.draft, target));
     }
+    const preferred =
+      answer.week && last?.answer.week && visitFollowUp(question)
+        ? (visitDay.current ?? visitPreference(last.question, last.answer.week.days, last.preferred).day.date)
+        : undefined;
+    visitDay.current = undefined;
     const turn = {
+      preferred,
       question,
       answer: { ...answer, draft: undefined },
       topic,
@@ -203,7 +224,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
               <p>
                 {admin
                   ? "Consultá datos actuales del Club. Para una ficha, escribí «legajo» y su número. Para un pedido, pegá su código después de «pedido»."
-                  : "Podés consultar tus datos, ver cómo va un pedido o armar uno nuevo. Solo se reserva cuando vos lo confirmás."}
+                  : "Podés consultar tu cuenta, reservar un turno para ir a la sede o armar un pedido. Solo se reserva cuando vos lo confirmás."}
               </p>
             </div>
             {turns.map(({ question, answer, time, quality }, index) => (
@@ -234,6 +255,25 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
                         </div>
                       ))}
                     </dl>
+                  )}
+                  {memberId && answer.week && index === turns.length - 1 && (
+                    <WebVisits
+                      week={answer.week}
+                      question={question}
+                      memberId={memberId}
+                      previous={turns[index].preferred}
+                      busy={busy}
+                      onDay={(date) => {
+                        visitDay.current = date;
+                      }}
+                      onBusy={setBusy}
+                      onReceipt={(receipt) => {
+                        animate("listo");
+                        setTurns((current) =>
+                          current.map((t) => (t.answer === answer ? { ...t, answer: receipt } : t)),
+                        );
+                      }}
+                    />
                   )}
                   {quality?.ticket && (
                     <WebRating
