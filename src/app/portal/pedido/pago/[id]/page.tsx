@@ -23,7 +23,9 @@ export default async function PagoPage({ params }: { params: Promise<{ id: strin
   if (!pedido) notFound();
 
   // Un pedido cancelado o ya cumplido no se paga: se lo devuelve al portal, donde ve en qué quedó.
-  if (!esActivo(pedido.status)) redirect("/portal#mis-pedidos");
+  // Vencido sin comprobante sí: el socio que ya transfirió tiene que poder subirlo (tardío).
+  const tardio = pedido.status === "VENCIDA" && faltaComprobante(pedido.pago);
+  if (!esActivo(pedido.status) && !tardio) redirect("/portal#mis-pedidos");
   // Con el comprobante en revisión, ya no hay nada que hacer acá.
   if (!faltaComprobante(pedido.pago)) redirect(`/portal/pedido/listo/${pedido.id}`);
 
@@ -31,7 +33,8 @@ export default async function PagoPage({ params }: { params: Promise<{ id: strin
   const cobro: CobroClub = leerCobro(club?.cobro);
 
   const paraPagar: PedidoParaPagar = {
-    vence: pedido.enTraslado ? null : new Date(pedido.createdAt).getTime() + MINUTOS_SIN_COMPROBANTE * 60000,
+    vence: pedido.enTraslado || tardio ? null : new Date(pedido.createdAt).getTime() + MINUTOS_SIN_COMPROBANTE * 60000,
+    tardio,
     id: pedido.id,
     mode: pedido.mode,
     grams: pedido.grams,

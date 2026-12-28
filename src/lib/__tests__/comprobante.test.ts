@@ -67,8 +67,22 @@ describe("puedeSubirComprobante", () => {
   });
 
   it("un pedido cerrado no acepta comprobantes", () => {
-    for (const estado of ["RETIRADA", "VENCIDA", "CANCELADA"] as const) {
+    for (const estado of ["RETIRADA", "CANCELADA"] as const) {
       const r = con(estado, "PENDIENTE");
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.codigo).toBe("PEDIDO_CERRADO");
+    }
+  });
+
+  it("un pedido vencido sin comprobante sí acepta uno tardío: el socio ya transfirió", () => {
+    const r = con("VENCIDA", "PENDIENTE");
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.tardio).toBe(true);
+  });
+
+  it("si el pedido venció y ya tiene comprobante, no se apila otro", () => {
+    for (const estadoPago of ["EN_REVISION", "APROBADO", "RECHAZADO"] as const) {
+      const r = con("VENCIDA", estadoPago);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.codigo).toBe("PEDIDO_CERRADO");
     }

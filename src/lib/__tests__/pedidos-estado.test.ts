@@ -58,3 +58,16 @@ describe("comprobante", () => {
     expect(esperaComprobante("RETIRADA", null)).toBe(false);
   });
 });
+
+describe("pedido vencido según el pago", () => {
+  it("vencido sin comprobante dice que puede subirlo si ya transfirió", () => {
+    const e = estadoPedido("VENCIDA", "ENVIO", "PENDIENTE");
+    expect(e.label).toBe("Venció sin pagar");
+    expect(e.nota).toContain("comprobante");
+  });
+
+  it("vencido con comprobante aprobado conserva el texto de siempre", () => {
+    expect(estadoPedido("VENCIDA", "ENVIO", "APROBADO").label).toBe("Venció sin despachar");
+    expect(estadoPedido("VENCIDA", "RETIRO", "APROBADO").label).toBe("Venció sin retirar");
+  });
+});

@@ -17,7 +17,7 @@ export type EtiquetaPedido = {
   nota: string | null;
 };
 
-export function estadoPedido(status: string, mode?: ModoPedido | null): EtiquetaPedido {
+export function estadoPedido(status: string, mode?: ModoPedido | null, pago?: string | null): EtiquetaPedido {
   // Sucursal se cuenta como envío: sale del club y lo confirma el transportista, no el socio.
   const envio = esDespacho(mode);
   switch (status) {
@@ -39,8 +39,16 @@ export function estadoPedido(status: string, mode?: ModoPedido | null): Etiqueta
       return envio
         ? { label: "Despachado", tone: "ok", nota: "Salió del club. La entrega la confirma el transportista." }
         : { label: "Retirado", tone: "mute", nota: null };
-    case "VENCIDA":
-      return { label: envio ? "Venció sin despachar" : "Venció sin retirar", tone: "warn", nota: null };
+    case "VENCIDA": {
+      // Vencido sin comprobante no es lo mismo que vencido después de pagar: el socio tiene que leer que
+      // puede subir el comprobante si ya transfirió, no que «venció sin despachar».
+      const sinPago = pago != null && faltaComprobante(pago);
+      return {
+        label: sinPago ? "Venció sin pagar" : envio ? "Venció sin despachar" : "Venció sin retirar",
+        tone: "warn",
+        nota: sinPago ? "Se liberaron el stock y el turno. Si ya transferiste, podés subir el comprobante." : null,
+      };
+    }
     case "CANCELADA":
       return { label: "Cancelado", tone: "mute", nota: null };
     default:

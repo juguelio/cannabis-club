@@ -12,7 +12,9 @@ import type { Variedad } from "@/lib/variedad-rules";
 import { disponibleCarrito, fijarItem, gramosDe, moverItem, PASO_G, quitarItem, totalCarrito } from "@/lib/carrito";
 import { faltaParaMinimo, type Cobertura } from "@/lib/envios";
 import { explicarTope } from "@/lib/tope-rules";
-import { esActivo, esperaComprobante, estadoPedido } from "@/lib/pedidos-estado";
+import { esActivo, faltaComprobante, esperaComprobante, estadoPedido } from "@/lib/pedidos-estado";
+import { MINUTOS_SIN_COMPROBANTE } from "@/lib/pedido-vencimiento";
+import { CuentaRegresiva } from "@/components/cuenta-regresiva";
 import { VariedadCard } from "@/components/variedad-card";
 import { FranjaSituacion } from "@/components/franja-situacion";
 import { BasketPanel } from "@/components/basket-panel";
@@ -500,7 +502,7 @@ export function MemberPortal({
             ) : (
           <ul className="rows">
             {pickupsVisibles.map((p) => {
-              const st = estadoPedido(p.status, p.deliveryMode);
+              const st = estadoPedido(p.status, p.deliveryMode, p.pago);
               const isOpen = esActivo(p.status);
               return (
                 <li key={p.id}>
@@ -509,7 +511,10 @@ export function MemberPortal({
                       <b className="tnum">{[p.grams ? g(p.grams) : "", p.preparaciones].filter(Boolean).join(" · ")}</b>
                       <span className={st.tone === "mute" ? "chip" : `chip chip-${st.tone}`}>{st.label}</span>
                       {esperaComprobante(p.status, p.pago) ? (
-                        <span className="chip chip-warn">Falta el comprobante</span>
+                        <>
+                          <span className="chip chip-warn">Falta el comprobante</span>
+                          <CuentaRegresiva vence={new Date(p.createdAt).getTime() + MINUTOS_SIN_COMPROBANTE * 60000} />
+                        </>
                       ) : null}
                       <span className="chip">
                         {tituloEntrega(p.deliveryMode)}
@@ -544,7 +549,7 @@ export function MemberPortal({
                     {/* El aporte se transfiere y el comprobante cierra el pedido: sin eso el club no lo confirma. */}
                     {p.pagoComunId && isOpen ? (
                       <Link className="enlace-chico" href={`/portal/pedido/pago/${p.pagoComunId}`}>Ver pago de todos los paquetes</Link>
-                    ) : ["SOLICITADA", "CONFIRMADA"].includes(p.status) && p.aporteEstimado != null ? (
+                    ) : (["SOLICITADA", "CONFIRMADA"].includes(p.status) || (p.status === "VENCIDA" && faltaComprobante(p.pago))) && p.aporteEstimado != null ? (
                       <ComprobantePago
                         pickupId={p.id}
                         aporteEstimado={p.aporteEstimado}
