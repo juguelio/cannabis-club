@@ -6,8 +6,10 @@ import type { Inbox, Proposal } from "@/lib/coco/admin";
 import type { Controls } from "./inbox";
 import { Catalog } from "./catalog";
 import { Performance } from "./performance";
+import { QualityBoard } from "./quality-board";
 
 const sections=[
+  {name:"Para mejorar",icon:ClipboardCheck},
   {name:"Conocimiento",icon:BookOpen},
   {name:"Correcciones",icon:PencilLine},
   {name:"Simulador",icon:FlaskConical},
@@ -24,7 +26,8 @@ export function LearningCenter(props:Props) {
         <Icon />{name}{name==="Correcciones" && !!pending && <span className="cc-count">{pending}</span>}
       </button>)}
     </nav>
-    {section==="Conocimiento" ? <Catalog {...props} key={JSON.stringify(config.options)} /> :
+    {section==="Para mejorar" ? <QualityBoard learning={config.learning} select={select}/> :
+     section==="Conocimiento" ? <Catalog {...props} key={JSON.stringify(config.options)} /> :
      section==="Simulador" ? <Simulator {...props} /> :
      !config.learning ? <p role="status" className="cc-loading">Consultando el Centro de aprendizaje en la Mac…</p> :
      section==="Correcciones" ? <Corrections {...props} items={config.learning.proposals}/> :

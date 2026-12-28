@@ -16,6 +16,8 @@ import {
   X,
 } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
+import { WebRating } from "./web-rating";
+import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
 import { normalize } from "@/lib/coco/rules";
 import { memberHome, memberPrompt, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
 import { adminExamples, interpret, memberExamples, type Answer, type Draft } from "@/lib/coco/web";
@@ -23,9 +25,9 @@ import { AssistedOrder } from "./web-order";
 import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
 import "./web.css";
 
-type Turn = { question: string; answer: Answer; topic?: string; time: string };
+type Turn = { question: string; answer: Answer; quality?: Omit<QualityAnswer, "answer">; topic?: string; time: string };
 type Props = (
-  { admin: true; memberId?: never; initial?: never }
+  | { admin: true; memberId?: never; initial?: never }
   | { admin?: false; memberId: string; initial?: { target: PortalTarget; answer: Answer } }
 ) & { floating?: boolean; onMotion?: (action: CocoAction) => void };
 const time = new Intl.DateTimeFormat("es-AR", {
@@ -50,8 +52,8 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
   );
   const [showTopics, setShowTopics] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft | undefined>(() =>
-    initial?.answer.draft && orderDraft(initial.answer.draft, initial.target.gramos),
+  const [draft, setDraft] = useState<Draft | undefined>(
+    () => initial?.answer.draft && orderDraft(initial.answer.draft, initial.target.gramos),
   );
   const box = useRef<HTMLDivElement>(null);
   const prompts = admin ? adminExamples : memberExamples;
@@ -75,10 +77,10 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     setShowTopics(true);
   }
 
-  async function ask(raw: string) {
+  async function ask(raw: string, shortcut = false, direct?: Destination) {
     const question = raw.trim();
     if (!question || busy) return;
-    const query = interpret(question, admin, last?.topic);
+    const query = direct ? { topic: direct } : interpret(question, admin, last?.topic);
     if (floating && !admin && query?.topic === "armar") {
       animate("armar");
       router.push(memberHome({ tema: "armar", gramos: requestedGrams(question) }));
@@ -98,22 +100,33 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     setText("");
     setShowTopics(false);
     let answer: Answer;
+    let topic = query?.topic;
+    let quality: Omit<QualityAnswer, "answer"> | undefined;
     try {
-      answer = query
-        ? await api<Answer>(admin ? "/api/coco/interno" : "/api/portal/coco", {
-            body: admin ? query : { ...query, expectedAccount: memberId },
-          })
-        : thanks
+      if (!query && (thanks || greeting)) {
+        answer = thanks
           ? { title: "¡De nada!", text: "Cuando necesites una mano, acá estoy." }
-          : greeting
-            ? { title: "¡Hola! Soy Coco.", text: "¿Qué querés consultar hoy?" }
-            : {
-                title: "¿Me das un poco más de detalle?",
-                text: admin
-                  ? "Podés elegir una consulta de la lista, escribir «legajo» y su número o «pedido» y el código completo. Desde acá solo puedo hacer consultas."
-                  : "Puedo ayudarte con tu propia cuenta y a preparar un pedido. Probá con una de las opciones o escribime, por ejemplo, «¿Cuánto cupo me queda?».",
-              };
-      animate(query?.topic ?? (thanks ? "gracias" : greeting ? "saludo" : "ayuda"));
+          : { title: "¡Hola! Soy Coco.", text: "¿Qué querés consultar hoy?" };
+      } else if (query && (topic === "pedido" || topic === "legajo" || topic === "armar")) {
+        answer = await api<Answer>(admin ? "/api/coco/interno" : "/api/portal/coco", {
+          body: admin ? query : { ...query, expectedAccount: memberId },
+        });
+      } else {
+        // La pregunta completa queda en este componente. Enviamos solo términos
+        // permitidos y nunca referencias del legajo ni detalles del pedido.
+        const key = shortcut ? null : safeQuestion(question);
+        const repeated = !!key && turns.slice(-4).some((t) => safeQuestion(t.question) === key);
+        const { answer: result, ...review } = await api<QualityAnswer>(
+          admin ? "/api/coco/interno/calidad" : "/api/portal/coco/calidad",
+          {
+            body: { action: "ask", expectedAccount: memberId, topic: topic ?? null, question: key, repeated },
+          },
+        );
+        topic = review.topic;
+        answer = result;
+        quality = review;
+      }
+      animate(topic ?? (thanks ? "gracias" : greeting ? "saludo" : "ayuda"));
     } catch (error) {
       animate("ayuda");
       answer = { title: "No pude consultar la web", text: errMsg(error) };
@@ -124,7 +137,8 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     const turn = {
       question,
       answer: { ...answer, draft: undefined },
-      topic: query?.topic,
+      topic,
+      quality,
       time: time.format(new Date()),
     };
     setTurns((t) => [...t.slice(-15), turn]);
@@ -135,7 +149,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
       type="button"
       key={example}
       className={i === 0 ? "cw-first" : ""}
-      onClick={() => ask(example)}
+      onClick={() => ask(example, true)}
       disabled={busy}
     >
       {i === 0 && <ClipboardList />}
@@ -183,8 +197,8 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
                   : "Podés consultar tus datos, ver cómo va un pedido o armar uno nuevo. Solo se reserva cuando vos lo confirmás."}
               </p>
             </div>
-            {turns.map(({ question, answer, time }, index) => (
-              <div className="cw-turn" key={index}>
+            {turns.map(({ question, answer, time, quality }, index) => (
+              <div className="cw-turn" key={quality?.ticket ?? index}>
                 <div className="cw-question">{question}</div>
                 <div className="cw-message">
                   <h2>{answer.title}</h2>
@@ -211,6 +225,16 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
                         </div>
                       ))}
                     </dl>
+                  )}
+                  {quality?.ticket && (
+                    <WebRating
+                      ticket={quality.ticket}
+                      memberId={memberId}
+                      disabled={busy}
+                      unknown={quality.unknown}
+                      suggestion={quality.suggestion}
+                      consult={(t) => void ask(names[t], true, t)}
+                    />
                   )}
                   <div className="cw-links">
                     {answer.links?.map((l) => (
@@ -289,7 +313,8 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
             <div>{topics}</div>
             <small>
               <HelpCircle />
-              El historial de esta pantalla se borra al salir. No se envía a WhatsApp.
+              El chat se borra al salir. Para mejorar, contamos consultas y valoraciones sin identificarte. Solo
+              agrupamos frases con vocabulario permitido.
             </small>
           </aside>
         )}

@@ -1,0 +1,64 @@
+.cq {display:grid;gap:16px;grid-template-columns:minmax(0,1fr);font-size:14px;color:var(--ink)}
+.cq .panel {padding:22px}
+.cq-topics {display:grid;gap:8px;padding:14px;border-radius:12px;background:var(--paper-2)}
+.cq-topics .cq-tabs button {text-align:left;white-space:normal;overflow-wrap:anywhere}
+.cq-report,.cq-queue,.cq-case,.cq-confirm {display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.cq h2,.cq h3,.cq-row,.cq-actions,.cq summary,.cq-signals,.cq-tabs,.cq-success {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cq h2,.cq h3,.cq h4 {font:670 18px/1.2 var(--font-display);letter-spacing:-.02em;color:var(--pine);overflow-wrap:anywhere}
+.cq h2 {font-size:22px}
+.cq h4 {font-size:16px}
+.cq svg {width:17px;height:17px;flex:none}
+.cq p,.cq small,.cq-label {color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.cq small,.cq-label {font-size:12px}
+.cq p,.cq summary {font-size:13.5px}
+.cq-row {justify-content:space-between;gap:12px}
+.cq-actions .input {width:auto;max-width:100%;min-width:0;font-size:14px}
+.cq-actions input.input {flex:1 1 195px}
+.cq-counters {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.cq-counters>div,.cq-wa>div {display:grid;gap:6px;background:var(--paper-2);border:1px solid var(--line-soft);border-radius:13px;padding:14px;align-content:start}
+.cq-counters b {font:680 28px var(--font-display);font-variant-numeric:tabular-nums}
+.cq-counters span,.cq-tabs button {font-size:13px;font-weight:610}
+.cq-counters>div:first-child {color:var(--leaf-text);background:var(--leaf-soft)}
+.cq summary,.cq-success {color:var(--leaf-text);font-weight:650;cursor:pointer}
+.cq summary::-webkit-details-marker {display:none}
+.cq summary::after {content:"+";margin-left:auto;font-size:18px}
+.cq details[open]>summary::after {content:"−"}
+.cq details[open] > *+* {margin-top:12px}
+.cq-tabs button {color:var(--muted);border-radius:9px;border:1px solid var(--line);padding:8px 12px;min-height:36px}
+.cq-tabs button[aria-pressed=true] {background:var(--leaf);border-color:var(--leaf);color:var(--leaf-ink)}
+.cq-tabs button:hover {border-color:var(--leaf)}
+.cq-search {position:relative;max-width:100%}
+.cq-search svg {position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.cq-search input {padding-left:35px}
+.cq-empty {display:grid;justify-items:center;gap:6px;text-align:center;padding:26px 8px}
+.cq-empty svg {height:32px;width:32px;margin-bottom:6px;color:var(--leaf-text)}
+.cq-case {border-top:1px solid var(--line);padding:18px 0 6px;gap:9px}
+.cq-case h4 {font-size:18px;margin-top:4px}
+.cq-times {display:grid;text-align:right}
+.cq-signals span {border:1px solid var(--line);border-radius:18px;color:var(--ink-2);padding:4px 9px;font-size:12px}
+.cq-signals:empty {display:none}
+.cq-comparison {display:grid;grid-template-columns:1fr 22px 1fr;gap:10px;align-items:center;border-radius:13px;background:var(--paper-2);padding:14px}
+.cq-comparison div {display:grid;gap:3px}
+.cq-comparison div:last-child {color:var(--leaf-text)}
+.cq-confirm {background:var(--leaf-soft);border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.cq-wa {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cq-wa>div>div {display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:6px 0;overflow-wrap:anywhere}
+.cq-wa small {grid-column:1/-1}
+.cq .btn {white-space:normal}
+.cq [role=alert]{color:#9b311e}
+.cq-probe[open] {display:grid;grid-template-columns:minmax(0,1fr)}
+@media(max-width:780px){
+ .cq .panel {padding:15px}
+ .cq-counters {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cq-counters>div:first-child {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+ .cq-wa,.cq-comparison {grid-template-columns:minmax(0,1fr)}
+ .cq-comparison>svg {transform:rotate(90deg)}
+ .cq-actions {width:100%}
+ .cq-actions .input {flex:1 1 170px}
+ .cq-actions input.input, .cq-search {width:100%;flex:1 1 100%}
+ .cq-times {text-align:left}
+ .cq-times b {font-size:14px}
+ .cq-tabs {gap:5px}
+ .cq-tabs button {font-size:12px;padding:7px 9px}
+ .cc-learning-nav button:first-child:nth-last-child(5) {grid-column:1/-1;justify-content:center}
+}

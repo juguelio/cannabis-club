@@ -44,7 +44,7 @@ function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () 
 export function CocoInbox({ number, operator }: { number: string; operator: boolean }) {
   const [data, setData] = useState<Inbox>();
   const [tab, setTab] = useState<string>("Chats");
-  const [section,setSection] = useState("Conocimiento");
+  const [section,setSection] = useState("Para mejorar");
   const [simulation,setSimulation] = useState("");
   const learning=tab==="Centro de aprendizaje";
   const simulator=learning && section==="Simulador";
@@ -130,7 +130,8 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const errorNote = error && <div role="alert" className="note note-danger cc-between">{error}
     <button className="btn btn-quiet btn-sm" onClick={refresh}><RefreshCw />Reintentar</button></div>;
   const internal=!operator && <Link href="/coco/consultas" className="btn btn-quiet btn-sm"><Search/>Consultas internas</Link>;
-  if (!data || !cfg) return <div className="cc"><h1 className="page-title">COCO</h1>{errorNote || <p className="page-sub">Abriendo la bandeja…</p>}{internal}</div>;
+  if (!data || !cfg) return <div className="cc"><h1 className="page-title">COCO</h1>{errorNote || <p className="page-sub">Abriendo la bandeja…</p>}
+    <div className="cc-row">{internal}{!operator && <Link className="btn btn-sm" href="/coco/aprendizaje"><BookOpen/>Centro de aprendizaje</Link>}</div></div>;
   const controls = { config: cfg, act, busy };
   const pending = data.chats.filter(c => c.unread).length;
   const connected = cfg.state === "connected";
