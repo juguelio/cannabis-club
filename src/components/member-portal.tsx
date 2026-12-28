@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Bot, CalendarCheck2, CircleAlert, Leaf, MapPinned, PackageCheck, Truck } from "lucide-react";
+import { CalendarCheck2, CircleAlert, Leaf, MapPinned, PackageCheck, Truck } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import { memberDocumentStatus } from "@/lib/member-document-status";
 import { Chip } from "./ui";
@@ -215,13 +215,6 @@ export function MemberPortal({
         onToggleCard={() => setShowCard((v) => !v)}
         qr={qr}
       />
-
-      {data.member.status==="ACTIVO" && <section className="note note-mute" style={{alignItems:"center",flexWrap:"wrap",gap:12}}>
-        <Bot aria-hidden/>
-        <div style={{flex:"1 1 215px"}}><b>Coco · Asistente del socio</b>
-          <p>Consultá tu cuenta o prepará un pedido privado.</p></div>
-        <Link className="btn btn-sm" href="/portal/coco">Abrir Coco</Link>
-      </section>}
 
       {recalled.length ? (
         <section className="note note-bad" role="alert" style={{ marginBottom: 4 }}>
