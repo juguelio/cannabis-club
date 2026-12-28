@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { CalendarCheck2, MapPin, MapPinned, Pencil, Store, Truck } from "lucide-react";
 import { esDespacho, esSucursal, type ModoEntrega } from "@/lib/entrega";
 import { api, errMsg } from "@/lib/client";
-import { aEnviar } from "@/lib/carrito";
+import { aEnviar, totalCarrito, type ItemCarrito } from "@/lib/carrito";
 import { useCarrito } from "@/lib/carrito-cliente";
 import { componerDireccion } from "@/lib/direccion";
 import { PasosPedido } from "@/components/checkout-pasos";
@@ -54,14 +54,20 @@ export function CheckoutEntrega({
   data,
   nombreDe,
   pendiente,
+  assisted,
 }: {
   data: CheckoutData;
   nombreDe: Record<string, string>;
   /** Pedido anterior que quedó esperando el comprobante, si hay uno. */
   pendiente: { id: string; grams: number } | null;
+  assisted?: { items:ItemCarrito[]; expectedAccount:string; attempt:string; back:()=>void };
 }) {
   const router = useRouter();
-  const { items, total, listo, vaciar } = useCarrito(data.tope);
+  const basket = useCarrito(data.tope);
+  const items=assisted?.items??basket.items;
+  const total=assisted?totalCarrito(items):basket.total;
+  const listo=!!assisted||basket.listo;
+  const [reviewedSelection,setReviewedSelection]=useState("");
 
   const [cantidades, setCantidades] = useState<Record<string, string>>({});
   const seleccion = data.productos.flatMap(p => {
@@ -78,6 +84,7 @@ export function CheckoutEntrega({
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slot, setSlot] = useState<number | null>(null);
   const [closedDay, setClosedDay] = useState(false);
+  const [ownAppointment, setOwnAppointment] = useState(false);
   const [verTodos, setVerTodos] = useState({ manana: false, tarde: false });
 
   // Envío: la dirección guardada se muestra como tarjeta; el formulario aparece con «Cambiar».
@@ -115,10 +122,13 @@ export function CheckoutEntrega({
 
   useEffect(() => {
     let vivo = true;
-    api<{ slots: Slot[]; days: Day[]; closed?: boolean }>(`/api/portal/slots?date=${day || ""}`)
+    api<{ slots: Slot[]; days: Day[]; closed?: boolean; alreadyBookedToday:boolean; ownSlot?:number|null }>(
+      `/api/portal/slots?date=${day || ""}${assisted ? "&coco=1" : ""}`)
       .then((d) => {
         if (!vivo) return;
-        setSlots(d.slots ?? []);
+        const own = !!assisted && d.alreadyBookedToday;
+        setOwnAppointment(own);
+        setSlots(own ? d.slots.filter(s=>s.startMin===d.ownSlot).map(s=>({...s,full:false})) : d.slots ?? []);
         setDays(d.days ?? []);
         setClosedDay(Boolean(d.closed));
         if (!day) {
@@ -130,7 +140,7 @@ export function CheckoutEntrega({
     return () => {
       vivo = false;
     };
-  }, [day]);
+  }, [day,assisted]);
 
   const zonaElegida = data.envios.find((z) => z.zona === zona);
   const direccion = componerDireccion(calle, localidad, provincia, cp);
@@ -153,6 +163,10 @@ export function CheckoutEntrega({
   const aporte = conProductos || data.aportePorGramo != null
     ? (data.aportePorGramo ?? 0) * total + seleccion.reduce((n, l) => n + l.aporte, 0) : null;
   const totalPagar = (aporte ?? 0) + costoEnvio;
+  const shippingPending = esDespacho(modo) && !!zonaElegida?.aConfirmar;
+  const selection=assisted ? JSON.stringify([items,seleccion,modo,day,slot,zona,direccion,cp,indicaciones,totalPagar,shippingPending]) : "";
+  const reviewed=!!assisted && selection===reviewedSelection;
+  const confirmation=assisted?{expectedAccount:assisted.expectedAccount,confirmed:reviewed,totalArs:totalPagar,shippingPending}:undefined;
 
   async function resolverCp(valor: string) {
     const limpio = valor.replace(/\D/g, "");
@@ -187,9 +201,10 @@ export function CheckoutEntrega({
     }
   }
 
-  const [intento] = useState(() => globalThis.crypto?.randomUUID?.());
+  const [intento] = useState(() => assisted?.attempt??globalThis.crypto?.randomUUID?.());
 
   async function continuar() {
+    if (busy || !entregaLista || (assisted && !reviewed)) return;
     setBusy(true);
     setError(null);
     try {
@@ -198,6 +213,7 @@ export function CheckoutEntrega({
           esDespacho(modo)
             ? {
                 mode: modo,
+                coco:confirmation,
                 intento,
                 grams: total,
                 items: aEnviar(items),
@@ -207,9 +223,9 @@ export function CheckoutEntrega({
                 direccion,
                 notes: indicaciones.trim() || undefined,
               }
-            : { mode: "RETIRO", intento, grams: total, items: aEnviar(items), productos: seleccion.map(({ productoId, cantidad }) => ({ productoId, cantidad })), date: day, startMin: slot },
+            : { mode: "RETIRO", coco:confirmation, intento, grams: total, items: aEnviar(items), productos: seleccion.map(({ productoId, cantidad }) => ({ productoId, cantidad })), date: day, startMin: slot },
       });
-      vaciar();
+      if (!assisted) basket.vaciar();
       router.push(`/portal/pedido/pago/${r.pickup.id}`);
     } catch (e) {
       setError(errMsg(e));
@@ -241,6 +257,7 @@ export function CheckoutEntrega({
 
   return (
     <ValidatedForm onSubmit={continuar} className="checkout-paso">
+      {assisted && <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={assisted.back}>Volver al borrador de Coco</button>}
       <PasosPedido actual={1} />
 
       <div className="checkout-head">
@@ -296,6 +313,11 @@ export function CheckoutEntrega({
                   aria-disabled={(d.estado ?? "abierto") !== "abierto"}
                   style={(d.estado ?? "abierto") !== "abierto" ? { opacity: 0.45 } : undefined}
                   onClick={() => {
+                    if (assisted && d.key !== day) {
+                      setSlots([]);
+                      setOwnAppointment(false);
+                      setError(null);
+                    }
                     setDay(d.key);
                     setSlot(null);
                     setVerTodos({ manana: false, tarde: false });
@@ -312,7 +334,7 @@ export function CheckoutEntrega({
             <button type="button" className="atajo-turno" onClick={() => setSlot(proximo.startMin)}>
               <CalendarCheck2 aria-hidden size={16} />
               <span>
-                Próximo libre: <b>{proximo.label}</b>
+                {ownAppointment ? "Tu turno" : "Próximo libre:"} <b>{proximo.label}</b>
               </span>
               <span className="atajo-turno-cta">Tomarlo</span>
             </button>
@@ -321,7 +343,8 @@ export function CheckoutEntrega({
           <div>
             <span className="label">¿A qué hora?</span>
             {slots.length === 0 ? (
-              <p className="hint" style={{ margin: 0 }}>{closedDay ? "El club no atiende ese día." : "No hay horarios disponibles."}</p>
+              <p className="hint" style={{ margin: 0 }}>{closedDay ? "El club no atiende ese día." : ownAppointment ?
+                "Ya tenés un turno ese día y no se le puede sumar este pedido. Elegí otra fecha." : "No hay horarios disponibles."}</p>
             ) : libre.length === 0 ? (
               <p className="hint" style={{ margin: 0 }}>Ese día ya está completo. Probá con otro.</p>
             ) : (
@@ -495,10 +518,16 @@ export function CheckoutEntrega({
 
       {error ? <div className="note note-danger" role="alert">{error}</div> : null}
 
+      {assisted && <label className="check" style={{display:"flex",gap:10,alignItems:"center",marginBlock:16}}>
+        <input name="coco-confirm" type="checkbox" checked={reviewed} disabled={!entregaLista || busy}
+          onChange={e=>setReviewedSelection(e.target.checked?selection:"")} />
+        Revisé el pedido y la entrega. Al confirmar se reserva el stock y paso al pago.
+      </label>}
       <div className="checkout-cta">
-        <button type="submit" className="btn btn-lg btn-block" disabled={!entregaLista || busy}>
+        <button type="submit" className="btn btn-lg btn-block" disabled={!entregaLista || busy || (!!assisted && !reviewed)}>
           {busy
             ? "Reservando…"
+            : assisted ? "Confirmar pedido"+(aporte!=null?" · "+MONEY.format(totalPagar):"")
             : aporte != null
               ? `Continuar al pago · ${MONEY.format(totalPagar)}`
               : "Continuar al pago"}

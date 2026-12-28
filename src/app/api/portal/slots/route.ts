@@ -30,6 +30,14 @@ export async function GET(req: Request) {
     // Un día cerrado no ofrece horarios: el club no atiende, aunque la franja exista.
     const slots = isClosed ? [] : buildSlots(rules as Rule[], day, appointments);
     const mine = appointments.filter((a) => a.memberId === member.memberId && a.status !== "CANCELADO");
+    // En el borrador, si hay un turno propio, el socio tiene que poder revisar
+    // el horario real de retiro antes de confirmar. No se ofrecen otros ese día.
+    const current = url.searchParams.get("coco") === "1" && mine.find(a =>
+      a.status === "PENDIENTE" || a.status === "CONFIRMADO");
+    const reserved = current && slots.find(s => !s.past && Date.parse(s.at) === current.scheduledAt.getTime());
+    const ownSlot = reserved && current && !(await prisma.pickupRequest.findUnique({
+      where: { appointmentId: current.id }, select: { id: true },
+    })) ? reserved.startMin : null;
 
     // El selector muestra la semana completa: los días sin atención van atenuados, no escondidos.
     const days = calendarDays(rules as Rule[], closed, today, 7);
@@ -40,6 +48,7 @@ export async function GET(req: Request) {
       days,
       closed: isClosed,
       alreadyBookedToday: mine.length > 0,
+      ...(url.searchParams.get("coco") === "1" ? { ownSlot } : {}),
     });
   } catch (error) {
     return fail(error);
