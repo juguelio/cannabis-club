@@ -1,7 +1,48 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { memberHome, portalTarget, requestedGrams } from "../coco/portal";
+import { openState, sealState } from "../google";
 import { adminExamples, adminQuery, draftError, interpret, memberExamples, memberQuery, type Draft } from "../coco/web";
 
+vi.mock("server-only", () => ({}));
+
 describe("Coco en la web", () => {
+  it("los enlaces solo conservan un tema del portal y una cantidad explícita en un pedido", () => {
+    const url = new URLSearchParams("tema=armar&gramos=40&memberId=otro&confirmed=true&next=https://example.org");
+    expect(memberHome(portalTarget(url))).toBe("/portal/coco?tema=armar&gramos=40");
+    expect(memberHome(portalTarget({ tema: "pagos", gramos: "40" }))).toBe("/portal/coco?tema=pagos");
+    expect(memberHome(portalTarget({ preparar: "1" }))).toBe("/portal/coco?tema=armar");
+    for (const tema of ["socios", "legajo", "https://example.org", "armar&confirmed=true", ["armar", "datos"]]) {
+      expect(memberHome(portalTarget({ tema }))).toBe("/portal");
+    }
+    for (const gramos of ["-1", "0", "2.5", "1000", "40&next=/", ["10", "15"]]) {
+      expect(portalTarget({ tema: "armar", gramos })).toEqual({ tema: "armar" });
+    }
+    url.append("tema", "datos");
+    expect(portalTarget(url)).toBeUndefined();
+  });
+
+  it("distingue la cantidad solicitada de un identificador o de varias cantidades", () => {
+    const question = "¿Puedo armar un pedido de 40 gramos a mi nombre?";
+    expect(interpret(question, false)).toEqual({ topic: "armar" });
+    expect(requestedGrams(question)).toBe("40");
+    expect(requestedGrams("Quiero pedir 15g")).toBe("15");
+    for (const text of ["pedido 123", "10 g y 20 g", "2,5 gramos", "5-10g", "tel 123456", "0 g", "de -5g"]) {
+      expect(requestedGrams(text)).toBeUndefined();
+    }
+  });
+
+  it("la vuelta de Google conserva el destino del socio en el estado firmado", async () => {
+    vi.stubEnv("AUTH_SECRET", "solo-para-esta-prueba-de-retorno");
+    try {
+      const target = portalTarget({ tema: "armar", gramos: "40" });
+      const state = await openState(await sealState("n", "v", target));
+      expect(state).toEqual({ nonce: "n", verifier: "v", target });
+      expect(memberHome((await openState(await sealState("n", "v")))?.target)).toBe("/portal");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("reconoce todos los accesos rápidos según el perfil", () => {
     expect(memberExamples.map((q) => interpret(q, false)?.topic)).toEqual([
       "armar",

@@ -1,4 +1,4 @@
-import { greeting, summary, topicFor } from "./dialogo.mjs";
+import { greeting, linkReply, portalLink, summary, topicFor } from "./dialogo.mjs";
 import { normalize, phrases } from "../src/lib/coco/rules.ts";
 
 const signup = "Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club.";
@@ -93,16 +93,20 @@ export async function replyFor(store, c, message, history) {
   if (topic === "gracias") return {text:"¡De nada! Si necesitás algo más, acá estoy.",topic};
   if (topic === "aclarar") return {text:"¿Te referís al vencimiento de tu REPROCANN o a otra cosa?",topic};
   if (topic) {
+    const link = linkReply(topic,message);
+    if (link) return {text:link,topic};
+    const detail = topic === "pedidos" ? portalLink("pedidos") : topic === "reprocann" ? portalLink("permiso") : null;
     const action = topic === "cuenta" ? "saludo" : topic === "datos" ? "cuenta" : topic;
     const value = await resolve(store,c,action);
     if (!value || value === "publico") {
       const help = topic === "saludo" || topic === "cuenta" ? welcome :
-        "Para consultar tus datos, escribime desde el número que registraste en el Club. Podés revisarlo en https://republicacannabis.com.ar/portal/datos";
+        "Para consultar tus datos por acá, escribime desde el número que registraste en el Club. También podés entrar con tu cuenta.\n" + (detail || portalLink("datos"));
       return {text:help,topic:"orientacion"};
     }
     if (topic === "saludo" || topic === "cuenta") return {text:greeting(value,topic,history,store.cfg.options.disabled),topic};
     if (topic === "avisos") return {text:answers[value],topic};
-    return {text:summary(topic,value,history.topic===topic,clean),topic};
+    const text = summary(topic,value,history.topic===topic,clean);
+    return {text:detail ? text + "\n" + detail : text,topic};
   }
   if (!history.replied && /^(informacion|info|como me asocio|quiero asociarme|quiero ser soci[oa])$/.test(clean)) return {text:welcome};
   return null;

@@ -10,6 +10,7 @@ import { useToast } from "./toast";
 import { ReasonDialog } from "./dialog";
 import { ORIGIN, REPROCANN_STATUS, STAGE } from "@/lib/labels";
 import { ALTA_CON_GOOGLE } from "@/lib/login-mensajes";
+import { memberHome, portalSearch, type PortalTarget } from "@/lib/coco/portal";
 
 const num = (v: unknown) => {
   const s = String(v ?? "").trim().replace(",", ".");
@@ -35,7 +36,9 @@ function GoogleMark() {
 
 export type WebViewDetectado = { app: string; texto: string; intent: string | null; url: string };
 
-export function LoginForm({ google = false, webview = null }: { google?: boolean; webview?: WebViewDetectado | null }) {
+export function LoginForm({ google = false, webview = null, target }: {
+  google?: boolean; webview?: WebViewDetectado | null; target?: PortalTarget;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,7 +54,7 @@ export function LoginForm({ google = false, webview = null }: { google?: boolean
         setError(null);
         try {
           const data = await api<{ user: { role: string } }>("/api/auth/login", { body: { email: values.email, password: values.password } });
-          router.push(data.user?.role === "SOCIO" ? "/portal" : "/");
+          router.push(data.user?.role === "SOCIO" ? memberHome(target) : "/");
           router.refresh();
         } catch (err) {
           if (!reportFields(err)) setError(errMsg(err));
@@ -90,7 +93,7 @@ export function LoginForm({ google = false, webview = null }: { google?: boolean
           </div>
         ) : (
           <>
-            <a className="btn btn-lg btn-block" href="/api/auth/google" style={{ gap: 10 }}>
+            <a className="btn btn-lg btn-block" href={"/api/auth/google" + portalSearch(target)} style={{ gap: 10 }}>
               <GoogleMark />
               Continuar con Google
             </a>

@@ -10,6 +10,8 @@ Coco reacciona al saludo, a la escritura, a las consultas y a los cambios del bo
 
 ## Consultas y pedidos
 
+Desde WhatsApp, escribile a Coco «¿Puedo armar un pedido de 40 gramos a mi nombre?». Tocá el enlace y, si hace falta, iniciá sesión. Los 40 g sirven de referencia para el borrador. El portal muestra cuánto podés elegir en ese momento. Elegir las variedades y confirmar el pedido queda a tu cargo. Si reenviás el enlace, cada persona verá su propia cuenta.
+
 **Socio activo y verificado**. En [Abrir Coco](https://republicacannabis.com.ar/portal/coco) podés preguntar «¿Cuánto cupo me queda?», «¿Cómo va mi pedido?», «¿Cuándo vence mi REPROCANN?» o «¿Tengo saldo pendiente?». También podés revisar tus turnos, comprobantes, cobertura y datos de contacto. El catálogo y la preparación requieren un permiso vigente según la ficha del Club.
 
 1. Tocá **Armar un pedido**. El borrador queda en esta pantalla, separado del carrito habitual. Salir o recargar descarta la selección.

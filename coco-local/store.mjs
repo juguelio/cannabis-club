@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID }
 import { settings, formsFor, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
 import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
-import { registered, topicFor } from "./dialogo.mjs";
+import { portalLink, registered, topicFor } from "./dialogo.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
@@ -406,7 +406,7 @@ export class Store {
     const restricted = handoff(last.body,options,topicFor(last.body,null,options));
     if (!review && restricted && restricted !== "Consulta reservada") return defer(restricted);
     const active = () => this.chats.has(c.id) && c.revision === rev && !!c.due;
-    const disabled = key => options.disabled.includes(key);
+    const disabled = key => options.disabled.includes(key) || (key==="armar" && options.disabled.includes("pedidos"));
     const plan = async () => {
       if (media) return {answer:attachment,category:"adjunto"};
       const route = registered(last.body,options);
@@ -415,7 +415,7 @@ export class Store {
         const names = await resolve(this,c,route).catch(()=>null);
         // Solo una lista vacía confirmada significa que no hay stock.
         const valid = Array.isArray(names) && names.every(n=>typeof n==="string" && n.trim() && !/[\r\n]/.test(n));
-        const answer = valid ? resumenNombresDisponibles(names) : privateCatalog;
+        const answer = valid ? resumenNombresDisponibles(names) + "\n" + portalLink("stock") : privateCatalog;
         return {answer:answer.length<=4000 ? answer : privateCatalog,category:route,topic:route};
       }
       if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};

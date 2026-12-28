@@ -1,14 +1,36 @@
 import { normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
+import { memberHome, memberIntent, orderAction, requestedGrams } from "../src/lib/coco/portal.ts";
 
-const portal = "https://republicacannabis.com.ar/portal";
+const origin = "https://republicacannabis.com.ar";
+export const portalLink = (tema, gramos) => origin + memberHome({tema, gramos});
+export const linkReplies = {
+  armar:["armar","Armá tu pedido en el portal. Elegí las variedades y revisá la entrega antes de confirmar."],
+  cupo:["cupo","Consultá cuánto cupo te queda en tu portal."],
+  pagos:["pagos","Revisá tus pagos y comprobantes en el portal."],
+  saldo:["cuenta","Consultá tu saldo y tus aportes en el portal."],
+  turnos:["turnos","Revisá tus próximos turnos en el portal."],
+  envios:["envios","Consultá las opciones de entrega y cobertura en el portal."],
+  contacto:["club","Acá tenés los horarios y los datos de contacto del Club."],
+};
+
+export function linkReply(topic, message) {
+  if (!Object.hasOwn(linkReplies,topic)) return;
+  const [tema, text] = linkReplies[topic];
+  const gramos = tema === "armar" ? requestedGrams(message) : undefined;
+  return text + "\n" + portalLink(tema, gramos);
+}
+
 function menu(disabled) {
   const choices = [
+    ...(!disabled.includes("pedidos") ? [["armar","cómo armar un pedido"]] : []),
     ["pedidos","cómo van tus pedidos"], ["reprocann","cuándo vence tu REPROCANN"],
+    ["cupo","cuánto cupo te queda"], ["disponibilidad","qué variedades hay"],
     ["datos","cómo actualizar tu domicilio"], ["avisos","cómo consultar tus avisos"],
   ].filter(([topic])=>!disabled.includes(topic)).map(([,label])=>label);
   if (!choices.length) return "Contame en qué te puedo ayudar.";
   const last = choices.pop();
-  return "Podés preguntarme " + (choices.length ? choices.join(", ") + " o " : "") + last + ".";
+  const link = disabled.includes("saldo") ? origin + "/portal/coco" : portalLink("cuenta");
+  return "Podés preguntarme " + (choices.length ? choices.join(", ") + " o " : "") + last + ".\n" + link;
 }
 
 const intro = /^(?:hola |buen dia |buenas(?: tardes| noches)? )?(?:coco )?(?:como (?:andas|estas|va) )?(?:y )?/;
@@ -16,8 +38,24 @@ const memberIntro = /^(?:si )?(?:(?:yo )?(?:ya )?soy soci[oa](?: del club)? )?(?
 const ask = /^(?:(?:me (?:decis|contas|dirias|mostras)|(?:me )?podes (?:decir|decirme|contar|ver|mostrar|revisar)|(?:quiero|quisiera|necesito|puedo|podria) (?:saber|consultar|ver|revisar)|consulta(?:r)?|ver) )?(?:si )?/;
 const order = /\bpedidos?\b/;
 const permit = /\b(?:reprocan+|repro)\b/;
-const privateTopics = new Set(["reprocann","pedidos","datos","aclarar","disponibilidad"]);
+const privateTopics = new Set(["reprocann","pedidos","datos","aclarar","disponibilidad",...Object.keys(linkReplies)]);
 export const isPrivate = topic => privateTopics.has(topic);
+
+// En el chat solo se ofrece navegación. Ante nombres, terceros u otras
+// operaciones, mantener los controles habituales en lugar de interpretar datos.
+function linkQuestion(q) {
+  const topic=memberIntent(q);
+  if (!topic || /\b(?:otr[oa]s?|ajena|soci[oa]s?|legajo|admin|padron|todos|cancela\w*|elimina\w*|confirm\w*|aproba\w*|borrar|cambiar|modificar)\b/.test(q)) return;
+  if (topic==="armar") {
+    const words=q.replace(orderAction,"").replace(/\b\d{1,3} ?(?:g|grs?|gramos?)\b/g,"").trim().split(/\s+/);
+    if (words.every(w=>/^(?:como|hago|para|puedo|se|puede|podria|podes|podrias|quiero|quisiera|necesito|me|nuevo|pedir|un|el|mi|pedido|de|a|nombre|hoy|link|enlace|pasas|pasame)$/.test(w))) return "armar";
+    return;
+  }
+  if (/\d/.test(q) || order.test(q)) return;
+  if (topic==="cuenta") return /\b(saldo|aportes?|debo|deuda)\b/.test(q) ? "saldo" : undefined;
+  if (topic==="cupo" && /^(?:cuanto me queda|cuanto me falta)$/.test(q)) return;
+  if (Object.hasOwn(linkReplies,topic)) return topic;
+}
 
 // Sólo se admiten palabras de consulta. Cualquier nombre, identificador,
 // solicitud de cambio u otra operación deja la pregunta para el equipo.
@@ -51,7 +89,7 @@ function followUp(q, previous) {
 
 // El texto sólo elige la consulta. Nunca se usa como identidad del remitente.
 const indexes = new WeakMap();
-const privateRoutes = new Set(["saludo","cuenta","avisos","datos","pedidos","reprocann","disponibilidad","orientacion","gracias"]);
+const privateRoutes = new Set(["saludo","cuenta","avisos","datos","pedidos","reprocann","disponibilidad","orientacion","gracias",...Object.keys(linkReplies)]);
 export function registered(text, options) {
   if (!options || !text || text.length>260) return;
   let index = indexes.get(options);
@@ -63,10 +101,12 @@ export function registered(text, options) {
   const direct=index.get(key);
   if (direct!==undefined) return direct;
 
-  // Admitir una presentación solo si el resto completo coincide con una pregunta
-  // de disponibilidad configurada. La autorización sigue dependiendo del remitente.
+  // La presentación nunca acredita identidad. Para revelar disponibilidad
+  // debe coincidir la pregunta completa con una variante configurada.
   const question=key.replace(memberIntro,"").replace(intro,"").replace(ask,"");
-  if (question!==key && index.get(questionKey(question))==="disponibilidad") return "disponibilidad";
+  const match=index.get(questionKey(question));
+  if (match==="disponibilidad" || Object.hasOwn(linkReplies,match)) return match;
+  return statusQuestion(question) || linkQuestion(question);
 }
 export function topicFor(text, previous, options) {
   const route=registered(text,options);
@@ -80,6 +120,7 @@ export function topicFor(text, previous, options) {
   const clean = raw.replace(/ (?:por favor|porfa|gracias|coco)$/,"");
   if (!clean || clean.length > 240) return null;
   const q = clean.replace(intro,"").replace(ask,"");
+  if (Object.hasOwn(linkReplies,previous) && /^(?:me pasas el link|el enlace|pasame el link)$/.test(q)) return previous;
   const status = statusQuestion(q) || followUp(q,previous);
   if (status) return status;
   const field = q.replace(/^me mude /,"").replace(/^(?:como |donde |desde donde )?(?:quiero |necesito |quisiera |puedo |se puede |hago para )?/,"")
@@ -111,8 +152,8 @@ export function greeting(profile, topic, history, disabled=[]) {
 
 export function summary(topic, data, followUp, question = "") {
   if (topic === "datos") return followUp ?
-    "En Mis datos editá lo que cambió y tocá «Guardar mis datos». Te dejo el enlace de nuevo " + portal + "/datos" :
-    "Podés actualizar tu domicilio, código postal o teléfono en Mis datos. Entrá con tu cuenta, hacé el cambio y tocá «Guardar mis datos».\n" + portal + "/datos\nSi ya hiciste un pedido, el cambio no modifica su dirección.";
+    "En Mis datos editá lo que cambió y tocá «Guardar mis datos».\n" + portalLink("datos") :
+    "Podés actualizar tu domicilio, código postal o teléfono en Mis datos. Si ya hiciste un pedido, el cambio no modifica su dirección.\n" + portalLink("datos");
   if (topic === "pedidos") {
     const {confirmados, pendientes} = data;
     if (![confirmados,pendientes].every(n => Number.isSafeInteger(n) && n>=0)) throw Error("Estado incompleto");

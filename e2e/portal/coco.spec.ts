@@ -1,6 +1,39 @@
 import { test, expect } from "../fixtures";
-import { estadoPath } from "../env";
+import { CRED, estadoPath } from "../env";
 import { elegirRetiro } from "../helpers";
+
+test("un enlace de WhatsApp conserva el borrador al iniciar sesión y nunca confirma por URL", async ({
+  browser, request,
+}) => {
+  const count = async () => (await (await request.get("/api/portal/overview")).json()).pickupTotals.todos;
+  const before = await count();
+  const page = await browser.newPage({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, height: 844 } });
+  const search = "?tema=armar&gramos=40";
+  await page.goto("/portal/coco" + search + "&memberId=otra&confirmed=true&next=https://example.org");
+  await expect(page).toHaveURL("/login" + search);
+  await page.locator("#email").fill(CRED.socio.email);
+  await page.locator("#password").fill(CRED.socio.password);
+  await page.getByRole("button", { name: "Ingresar", exact: true }).click();
+  await expect(page).toHaveURL("/portal/coco" + search);
+  // El club de prueba admite hasta 25 g por pedido. El enlace no cambia ese límite.
+  await expect(page.getByText("Querés preparar 40 g. Supera el máximo disponible")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Elegir entrega" })).toBeDisabled();
+  await page.goto("/portal/coco?tema=armar&gramos=20");
+  await expect(page.getByText("Querés preparar 20 g. Te faltan 20 g.")).toBeVisible();
+  await page.getByRole("button", { name: "Sumar Lemon Haze" }).click();
+  await expect(page.getByText("Querés preparar 20 g. Te faltan 15 g.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto("/portal/coco?tema=stock");
+  await expect(page.getByRole("log")).toContainText("Disponibilidad del Club");
+  await page.goto("/portal/coco?tema=pedidos");
+  await expect(page.getByRole("log")).toContainText("Pedidos activos en total");
+  await page.goto("/portal/coco?tema=legajo&number=27");
+  await expect(page.getByRole("log")).not.toContainText("Legajo 27");
+  await page.goto("/portal/coco?preparar=1");
+  await expect(page.getByText("Tu borrador", { exact: true })).toBeVisible();
+  expect(await count()).toBe(before);
+  await page.close();
+});
 
 test("Coco consulta el portal propio, rechaza otra cuenta y deja el borrador sin reservar", async ({
   page,

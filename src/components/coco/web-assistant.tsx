@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import { normalize } from "@/lib/coco/rules";
+import { memberHome, memberPrompt, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
 import { adminExamples, interpret, memberExamples, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
 import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
@@ -24,7 +25,8 @@ import "./web.css";
 
 type Turn = { question: string; answer: Answer; topic?: string; time: string };
 type Props = (
-  { admin: true; memberId?: never; initialOrder?: never } | { admin?: false; memberId: string; initialOrder?: Answer }
+  { admin: true; memberId?: never; initial?: never }
+  | { admin?: false; memberId: string; initial?: { target: PortalTarget; answer: Answer } }
 ) & { floating?: boolean; onMotion?: (action: CocoAction) => void };
 const time = new Intl.DateTimeFormat("es-AR", {
   hour: "2-digit",
@@ -32,17 +34,25 @@ const time = new Intl.DateTimeFormat("es-AR", {
   hourCycle: "h23",
   timeZone: "America/Argentina/Buenos_Aires",
 });
-export function WebAssistant({ admin = false, memberId, floating = false, initialOrder, onMotion }: Props) {
+function orderDraft(draft: Draft, grams?: string) {
+  return grams ? { ...draft, requestedGrams: Number(grams) } : draft;
+}
+
+export function WebAssistant({ admin = false, memberId, floating = false, initial, onMotion }: Props) {
   const router = useRouter();
-  const [motion, play] = useCocoMotion(initialOrder && !initialOrder.draft ? "ayuda" : "saludo");
+  const [motion, play] = useCocoMotion(initial?.target.tema ?? "saludo");
   const animate = onMotion ?? play;
   const [text, setText] = useState("");
   const [turns, setTurns] = useState<Turn[]>(
-    initialOrder && !initialOrder.draft ? [{ question: "Armar un pedido", answer: initialOrder, time: "" }] : [],
+    initial && !initial.answer.draft
+      ? [{ question: memberPrompt[initial.target.tema], topic: initial.target.tema, answer: initial.answer, time: "" }]
+      : [],
   );
   const [showTopics, setShowTopics] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft | undefined>(initialOrder?.draft);
+  const [draft, setDraft] = useState<Draft | undefined>(() =>
+    initial?.answer.draft && orderDraft(initial.answer.draft, initial.target.gramos),
+  );
   const box = useRef<HTMLDivElement>(null);
   const prompts = admin ? adminExamples : memberExamples;
   const last = turns.at(-1);
@@ -71,7 +81,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     const query = interpret(question, admin, last?.topic);
     if (floating && !admin && query?.topic === "armar") {
       animate("armar");
-      router.push("/portal/coco?preparar=1");
+      router.push(memberHome({ tema: "armar", gramos: requestedGrams(question) }));
       return;
     }
     const phrase = normalize(question)
@@ -110,7 +120,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     } finally {
       setBusy(false);
     }
-    if (!admin && answer.draft) setDraft(answer.draft);
+    if (!admin && answer.draft) setDraft(orderDraft(answer.draft, requestedGrams(question)));
     const turn = {
       question,
       answer: { ...answer, draft: undefined },

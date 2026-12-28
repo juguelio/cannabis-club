@@ -10,11 +10,18 @@ export type ChatMode = "off" | "draft" | "auto";
 export const phrases: Record<string,string[]> = {
   saludo:["Hola, ¿cómo andás?", "Hola", "¿Cómo va?", "¿Qué onda, Coco?", "¿Todo bien?"],
   cuenta:["¿Qué puedo consultar?", "MI CUENTA", "Menú", "¿Qué podés hacer?", "¿En qué me das una mano?"],
+  armar:["Armar un pedido", "Quiero hacer un pedido", "Pedido nuevo", "¿Me pasás el link para pedir?"],
+  cupo:["¿Cuánto cupo me queda?", "Mi cupo", "¿Cuánto puedo pedir?", "¿Cuántos gramos me quedan?"],
+  pagos:["Mis comprobantes", "Mis pagos", "¿Cómo subo el comprobante?", "¿Cómo hago para pagar?"],
+  saldo:["Mi saldo", "¿Cuánto debo?", "Mis aportes"],
+  turnos:["Mis turnos", "¿Cuándo es mi próximo turno?", "¿Tengo turnos pendientes?"],
+  envios:["Envíos", "¿Hacen envíos?", "¿Cómo son las entregas?"],
+  contacto:["Horarios y contacto", "Contacto del club", "Horarios del club", "Horarios", "Contacto"],
   pedidos:["¿Cómo van mis pedidos?", "¿Cómo va mi pedido?", "¿Qué onda con mi pedido?", "¿Qué onda mi pedido?", "¿En qué quedó mi pedido?", "¿Tengo algún pedido activo?", "¿Está listo mi pedido?", "¿Sale mi pedido?"],
   disponibilidad:[
     "¿Qué variedad hay hoy?", "¿Qué variedades tiene el Club?", "¿Qué variedades hay?", "¿Qué variedades hay hoy?",
     "¿Y qué variedades hay disponibles?", "¿Qué variedades tienen?", "¿Qué cepas hay?", "¿Cuáles del catálogo tienen stock?",
-    "¿Qué hay en el catálogo?", "¿Qué hay disponible hoy?", "¿Qué onda el catálogo?", "¿Qué hay en stock?",
+    "¿Qué hay en el catálogo?", "¿Qué hay disponible hoy?", "¿Qué onda el catálogo?", "¿Qué hay en stock?", "Stock disponible",
   ],
   reprocann:["¿Cuándo vence mi REPROCANN?", "¿Cómo viene mi repro?", "¿Qué onda con mi repro?", "¿Qué onda mi repro?", "¿Hasta cuándo me dura el repro?", "¿Cuándo se me vence el repro?", "¿Me queda mucho de repro?"],
   datos:["¿Cómo cambio mi domicilio o mi teléfono?", "Me mudé", "Cambié de casa", "Tengo que cambiar la dirección", "¿Dónde cambio el celu?", "Cambié el celu"],
@@ -36,6 +43,8 @@ export function questionKey(value: string) {
     .replace(/^y (?=(?:que|cual(?:es)?|cuando|como|donde) )/,"") || key;
   // Solo preguntas completas. «Y lo mío» necesita contexto y no se debe recortar.
   return plain
+    .replace(/^(?:stock|ver stock|que hay disponible|que hay hoy|catalogo)$/,"stock disponible")
+    .replace(/^que variedades tiene el club hoy$/,"que variedades tiene el club")
     .replace(/^que (?:variedades|cepas) (?:hay|quedan|tienen|tenes) (?:disponibles?|en stock)(?: hoy)?$/,"que variedades hay disponibles")
     .replace(/^que variedades (?:tienen|tenes)(?: hoy)?$/,"que variedades tienen");
 }
@@ -118,10 +127,14 @@ export function handoff(text: string, options: Options, consulta?: string | null
   if (!outbound && (/\b(operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?)\b/.test(clean) ||
     ((requestsPerson || clean.split(" ").length <= 2) && /\b(human[oa]s?|personas?|equipo|alguien)\b/.test(clean)))) return "Pidió atención humana";
   if (!outbound && options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
-  if (consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
+  const orderLink = !outbound && consulta === "armar";
+  if (!orderLink && consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "reprocann" && /\b(reprocan+|repro)\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "datos" && /\b(domicilio|direccion|vivo en|mi calle|mi celular|mi telefono)\b/.test(clean)) return "Consulta reservada";
-  const resto = consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") :
+  const resto = orderLink || (!outbound && consulta === "cupo") ? clean.replace(/\bgramos?\b/g, "") :
+    !outbound && consulta === "pagos" ? clean.replace(/\b(pagar|pagos?|comprobantes?|transferencias?)\b/g, "") :
+    !outbound && consulta === "envios" ? clean.replace(/\benvios?\b/g, "") :
+    consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") :
     !outbound && consulta === "disponibilidad" ? clean.replace(/\b(stock|variedad(?:es)?|cepas?)\b/g, "") : clean;
   if (/\b(pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|variedad(?:es)?|cepas?|geneticas?|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|credencial\w*|clave\w*)\b/.test(resto) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
   return null;

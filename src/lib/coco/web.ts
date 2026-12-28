@@ -3,20 +3,9 @@ import type { CheckoutData } from "@/components/checkout-entrega";
 import type { ItemCarrito } from "@/lib/carrito";
 import { PASO_G, totalCarrito } from "@/lib/carrito";
 import { questionKey } from "./rules";
+import { memberIntent, memberPrompt, memberTopics } from "./portal";
 
-export const memberTopics = [
-  "club",
-  "pedidos",
-  "cupo",
-  "permiso",
-  "cuenta",
-  "pagos",
-  "turnos",
-  "envios",
-  "stock",
-  "armar",
-  "datos",
-] as const;
+export { memberTopics };
 export const adminTopics = [
   "club",
   "resumen",
@@ -38,6 +27,7 @@ export const memberQuery = z.strictObject({ topic: z.enum(memberTopics), expecte
 export type InternalQuery = z.infer<typeof adminQuery>;
 export type MemberQuery = { topic: (typeof memberTopics)[number] };
 export type Draft = {
+  requestedGrams?: number;
   delivery: CheckoutData;
   options: { id: string; nombre: string; stockG: number }[];
   pending: { id: string; grams: number } | null;
@@ -49,19 +39,7 @@ export type Answer = {
   links?: { label: string; href: string }[];
   draft?: Draft;
 };
-export const memberExamples = [
-  "Armar un pedido",
-  "Mis pedidos",
-  "¿Cuánto cupo me queda?",
-  "Stock disponible",
-  "Mi REPROCANN",
-  "Mis comprobantes",
-  "Mi saldo",
-  "Mis turnos",
-  "Envíos",
-  "Horarios y contacto",
-  "Mis datos",
-];
+export const memberExamples = memberTopics.map((topic) => memberPrompt[topic]);
 export const adminExamples = [
   "Resumen del Club",
   "Socios activos",
@@ -102,19 +80,8 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
     if (/\b(socios?|socias?|padron|legajos)\b/.test(q)) return { topic: "socios" };
   } else {
     if (/\b(otr[ao]s?|ajena|legajo|socio|socia|admin|administrador|padron)\b/.test(q)) return null;
-    if (
-      /\b(?:armar|armarme|armame|armas|arma|preparar|prepararme|preparame|preparas|hacer|crear|iniciar|nuevo|empezar)\b.*\bpedido\b|\bpedido nuevo\b|^(?:quiero |puedo )?pedir$/.test(
-        q,
-      )
-    )
-      return { topic: "armar" };
-    if (/\b(repro|permiso|credencial)\b/.test(q) || (previous === "permiso" && /\b(vence|dias|cuanto)\b/.test(q)))
-      return { topic: "permiso" };
-    if (/\b(cupo|tope|limite|cuanto me queda|cuanto puedo pedir|cuanto me falta)\b/.test(q)) return { topic: "cupo" };
-    if (/\b(comprobantes?|pagar|pago|transferencia)\b/.test(q)) return { topic: "pagos" };
-    if (/\b(saldo|cuenta|aportes?|debo|deuda)\b/.test(q)) return { topic: "cuenta" };
-    if (/\b(mis datos|domicilio|direccion|telefono|celu|me mude|cambie de casa)\b/.test(q)) return { topic: "datos" };
-    if (/\b(envios?|entregas?|cobertura|despacho|zona de envio)\b/.test(q)) return { topic: "envios" };
+    const topic = memberIntent(q, previous);
+    if (topic) return { topic };
   }
   if (
     /\b(pedidos?|reservas?|retiros?)\b/.test(q) ||

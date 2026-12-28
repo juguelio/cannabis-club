@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, createRemoteJWKSet, jwtVerify } from "jose";
+import { portalTarget, type PortalTarget } from "./coco/portal";
 
 /**
  * Ingreso con Google (OAuth 2.0 Authorization Code + PKCE).
@@ -52,20 +53,21 @@ export function pkcePair() {
 export const newNonce = () => randomBytes(16).toString("base64url");
 
 /** El estado viaja firmado en una cookie httpOnly: el query string no se puede manipular. */
-export async function sealState(nonce: string, verifier: string) {
-  return new SignJWT({ n: nonce, v: verifier })
+export async function sealState(nonce: string, verifier: string, target?: PortalTarget) {
+  return new SignJWT({ n: nonce, v: verifier, tema: target?.tema, gramos: target?.gramos })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${OAUTH_TTL_SECONDS}s`)
     .sign(secretKey());
 }
 
-export async function openState(token: string): Promise<{ nonce: string; verifier: string } | null> {
+export async function openState(token: string) {
   try {
     const { payload } = await jwtVerify(token, secretKey());
     const nonce = String(payload.n ?? "");
     const verifier = String(payload.v ?? "");
-    return nonce && verifier ? { nonce, verifier } : null;
+    const target = portalTarget({ tema: payload.tema, gramos: payload.gramos });
+    return nonce && verifier ? { nonce, verifier, target } : null;
   } catch {
     return null;
   }

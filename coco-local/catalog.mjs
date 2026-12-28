@@ -1,7 +1,8 @@
 import { formsFor, normalize, phrases, questionKey } from "../src/lib/coco/rules.ts";
 import { publicTopics } from "./socios.mjs";
+import { linkReplies, portalLink } from "./dialogo.mjs";
 
-export const privateCatalog = "Si ya sos socio, podés ver el listado de hoy en tu portal privado. Tocá «Actualizar disponibilidad» para ver los últimos cambios.";
+export const privateCatalog = "Si ya sos socio, entrá con tu cuenta para ver la disponibilidad de hoy.\n" + portalLink("stock");
 export const declined = "Disculpá, de ese tema no puedo hablar por acá. Si querés, podés preguntarme por otra cosa.";
 export const unknown = "Por ahora no tengo información confirmada sobre eso. Si querés, podés hacerme otra pregunta o pedirme hablar con el equipo.";
 export const attachment = "Por acá solo puedo leer mensajes de texto. ¿Me escribís tu consulta, por favor?";
@@ -11,6 +12,7 @@ export const repeated = "Eso es todo lo que tengo confirmado sobre ese tema. Si 
 const base = [
   ["saludo",phrases.saludo[0],"Saluda por el nombre de pila si el número corresponde a un socio verificado."],
   ["cuenta",phrases.cuenta[0],"Explica las opciones de consulta del socio."],
+  ...Object.entries(linkReplies).map(([id,[tema,text]])=>[id,phrases[id][0],text+"\n"+portalLink(tema)]),
   ["pedidos",phrases.pedidos[0],"Resume la cantidad de pedidos activos, confirmados y pendientes de la cuenta."],
   ["disponibilidad",phrases.disponibilidad[0],"Informa solo los nombres de las variedades con stock libre a socios habilitados. Si no se puede verificar el acceso, remite al portal privado."],
   ["reprocann",phrases.reprocann[0],"Informa el estado, la fecha y los días que quedan según la ficha del Club."],

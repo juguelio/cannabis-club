@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getBrandView } from "@/lib/brand-db";
 import { BrandMark } from "@/components/brand-mark";
 import { LoginForm } from "@/components/forms";
+import { memberHome, portalSearch, portalTarget, type PortalParams } from "@/lib/coco/portal";
 import { isGoogleEnabled } from "@/lib/google";
 import { comoSalir, navegadorIntegrado } from "@/lib/navegador-integrado";
 
@@ -25,10 +26,11 @@ const AVISOS: Record<string, string> = {
   otra_cuenta_google: "Ese email ya está vinculado a otra cuenta de Google. Hablá con la secretaría del club.",
 };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; aviso?: string; alta?: string }> }) {
-  const session = await getAnySession();
-  if (session) redirect(session.role === "SOCIO" ? "/portal" : "/");
+export default async function LoginPage({ searchParams }: { searchParams: Promise<PortalParams & { error?: string; aviso?: string; alta?: string }> }) {
   const sp = await searchParams;
+  const target = portalTarget(sp);
+  const session = await getAnySession();
+  if (session) redirect(session.role === "SOCIO" ? memberHome(target) : "/");
   const clave = sp.error ?? sp.aviso ?? "";
   const nota = AVISOS[clave] ?? null;
   const view = await getBrandView();
@@ -40,11 +42,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const ua = h.get("user-agent") ?? "";
   const wv = navegadorIntegrado(ua);
   const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "republicacannabis.com.ar").split(",")[0].trim();
+  const loginUrl = `https://${host}/login` + portalSearch(target);
   const webview = wv.integrado
     ? {
         app: wv.app ?? "otra aplicación",
-        ...comoSalir(/iPhone|iPad|iPod/i.test(ua), `https://${host}/login`),
-        url: `https://${host}/login`,
+        ...comoSalir(/iPhone|iPad|iPod/i.test(ua), loginUrl),
+        url: loginUrl,
       }
     : null;
 
@@ -94,7 +97,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               {nota}
             </div>
           ) : null}
-          <LoginForm google={isGoogleEnabled()} webview={webview} />
+          <LoginForm google={isGoogleEnabled()} webview={webview} target={target} />
         </div>
       </main>
     </div>

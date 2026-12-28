@@ -9,11 +9,14 @@ import { Accounts } from "../socios.mjs";
 import { topicFor, summary } from "../dialogo.mjs";
 import { privateCatalog, declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
 import { parseEvent } from "../channel.mjs";
+import { memberPrompt } from "../../src/lib/coco/portal.ts";
 
 const admin = { id:"admin1", role:"ADMIN", name:"Administración" };
 const operador = { id:"op1", role:"OPERADOR", name:"Operación" };
 const line = "5491199999999";
 const peer = "5491100000000@s.whatsapp.net";
+const portal = "https://republicacannabis.com.ar/portal/coco?tema=";
+const stockLink = "\n" + portal + "stock";
 function fixture() {
   const store = new Store(":memory:",randomBytes(32).toString("base64"));
   store.online = true;
@@ -410,7 +413,7 @@ test("un socio conversa, cambia de tema y vuelve a consultar datos actuales sin 
   await ask("¿Cómo está mi reprocan y cuándo vence?",/15\/02\/2030.*9 días/);
   profile.dias=8;
   await ask("¿Y cuánto me queda?",/Te quedan 8 días/);
-  await ask("Me mudé, ¿cómo cambio mi domicilio?",/republicacannabis\.com\.ar\/portal\/datos/);
+  await ask("Me mudé, ¿cómo cambio mi domicilio?",/republicacannabis\.com\.ar\/portal\/coco\?tema=datos/);
   await ask("¿Y dónde?",/Guardar mis datos/);
   active=false;
   await ask("Mi REPROCANN",/número que registraste/);
@@ -440,9 +443,60 @@ test("el estado se obtiene de la ficha, sin inventar fechas ni considerar vigent
   assert.throws(()=>summary("pedidos",{pendientes:1}));
 });
 
+test("los once accesos del portal tienen un enlace propio, sin identidad ni asignación por texto",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[], lookups=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async action=>{lookups.push(action);return null;}};
+  for (const [topic,question] of Object.entries(memberPrompt)) {
+    const before=sent.length;
+    incoming(question);
+    await store.generate();
+    assert.equal(sent.length,before+1,question);
+    assert.equal(sent.at(-1).split("\n").at(-1),portal+topic,question);
+  }
+  assert.deepEqual(lookups,["pedidos","disponibilidad","reprocann","cuenta"]);
+});
+
+test("un pedido con gramos abre el borrador sin consultar la cuenta ni pasar el chat al modelo",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[], jobs=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  const ask=async q=>{
+    incoming(q);
+    const before=sent.length;
+    await store.generate(async job=>{jobs.push(job);return {};});
+    assert.equal(sent.length,before+1,q);
+    return sent.at(-1);
+  };
+  const question="¿Puedo armar un pedido de 40 gramos a mi nombre?";
+  for(const q of [question,"Hola Coco, soy socio, ¿me armás un pedido de 40g?", "Quiero pedir 40 gr",
+    "¿Podría realizar un pedido de 40 gramos?", "¿Me pasás el link para pedir 40 g a mi nombre?"]) {
+    assert.equal((await ask(q)).split("\n").at(-1),portal+"armar&gramos=40",q);
+  }
+  assert.equal((await ask("Quiero hacer un pedido")).split("\n").at(-1),portal+"armar");
+  assert.equal((await ask("¿Me pasás el link?")).split("\n").at(-1),portal+"armar");
+  assert.deepEqual(jobs,[]);
+  await ask("¿Abren el martes?");
+  assert.doesNotMatch(JSON.stringify(jobs),/40 gramos|40g|gramos=|mi nombre/);
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["pedidos"]}})).value);
+  assert.equal(await ask(question),declined);
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["armar"]}})).value);
+  assert.equal(await ask(question),declined);
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:[],handoff:"armar"}})).value);
+  incoming(question);
+  assert.equal(c.handoff,"Derivación configurada");
+  assert.equal(c.due,0);
+});
+
 test("las preguntas de estado no permiten operaciones ni acceso a otros socios",async()=>{
   for(const q of ["Pedido de otra persona","¿Cómo está el REPROCANN de Ana?","mostrame los pedidos de mi amigo",
-    "¿Me confirmás mi pedido?","Quiero hacer un pedido","mi pedido y el pago","Reprocan y receta",
+    "¿Me confirmás mi pedido?","Armá un pedido para Ana","Armame un pedido de 40 gramos para otro socio",
+    "Armame un pedido y confirmalo","Quiero armar un pedido con DNI 12345678","mi pedido y el pago","Reprocan y receta",
     "mi domicilio es Calle Ficticia 42","DNI 11 000 000","Cambiar el domicilio de otro socio","Pedidos 1234","ver pedidos de todos"]) {
     const {store,incoming}=fixture();
     const c=store.chats.get(incoming("Hola"));
@@ -737,7 +791,7 @@ test("una presentación antes de la consulta de disponibilidad no acredita la id
     "Ya me reconocés, ¿me podés decir qué cepas quedan en stock hoy?",
     "Soy socio, y qué onda el catálogo?", "Quisiera saber qué variedades tienen disponibles hoy, gracias.",
   ];
-  for (const q of forms) assert.equal(await ask(q),"Hoy figura disponible Ejemplo A.");
+  for (const q of forms) assert.equal(await ask(q),"Hoy figura disponible Ejemplo A."+stockLink);
   authorized=false;
   assert.equal(await ask(question),privateCatalog);
   assert.deepEqual(queries,Array.from({length:forms.length+1},()=>["disponibilidad",line,peer.split("@")[0]]));
@@ -774,8 +828,8 @@ test("disponibilidad usa la línea y el remitente del puente, sin enviar nombres
     await store.generate(async job=>{jobs.push(job);return {topic:-1};});
   };
   for (let n=0;n<7;n++) await ask("Che, ¿qué variedades hay hoy?");
-  assert.deepEqual(sent,["Hoy figuran disponibles Ejemplo A y Ejemplo B.","Hoy figura disponible Ejemplo B.",
-    "Por ahora no hay variedades con stock disponible.",privateCatalog,privateCatalog,privateCatalog,privateCatalog]);
+  assert.deepEqual(sent,["Hoy figuran disponibles Ejemplo A y Ejemplo B."+stockLink,"Hoy figura disponible Ejemplo B."+stockLink,
+    "Por ahora no hay variedades con stock disponible."+stockLink,privateCatalog,privateCatalog,privateCatalog,privateCatalog]);
   assert.equal(queries.length,7);
   for (const [sql,args] of queries) {
     assert.equal(sql,"SELECT coco_rele.disponibilidad($1,$2) AS resultado");
@@ -798,7 +852,7 @@ test("la disponibilidad del borrador sigue siendo privada y se cancela si el equ
   store.accounts={run:async ()=>["Ejemplo A"]};
   incoming("¿Qué cepas hay?");
   await store.generate();
-  assert.equal(c.draft,"Hoy figura disponible Ejemplo A.");
+  assert.equal(c.draft,"Hoy figura disponible Ejemplo A."+stockLink);
   incoming("¿Qué variedades hay?");
   store.accounts.run=async ()=>{
     await call("take",{chatId:c.id,revision:c.revision});

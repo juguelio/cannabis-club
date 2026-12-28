@@ -7,8 +7,7 @@ import { OAUTH_COOKIE, exchangeAndVerify, googleConfig, openState } from "@/lib/
 import { baseUrlDelFlujo, origenDelPedido } from "@/lib/google-base";
 import { crearSesionSolicitud } from "@/lib/onboarding";
 import { MAX_ALTAS_POR_IP_24H, decideGoogleLogin, pendingDefaults } from "@/lib/google-rules";
-
-const destino = (role: string) => (role === "SOCIO" ? "/portal" : "/");
+import { memberHome, portalSearch } from "@/lib/coco/portal";
 
 /** Lee una cookie del pedido sin depender del store mutable de Next. */
 function leerCookie(header: string | null, nombre: string): string | null {
@@ -37,7 +36,8 @@ export async function GET(req: Request) {
   // dejó el navegador está en este host. Antes salía siempre de `APP_BASE_URL`, y quien entraba por otro
   // host (el dominio de Vercel, `www.`) volvía a un sitio donde esa cookie no existía: «el intento venció».
   const origin = baseUrlDelFlujo(origenDelPedido(url, req.headers), process.env.APP_BASE_URL);
-  const volver = (qs: string) => alLogin(origin, qs);
+  let search = "";
+  const volver = (qs: string) => alLogin(origin, qs + search);
 
   const cfg = googleConfig();
   if (!cfg) return volver("error=google_no_configurado");
@@ -49,6 +49,7 @@ export async function GET(req: Request) {
   const state = await openState(sealed);
   if (!state) return volver("error=google_estado");
   if (url.searchParams.get("state") !== state.nonce) return volver("error=google_estado");
+  search = portalSearch(state.target).replace("?", "&");
   if (url.searchParams.get("error")) return volver("error=google_cancelado");
 
   const code = url.searchParams.get("code");
@@ -127,5 +128,5 @@ export async function GET(req: Request) {
     { id: user!.id, email: user!.email, name: user!.name, role: user!.role as "ADMIN" | "OPERADOR" | "SOCIO", memberId: user!.memberId, mustChangePassword: user!.mustChangePassword },
     user!.tokenVersion,
   );
-  return NextResponse.redirect(`${origin}${destino(user!.role)}`, 302);
+  return NextResponse.redirect(origin + (user!.role === "SOCIO" ? memberHome(state.target) : "/"), 302);
 }

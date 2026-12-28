@@ -3,6 +3,7 @@ import { jwtVerify } from "jose";
 import { apuntaAProduccion } from "@/lib/db-fingerprint";
 import { permite, seccionDeRuta } from "@/lib/roles";
 import { codigoDeRedireccion, destinoCanonico } from "@/lib/dominio-canonico";
+import { portalSearch, portalTarget } from "@/lib/coco/portal";
 
 /**
  * Corta el paso antes de renderizar: un socio no debe ni entrar a la consola del club
@@ -92,9 +93,11 @@ export async function proxy(req: NextRequest) {
   if (!role) {
     // Sin sesión, la raíz es la portada pública (si el club la apagó, /sitio manda al ingreso).
     if (pathname === "/") return NextResponse.redirect(new URL("/sitio", req.url));
+    const search = pathname === "/portal/coco" || pathname === "/portal/clave"
+      ? portalSearch(portalTarget(req.nextUrl.searchParams)) : "";
     return isApi
       ? NextResponse.json({ error: "UNAUTHORIZED", message: "Sesión requerida" }, { status: 401 })
-      : NextResponse.redirect(new URL("/login", req.url));
+      : NextResponse.redirect(new URL("/login" + search, req.url));
   }
 
   // El socio también puede cambiar su propia clave: es su cuenta, no una acción de staff.

@@ -25,6 +25,7 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
   const [attempt] = useState(() => crypto.randomUUID());
   const { options, delivery: data, pending } = draft;
   const total = totalCarrito(items);
+  const goal = initial.requestedGrams;
   const available = data.productos.some((p) => p.libre > 0);
   const names = Object.fromEntries(options.map((v) => [v.id, v.nombre]));
   const reason = items.length ? draftError(items, draft) : null;
@@ -92,6 +93,18 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
             </div>
           </div>
           <div className="cw-options">
+            {goal && (
+              <div className="note" role="status">
+                <span>
+                  Querés preparar {goal} g.{" "}
+                  {goal > data.tope ? "Supera el máximo disponible para este pedido. Elegí una cantidad menor."
+                    : goal % PASO_G ? "Elegí una cantidad en múltiplos de " + PASO_G + " g."
+                    : total === goal ? "Llegaste a esa cantidad."
+                    : total < goal ? "Te faltan " + (goal - total) + " g."
+                    : "Elegiste " + (total - goal) + " g de más."}
+                </span>
+              </div>
+            )}
             {pending && (
               <div className="note note-warn">
                 <span>

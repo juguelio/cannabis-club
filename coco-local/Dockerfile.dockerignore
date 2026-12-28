@@ -6,4 +6,5 @@
 !src/lib
 !src/lib/coco
 !src/lib/coco/rules.ts
+!src/lib/coco/portal.ts
 !src/lib/variedad-rules.ts
