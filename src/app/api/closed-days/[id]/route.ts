@@ -1,11 +1,12 @@
 import { requireUser } from "@/lib/auth";
+import { ROLES_AGENDA } from "@/lib/roles";
 import { fail, json } from "@/lib/http";
 import { prisma } from "@/lib/db";
 import { notFound } from "@/lib/errors";
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireUser(["ADMIN"]);
+    const session = await requireUser(ROLES_AGENDA);
     const { id } = await ctx.params;
     const day = await prisma.closedDay.findUnique({ where: { id } });
     if (!day) throw notFound("Día cerrado inexistente");

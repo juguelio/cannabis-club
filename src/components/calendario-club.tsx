@@ -37,6 +37,7 @@ export function CalendarioClub({
   hoy,
   ancla: anclaInicial,
   cerrados,
+  puedeEditar,
 }: {
   inicial: Dia[];
   desde: string;
@@ -45,6 +46,8 @@ export function CalendarioClub({
   /** Día con el que abre la grilla: viene del servidor (`?fecha=`), no siempre `hoy`. */
   ancla?: string;
   cerrados: Cerrado[];
+  /** Sólo administración y operación cierran o reabren días; el mostrador ve el estado y no los botones. */
+  puedeEditar: boolean;
 }) {
   const router = useRouter();
   const [vista, setVista] = useState<"semana" | "mes">("semana");
@@ -261,11 +264,13 @@ export function CalendarioClub({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {cerradoDelDia ? (
-              <button className="btn btn-secondary btn-sm" disabled={cargando} onClick={() => reabrirDia(cerradoDelDia.id)}>Reabrir el día</button>
-            ) : (
-              <button className="btn btn-quiet btn-sm" disabled={cargando} onClick={cerrarDia}>Cerrar el día</button>
-            )}
+            {puedeEditar ? (
+              cerradoDelDia ? (
+                <button className="btn btn-secondary btn-sm" disabled={cargando} onClick={() => reabrirDia(cerradoDelDia.id)}>Reabrir el día</button>
+              ) : (
+                <button className="btn btn-quiet btn-sm" disabled={cargando} onClick={cerrarDia}>Cerrar el día</button>
+              )
+            ) : null}
             <button className="btn btn-sm" onClick={() => router.push(`/turnos?date=${seleccion}`)}>Abrir en Turnos</button>
           </div>
         </div>

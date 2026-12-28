@@ -6,6 +6,7 @@ import { ScheduleEditor } from "@/components/schedule-editor";
 import { CalendarioClub } from "@/components/calendario-club";
 import { rangeBoard } from "@/lib/appointments-db";
 import { dayKeyOf, gridDays } from "@/lib/appointments";
+import { puedeEditarAgenda } from "@/lib/roles";
 
 export const metadata = { title: "Calendario" };
 
@@ -27,6 +28,10 @@ export default async function CalendarioPage({ searchParams }: { searchParams: P
     prisma.scheduleRule.findMany({ orderBy: [{ weekday: "asc" }, { startMin: "asc" }] }),
     prisma.closedDay.findMany({ orderBy: { date: "asc" } }),
   ]);
+
+  // El calendario lo ve todo el equipo, pero sólo administración y operación editan la agenda: la
+  // cuenta del club es OPERADOR y antes las rutas le respondían 403 con el botón a la vista.
+  const puedeEditar = puedeEditarAgenda(session.role);
 
   // Huella barata de la configuración que dibuja la grilla: si cambia, la clave remonta el cliente.
   const version = [
@@ -51,25 +56,28 @@ export default async function CalendarioPage({ searchParams }: { searchParams: P
         hasta={keys[keys.length - 1]}
         hoy={hoy}
         cerrados={closed.map((c) => ({ id: c.id, date: c.date.toISOString().slice(0, 10), reason: c.reason }))}
+        puedeEditar={puedeEditar}
       />
 
-      <details className="card card-pad" style={{ marginTop: 16 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 650 }}>Franjas de atención y cupos</summary>
-        <div style={{ marginTop: 12 }}>
-          <ScheduleEditor
-            rules={rules.map((r) => ({
-              id: r.id,
-              weekday: r.weekday,
-              startMin: r.startMin,
-              endMin: r.endMin,
-              slotMin: r.slotMin,
-              capacity: r.capacity,
-              active: r.active,
-            }))}
-            closed={[]}
-          />
-        </div>
-      </details>
+      {puedeEditar ? (
+        <details className="card card-pad" style={{ marginTop: 16 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 650 }}>Franjas de atención y cupos</summary>
+          <div style={{ marginTop: 12 }}>
+            <ScheduleEditor
+              rules={rules.map((r) => ({
+                id: r.id,
+                weekday: r.weekday,
+                startMin: r.startMin,
+                endMin: r.endMin,
+                slotMin: r.slotMin,
+                capacity: r.capacity,
+                active: r.active,
+              }))}
+              closed={closed.map((c) => ({ id: c.id, date: c.date.toISOString().slice(0, 10), reason: c.reason }))}
+            />
+          </div>
+        </details>
+      ) : null}
     </>
   );
 }

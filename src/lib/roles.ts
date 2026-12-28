@@ -15,6 +15,18 @@ export type Rol = "ADMIN" | "OPERADOR" | "DISPENSADOR" | "SOCIO";
  */
 export const ROLES_EQUIPO: Rol[] = ["ADMIN", "OPERADOR", "DISPENSADOR"];
 
+/**
+ * Agenda del club: franjas, cupos y días cerrados. La editan administración y operación — la cuenta
+ * del club es OPERADOR y el calendario es una pantalla de operación, no de configuración —; el
+ * mostrador ve el calendario y los días cerrados, pero no los modifica.
+ */
+export const ROLES_AGENDA: Rol[] = ["ADMIN", "OPERADOR"];
+
+/** ¿Este rol puede editar la agenda (franjas y días cerrados)? El menú, la pantalla y la API usan esto. */
+export function puedeEditarAgenda(role: string | null | undefined): boolean {
+  return (ROLES_AGENDA as string[]).includes(role ?? "");
+}
+
 export const SECCIONES = [
   "panel",
   "pedidos",

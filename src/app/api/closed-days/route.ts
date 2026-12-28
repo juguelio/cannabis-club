@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { ROLES_AGENDA } from "@/lib/roles";
 import { fail, json } from "@/lib/http";
 import { prisma } from "@/lib/db";
 import { conflict } from "@/lib/errors";
@@ -11,7 +12,7 @@ const Body = z.object({
 
 export async function POST(req: Request) {
   try {
-    const session = await requireUser(["ADMIN"]);
+    const session = await requireUser(ROLES_AGENDA);
     const body = Body.parse(await req.json());
     const date = new Date(`${body.date}T00:00:00.000Z`);
     const exists = await prisma.closedDay.findUnique({ where: { date } });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { ROLES_AGENDA } from "@/lib/roles";
 import { fail, json } from "@/lib/http";
 import { prisma } from "@/lib/db";
 import { badRequest, conflict, notFound } from "@/lib/errors";
@@ -20,7 +21,7 @@ const Body = z.object({
  */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireUser(["ADMIN"]);
+    const session = await requireUser(ROLES_AGENDA);
     const { id } = await ctx.params;
     const body = Body.parse(await req.json());
     const exists = await prisma.scheduleRule.findUnique({ where: { id } });
