@@ -12,6 +12,7 @@ import { aEnviar, totalCarrito, type ItemCarrito } from "@/lib/carrito";
 import { useCarrito } from "@/lib/carrito-cliente";
 import { componerDireccion } from "@/lib/direccion";
 import { PasosPedido } from "@/components/checkout-pasos";
+import { CocoMascot } from "@/components/coco/mascot";
 
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
@@ -260,7 +261,9 @@ export function CheckoutEntrega({
       {assisted && <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={assisted.back}>Volver al borrador de Coco</button>}
       <PasosPedido actual={1} />
 
-      <div className="checkout-head">
+      <div className={assisted ? "checkout-head co-delivery" : "checkout-head"}>
+        {assisted && <CocoMascot action={busy ? "busca" : error ? "ayuda" : reviewed ? "listo" :
+          entregaLista ? "revisar" : modo === "RETIRO" ? "turnos" : "envios"} />}
         <h1 className="checkout-title">¿Cómo lo recibís?</h1>
         <p className="checkout-sub">
           {items.map((i) => `${nombreDe[i.strainId] ?? "Variedad"} ${g(i.gramos)}`).join(" · ")}

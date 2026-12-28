@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Bot, Minus, Plus, ShoppingBasket } from "lucide-react";
+import { ArrowLeft, ArrowRight, Minus, Plus, ShoppingBasket } from "lucide-react";
+import { CocoMascot, useCocoMotion } from "./mascot";
 import { api, errMsg } from "@/lib/client";
 import { gramosDe, moverItem, PASO_G, quitarItem, totalCarrito, type ItemCarrito } from "@/lib/carrito";
 import { type Draft, type Answer, draftError } from "@/lib/coco/web";
@@ -13,6 +14,7 @@ const money = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS
 
 export function AssistedOrder({ initial, memberId, close }: Props) {
   const [draft, setDraft] = useState(initial);
+  const [motion, play] = useCocoMotion("armar");
   const [items, setItems] = useState<ItemCarrito[]>([]);
   const [delivery, setDelivery] = useState(false);
   useEffect(() => {
@@ -64,6 +66,7 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
       />
     );
   const change = (id: string, delta: number) => {
+    play(delta > 0 ? "sumar" : "quitar");
     setError("");
     setItems(moverItem(items, id, delta, data.tope));
   };
@@ -82,9 +85,7 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
       <div className="cw-order">
         <section className="panel">
           <div className="cw-heading">
-            <span className="cw-mark">
-              <Bot />
-            </span>
+            <CocoMascot action={checking ? "busca" : error || reason ? "ayuda" : motion.action} run={motion.run} />
             <div>
               <h1>Armemos tu pedido</h1>
               <p>Podés elegir hasta {data.tope.toLocaleString("es-AR")} g en este momento.</p>
@@ -161,6 +162,7 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
               <button
                 disabled={checking}
                 onClick={() => {
+                  play("quitar");
                   setItems(quitarItem(items, i.strainId));
                   setError("");
                 }}
