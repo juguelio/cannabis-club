@@ -331,6 +331,8 @@ model PaymentProof {
   reviewedById String?
   reviewedAt   DateTime?
   motivo       String?
+  /// Si no se pudo repetir un pedido vencido, queda en Aportes sin comprometer stock.
+  motivoSinReserva String?
   createdAt    DateTime           @default(now())
 
   @@index([pickupId, createdAt])
@@ -827,6 +829,10 @@ model Appointment {
 /// con el mismo chequeo de REPROCANN y topes que una entrega de mostrador.
 model PickupRequest {
   id                    String         @id @default(cuid())
+  /// Sólo el titular del pago puede reemplazar al titular vencido, una única vez.
+  reemplazaId           String?        @unique
+  reemplaza             PickupRequest? @relation("Repeticion", fields: [reemplazaId], references: [id], onDelete: Restrict)
+  reemplazo             PickupRequest? @relation("Repeticion")
   pagoComunId           String?
   pagoComun             PickupRequest? @relation("PaquetesPago", fields: [pagoComunId], references: [id], onDelete: Restrict)
   paquetes              PickupRequest[] @relation("PaquetesPago")

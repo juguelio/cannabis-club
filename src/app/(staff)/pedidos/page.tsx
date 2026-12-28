@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth";
 import { Note, PageHead } from "@/components/ui";
 import { tableroPedidos } from "@/lib/tablero-pedidos-server";
 import { TableroPedidos } from "@/components/tablero-pedidos";
+import { AvisoComprobantesSinReserva } from "@/components/aviso-comprobantes-sin-reserva";
 import { resumenRevision } from "@/lib/pedidos-revision";
 
 export const metadata = { title: "Pedidos" };
@@ -45,6 +46,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
             .join(" · ")
         }
       />
+      <AvisoComprobantesSinReserva rol={session.role} />
       {revision.comprobantes > 0 && revision.primeroId ? (
         <div style={{ marginBottom: 14 }}>
           <Note tone="warn" icon={Clock}>

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { pedidoDelSocio } from "@/lib/pedido-socio";
 import { faltaComprobante } from "@/lib/pedidos-estado";
 import { PasosPedido } from "@/components/checkout-pasos";
+import { AvisoSinReserva } from "@/components/comprobante-pago";
 import { esSucursal } from "@/lib/entrega";
 
 export const metadata = { title: "Pedido hecho" };
@@ -31,6 +32,15 @@ export default async function ListoPage({ params }: { params: Promise<{ id: stri
 
   // Sin comprobante no hay nada que festejar: se lo devuelve a subirlo.
   if (faltaComprobante(pedido.pago)) redirect(`/portal/pedido/pago/${pedido.id}`);
+  if (pedido.motivoSinReserva) {
+    return (
+      <div className="checkout-paso">
+        <h1 className="checkout-title">Comprobante recibido</h1>
+        <AvisoSinReserva motivo={pedido.motivoSinReserva} aprobado={pedido.pago === "APROBADO"} />
+        <Link href="/portal#mis-pedidos" className="btn btn-quiet">Ver mis pedidos</Link>
+      </div>
+    );
+  }
 
   // El `.ics` sólo tiene sentido con un turno: un envío no tiene hora.
   const conTurno = await prisma.pickupRequest
@@ -51,6 +61,8 @@ export default async function ListoPage({ params }: { params: Promise<{ id: stri
         <p className="checkout-sub">
           {aprobado
             ? `El club revisó el comprobante de ${MONEY.format(pedido.total)}${pedido.cuando ? `. Queda reservado para ${pedido.cuando}` : ""}.`
+            : pedido.repetido && pedido.status === "SOLICITADA"
+            ? "Volvimos a reservar tu pedido. El club va a revisar el comprobante que enviaste. No vuelvas a transferir."
             : `Lo revisa una persona del club y te avisa cuando lo aprueba. Son ${MONEY.format(pedido.total)}, transferidos con el comprobante que subiste.`}
         </p>
       </div>

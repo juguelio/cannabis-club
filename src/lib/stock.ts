@@ -72,3 +72,29 @@ export async function availableStock(tx: Tx = prisma): Promise<number> {
   `;
   return r2(rows[0]?.balance);
 }
+
+/** Mismo saldo libre para mostrar en el catálogo y para validar dentro de una reserva. */
+export async function stockPorVariedad(tx: Tx) {
+  const saldos = await tx.$queryRaw<{ strainId: string; grams: unknown }[]>`
+    WITH fisico AS (
+      SELECT b."strainId", SUM(CASE WHEN m.type IN ('INGRESO','AJUSTE_POSITIVO','DISPENSACION_REVERSA')
+        THEN m.grams ELSE -m.grams END) AS gramos
+      FROM "StockMovement" m JOIN "Batch" b ON b.id = m."batchId"
+      WHERE b.stage = 'DISPONIBLE'
+      GROUP BY b."strainId"
+    ), abiertos AS (
+      SELECT id, grams FROM "PickupRequest" WHERE status IN ('SOLICITADA','CONFIRMADA')
+    ), reservado AS (
+      SELECT i."strainId", SUM(i.grams) AS gramos FROM "PickupItem" i
+      JOIN abiertos a ON a.id = i."pickupId" WHERE i."dispensationId" IS NULL
+      GROUP BY i."strainId"
+    ), libre AS (
+      -- El basket descuenta también los pedidos históricos sin detalle de variedades.
+      SELECT COALESCE((SELECT SUM(gramos) FROM fisico), 0)
+           - COALESCE((SELECT SUM(grams) FROM abiertos), 0) AS gramos
+    )
+    SELECT f."strainId", GREATEST(0, LEAST(f.gramos - COALESCE(r.gramos, 0), libre.gramos)) AS grams
+    FROM fisico f LEFT JOIN reservado r USING ("strainId") CROSS JOIN libre
+  `;
+  return new Map(saldos.map((r) => [r.strainId, Number(r.grams ?? 0)]));
+}

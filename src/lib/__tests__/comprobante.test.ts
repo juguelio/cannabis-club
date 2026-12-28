@@ -80,7 +80,15 @@ describe("puedeSubirComprobante", () => {
     if (r.ok) expect(r.tardio).toBe(true);
   });
 
-  it("si el pedido venció y ya tiene comprobante, no se apila otro", () => {
+  it("al volver a pedir se puede corregir un rechazo pero nunca duplicar una prueba en revisión o aprobada", () => {
+    const repetir = (estadoPago: "RECHAZADO" | "EN_REVISION" | "APROBADO") =>
+      puedeSubirComprobante({ pickupStatus: "VENCIDA", estadoPago, repetir: true });
+    expect(repetir("RECHAZADO")).toEqual({ ok: true, tardio: true });
+    expect(repetir("EN_REVISION").ok).toBe(false);
+    expect(repetir("APROBADO").ok).toBe(false);
+  });
+
+  it("sin volver a pedir no se apila otro comprobante en una reserva vencida", () => {
     for (const estadoPago of ["EN_REVISION", "APROBADO", "RECHAZADO"] as const) {
       const r = con("VENCIDA", estadoPago);
       expect(r.ok).toBe(false);

@@ -60,9 +60,9 @@ describe("comprobante", () => {
 });
 
 describe("pedido vencido según el pago", () => {
-  it("vencido sin comprobante dice que puede subirlo si ya transfirió", () => {
+  it("vencido sin comprobante explica el plazo y no presupone que no transfirió", () => {
     const e = estadoPedido("VENCIDA", "ENVIO", "PENDIENTE");
-    expect(e.label).toBe("Venció sin pagar");
+    expect(e.label).toBe("Reserva vencida");
     expect(e.nota).toContain("comprobante");
   });
 

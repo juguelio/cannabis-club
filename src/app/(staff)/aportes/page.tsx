@@ -39,6 +39,7 @@ export default async function AportesPage({ searchParams }: { searchParams: Prom
         status: true,
         montoArs: true,
         motivo: true,
+        motivoSinReserva: true,
         reviewedAt: true,
         pickup: { select: { grams: true, member: { select: { legajo: true, firstName: true, lastName: true } } } },
       },
@@ -55,6 +56,7 @@ export default async function AportesPage({ searchParams }: { searchParams: Prom
     pickupId: c.pickupId,
     montoArs: c.montoArs,
     referencia: c.referencia,
+    motivoSinReserva: c.motivoSinReserva,
     mime: c.mime,
     size: c.size,
     status: c.status,
@@ -80,7 +82,7 @@ export default async function AportesPage({ searchParams }: { searchParams: Prom
     <>
       <PageHead
         title="Aportes"
-        subtitle="El socio transfiere el aporte de cultivo y sube el comprobante. Acá se mira y se decide: aprobar confirma el pedido."
+        subtitle="Revisá las transferencias del club. Aprobar confirma los pedidos activos. Si la reserva venció, coordiná con el socio cómo seguir."
       />
 
       {!hayCobro ? (
@@ -217,6 +219,7 @@ export default async function AportesPage({ searchParams }: { searchParams: Prom
                     <Chip tone={d.status === "APROBADO" ? "ok" : "danger"}>
                       {d.status === "APROBADO" ? "Aprobado" : "Rechazado"}
                     </Chip>
+                    {d.motivoSinReserva && <div className="cell-meta">Sin reserva · {d.motivoSinReserva}</div>}
                     {d.status === "RECHAZADO" && d.motivo ? <div className="cell-meta">{d.motivo}</div> : null}
                   </td>
                 </tr>

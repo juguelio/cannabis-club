@@ -1,11 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { DIAS_SIN_RETIRAR, MINUTOS_SIN_COMPROBANTE, vencimiento } from "../pedido-vencimiento";
+import { DIAS_SIN_RETIRAR, MINUTOS_SIN_COMPROBANTE, permiteRepetir, plazoComprobante, vencimiento } from "../pedido-vencimiento";
 
 const base = { status: "SOLICITADA", pago: "PENDIENTE" as const, minutos: 0, enTraslado: false };
 const horas = (h: number) => h * 60;
 const dias = (d: number) => d * 24 * 60;
 
 describe("vencimiento de pedidos", () => {
+  it("el reloj del portal usa el mismo plazo que el servidor y arranca de nuevo al rechazar", () => {
+    const creado = new Date("2026-12-28T13:53:50Z");
+    const ultimo = { createdAt: new Date("2026-12-28T13:55:00Z"), reviewedAt: new Date("2026-12-28T15:00:00Z") };
+    expect(plazoComprobante(creado, null, false)).toBe(Date.parse("2026-12-28T14:08:50Z"));
+    expect(plazoComprobante(creado, { ...ultimo, status: "RECHAZADO" }, false)).toBe(Date.parse("2026-12-28T15:15:00Z"));
+    expect(plazoComprobante(creado, { ...ultimo, status: "APROBADO" }, false)).toBeNull();
+    expect(plazoComprobante(creado, { ...ultimo, status: "EN_REVISION" }, false)).toBeNull();
+    expect(plazoComprobante(creado, null, true)).toBeNull();
+  });
+
+  it("sólo se repite una reserva vencida que aún necesita comprobante", () => {
+    expect(permiteRepetir("VENCIDA", "PENDIENTE", false)).toBe(true);
+    expect(permiteRepetir("VENCIDA", "RECHAZADO", false)).toBe(true);
+    expect(permiteRepetir("VENCIDA", "PENDIENTE", true)).toBe(false);
+    for (const status of ["RETIRADA", "CANCELADA", "CONFIRMADA", "SOLICITADA"])
+      expect(permiteRepetir(status, "PENDIENTE", false)).toBe(false);
+    for (const pago of ["EN_REVISION", "APROBADO"]) expect(permiteRepetir("VENCIDA", pago, false)).toBe(false);
+  });
   it("recién hecho no vence", () => {
     expect(vencimiento(base).vence).toBe(false);
   });

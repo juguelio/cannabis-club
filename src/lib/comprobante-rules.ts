@@ -76,29 +76,29 @@ export function estadoDePago(comprobantes: ComprobanteMin[]): EstadoPago {
  * - Con uno en revisión tampoco: primero el club contesta, si no se apilan fotos sin resolver.
  * - Rechazado sí: el socio corrige y sube el bueno.
  * - Pedido cancelado o ya retirado: no.
- * - Pedido **vencido sin comprobante**: sí, como comprobante tardío (`tardio: true`). El pedido sigue
- *   vencido; la prueba entra a revisión para que el club decida qué hacer.
+ * - Pedido vencido sin comprobante: la reserva original queda vencida. Al volver a pedir
+ *   también se admite corregir una prueba que el club rechazó.
  */
 export function puedeSubirComprobante(params: {
   pickupStatus: "SOLICITADA" | "CONFIRMADA" | "RETIRADA" | "VENCIDA" | "CANCELADA";
   estadoPago: EstadoPago;
+  repetir?: boolean;
 }): { ok: true; tardio?: boolean } | { ok: false; codigo: string; mensaje: string } {
-  // Vencido sin comprobante: el socio que ya transfirió tiene que poder probarlo. El pedido sigue vencido
-  // (el stock y el turno ya se liberaron), pero el comprobante entra a revisión y decide el club.
-  // Pasó el 28/12 con el legajo 13: pagó a las 11:19 y el pedido había vencido a las 11:13.
+  // Corregir un comprobante rechazado fuera de plazo requiere solicitar el pedido de nuevo.
   if (params.pickupStatus === "VENCIDA") {
-    if (params.estadoPago === "PENDIENTE") return { ok: true, tardio: true };
+    if (params.estadoPago === "PENDIENTE" || (params.repetir && params.estadoPago === "RECHAZADO"))
+      return { ok: true, tardio: true };
     return {
       ok: false,
       codigo: "PEDIDO_CERRADO",
-      mensaje: "Ese pedido ya venció y tiene un comprobante: el club lo revisó y no hay otro para agregar.",
+      mensaje: "Este pedido ya tiene un comprobante. Revisá el resultado en Mis pedidos. No vuelvas a transferir.",
     };
   }
   if (params.pickupStatus === "CANCELADA" || params.pickupStatus === "RETIRADA")
     return {
       ok: false,
       codigo: "PEDIDO_CERRADO",
-      mensaje: "Ese pedido ya está cerrado: no se le puede agregar un comprobante.",
+      mensaje: "El pedido ya está cerrado. Si ya transferiste, comunicate con el club. No vuelvas a transferir.",
     };
   if (params.estadoPago === "APROBADO")
     return { ok: false, codigo: "PAGO_YA_APROBADO", mensaje: "El club ya aprobó el comprobante de este pedido." };

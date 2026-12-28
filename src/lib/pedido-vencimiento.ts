@@ -20,13 +20,35 @@
 export const MINUTOS_SIN_COMPROBANTE = 15;
 export const DIAS_SIN_RETIRAR = 7;
 
+type Ultimo = { status: "RECHAZADO" | "APROBADO" | "EN_REVISION"; createdAt: Date; reviewedAt: Date | null };
+
+/** La fecha del rechazo es la decisión del club, que puede ser horas después de la carga. */
+export function inicioPlazo(creado: Date, ultimo?: Ultimo | null) {
+  return ultimo?.status === "RECHAZADO" ? ultimo.reviewedAt ?? ultimo.createdAt : creado;
+}
+
+export function plazoComprobante(creado: Date, ultimo: Ultimo | null | undefined, enTraslado: boolean) {
+  if (enTraslado || (ultimo && ultimo.status !== "RECHAZADO")) return null;
+  return Math.min(
+    inicioPlazo(creado, ultimo).getTime() + MINUTOS_SIN_COMPROBANTE * 60_000,
+    creado.getTime() + DIAS_SIN_RETIRAR * 86_400_000,
+  );
+}
+
+export function permiteRepetir(status: string, pago: string, yaRepetido: boolean) {
+  return status === "VENCIDA" && !yaRepetido && (pago === "PENDIENTE" || pago === "RECHAZADO");
+}
+
+export const MENSAJE_VENCIDO =
+  "Venció la reserva. Si ya transferiste, elegí «Ya transferí» en Mis pedidos para enviar el comprobante. No vuelvas a transferir.";
+
 export type EstadoParaVencer = {
   status: string;
   /** Estado del último comprobante; `PENDIENTE` cuando no subió ninguno. */
   pago: "PENDIENTE" | "EN_REVISION" | "APROBADO" | "RECHAZADO";
   /** Minutos desde que se creó el pedido. */
   minutos: number;
-  /** Minutos desde el último comprobante; `null` cuando nunca subió uno. */
+  /** Minutos desde el rechazo del comprobante. */
   minutosComprobante?: number | null;
   /** Ya está cargado en un traslado: no vence por calendario. */
   enTraslado: boolean;

@@ -36,6 +36,7 @@ export const POST = route(async (req) => {
 
   return subirComprobante({
     pickupId,
+    repetir: params.get("repetir") === "1",
     memberId: session.memberId,
     actorId: session.id,
     monto,

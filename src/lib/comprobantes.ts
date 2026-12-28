@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { audit } from "./audit";
 import { badRequest, conflict, notFound } from "./errors";
@@ -9,7 +10,9 @@ import {
   puedeSubirComprobante,
   type EstadoPago,
 } from "./comprobante-rules";
-import { confirmarEnTransaccion, vencerReservasDelPago } from "./pickups";
+import { confirmarEnTransaccion, expireStale, vencerReservasDelPago } from "./pickups";
+import { MENSAJE_VENCIDO } from "./pedido-vencimiento";
+import { repetirPedido, SinReserva } from "./repetir-pedido";
 import { importesPaquete, totalDelGrupo } from "./pago-paquetes";
 import { MENSAJE_ARCHIVO_GRANDE } from "@/lib/limites-subida";
 
@@ -30,6 +33,7 @@ const PROOF_SELECT = {
   sha256: true,
   status: true,
   motivo: true,
+  motivoSinReserva: true,
   reviewedAt: true,
   createdAt: true,
 } as const;
@@ -42,6 +46,7 @@ export async function subirComprobante(input: {
   referencia?: string | null;
   mime: string;
   bytes: Buffer;
+  repetir?: boolean;
   ip?: string | null;
 }) {
   if (!input.bytes.length) throw badRequest("ARCHIVO_VACIO", "El archivo llegó vacío.");
@@ -50,93 +55,89 @@ export async function subirComprobante(input: {
     throw badRequest("MONTO_INVALIDO", "Poné el monto que transferiste, en pesos.");
 
   const origen = await prisma.pickupRequest.findFirst({
-    where: { id: input.pickupId, memberId: input.memberId }, select: { pagoComunId: true },
+    where: { id: input.pickupId, memberId: input.memberId }, select: { pagoComunId: true, status: true },
   });
   if (!origen) throw notFound("Pedido inexistente");
   const { data, iv, tag } = encryptDoc(input.bytes);
   const huella = sha256(input.bytes);
 
-  const resultado = await prisma.$transaction(async (tx) => {
-    const titularId = origen.pagoComunId ?? input.pickupId;
+  const titularId = origen.pagoComunId ?? input.pickupId;
+  if (input.repetir && origen.status === "VENCIDA") await expireStale();
+
+  const guardar = (motivoSinReserva: string | null) => prisma.$transaction(async (tx) => {
     const { motivo } = await vencerReservasDelPago(tx, titularId, input.memberId);
-    // Recién vencido por falta de comprobante: el socio que ya transfirió todavía puede subirlo. La prueba
-    // entra a revisión y decide el club; el pedido sigue vencido, con su stock y su turno ya liberados.
-    if (motivo) {
-      const recien = await tx.pickupRequest.findUnique({
-        where: { id: titularId },
-        select: { status: true, paymentProofs: { select: { status: true, createdAt: true } } },
-      });
-      const tardio = recien?.status === "VENCIDA" && estadoDePago(recien.paymentProofs) === "PENDIENTE";
-      if (!tardio) return { vencido: true, motivo } as const;
-    }
-    const pickup = await tx.pickupRequest.findUnique({
-      where: { id: titularId },
+    const pedido = await tx.pickupRequest.findFirstOrThrow({
+      where: { id: titularId, memberId: input.memberId },
       select: {
-        id: true,
-        memberId: true,
-        status: true,
-        grams: true,
-        aporteEstimado: true,
-        deliveryMode: true,
-        deliveryCostoArs: true,
+        ...importesPaquete, deliveryMode: true, status: true,
+        reemplazo: { select: { id: true } },
         paquetes: { select: importesPaquete },
-        paymentProofs: { select: { status: true, createdAt: true } },
+        paymentProofs: { select: { status: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
       },
     });
-    // Un socio no puede subir comprobantes de pedidos ajenos: se responde como si no existiera.
-    if (!pickup || pickup.memberId !== input.memberId) throw notFound("Pedido inexistente");
+    const estadoPago = estadoDePago(pedido.paymentProofs);
+    if (pedido.reemplazo)
+      throw conflict("PEDIDO_YA_REPETIDO", "Ya recibimos un comprobante para este pedido. Revisá Mis pedidos.");
 
-    const estadoPago = estadoDePago(pickup.paymentProofs);
-    const permiso = puedeSubirComprobante({ pickupStatus: pickup.status, estadoPago });
-    if (!permiso.ok) throw conflict(permiso.codigo, permiso.mensaje);
+    const permiso = puedeSubirComprobante({ pickupStatus: pedido.status, estadoPago, repetir: input.repetir });
+    if (!permiso.ok) {
+      if (motivo) return null; // confirmar el vencimiento antes de informar el conflicto
+      throw conflict(permiso.codigo, permiso.mensaje);
+    }
+    const tardio = !!permiso.tardio;
+    let pickupId = titularId;
+    if (tardio && !motivoSinReserva) {
+      // Las pestañas de una versión anterior pueden enviar el archivo sin pedir otra reserva.
+      if (input.repetir) pickupId = await repetirPedido(tx, titularId, input.memberId);
+      else motivoSinReserva = "El comprobante llegó después de que venció la reserva.";
+    }
 
     const proof = await tx.paymentProof.create({
       data: {
-        pickupId: pickup.id,
+        pickupId, motivoSinReserva,
         montoArs: input.monto,
         referencia: input.referencia?.slice(0, 80) ?? null,
-        mime: input.mime,
-        size: input.bytes.length,
-        sha256: huella,
-        iv,
-        tag,
-        data,
-        uploadedById: input.actorId,
+        mime: input.mime, size: input.bytes.length, sha256: huella,
+        iv, tag, data, uploadedById: input.actorId,
       },
       select: PROOF_SELECT,
     });
-    return { vencido: false, pickup, proof } as const;
-  });
-  if (resultado.vencido) throw conflict("PEDIDO_VENCIDO", resultado.motivo);
-  const { pickup, proof } = resultado;
+    const esperado = totalDelGrupo(pedido, pedido.paquetes);
+    await tx.auditLog.create({ data: {
+      actorId: input.actorId, action: "PAYMENT_PROOF_UPLOAD", entity: "PaymentProof",
+      entityId: proof.id, ip: input.ip ?? null,
+      payload: {
+        pickupId, monto: input.monto, size: proof.size, mime: proof.mime, sha256: huella,
+        esperado: esperado.esperado, aporte: esperado.aporte, envio: esperado.envio,
+        tardio, ...(tardio ? { pedidoVencido: titularId, motivoSinReserva } : {}),
+      },
+    } });
+    const analisis = analizarMonto({ monto: input.monto, esperado: esperado.esperado });
+    return { comprobante: proof, ...analisis, esperadoDelPedido: esperado, tardio };
+  }, { isolationLevel: "Serializable", timeout: 15000 });
 
-  const esperado = totalDelGrupo(pickup, pickup.paquetes);
-
-  await audit({
-    actorId: input.actorId,
-    action: "PAYMENT_PROOF_UPLOAD",
-    entity: "PaymentProof",
-    entityId: proof.id,
-    ip: input.ip ?? null,
-    payload: {
-      pickupId: pickup.id,
-      monto: input.monto,
-      size: proof.size,
-      mime: proof.mime,
-      sha256: huella,
-      esperado: esperado.esperado,
-      aporte: esperado.aporte,
-      envio: esperado.envio,
-      tardio: pickup.status === "VENCIDA",
-    },
-  });
-
-  const analisis = analizarMonto({
-    monto: input.monto,
-    esperado: esperado.esperado,
-  });
-
-  return { comprobante: proof, ...analisis, esperadoDelPedido: esperado, tardio: pickup.status === "VENCIDA" };
+  // Una reserva fallida puede haber creado turno o paquetes. Primero se revierte
+  // todo y luego se vuelve a bloquear y comprobar el pedido para guardar sólo la prueba.
+  let motivoSinReserva: string | null = null;
+  for (let intento = 0; ; intento++) {
+    try {
+      const resultado = await guardar(motivoSinReserva);
+      if (!resultado) throw conflict("PEDIDO_VENCIDO", MENSAJE_VENCIDO);
+      return resultado;
+    } catch (error) {
+      if (error instanceof SinReserva && !motivoSinReserva) {
+        motivoSinReserva = error.message;
+        continue;
+      }
+      // SELECT FOR UPDATE informa el conflicto de serialización como SQLSTATE 40001.
+      if (error instanceof Prisma.PrismaClientKnownRequestError &&
+          (error.code === "P2034" || error.code === "P2002" || (error.code === "P2010" && error.meta?.code === "40001"))) {
+        if (intento < 3) continue;
+        throw conflict("ESTADO_CAMBIO", "El estado del pedido cambió. Revisá Mis pedidos antes de volver a intentarlo.");
+      }
+      throw error;
+    }
+  }
 }
 
 export async function decidirComprobante(input: {
@@ -154,6 +155,7 @@ export async function decidirComprobante(input: {
         status: true,
         pickupId: true,
         montoArs: true,
+        motivoSinReserva: true,
         pickup: { select: { id: true, status: true, pagoComunId: true } },
       },
     });
@@ -186,7 +188,7 @@ export async function decidirComprobante(input: {
       payload: { pickupId: proof.pickupId, monto: proof.montoArs ? Number(proof.montoArs) : null, motivo },
     } });
     let confirmado = false;
-    if (input.decision === "APROBAR") {
+    if (input.decision === "APROBAR" && !proof.motivoSinReserva) {
       const pendientes = await tx.pickupRequest.findMany({
         where: { ...(proof.pickup.pagoComunId ? { pagoComunId: proof.pickupId } : { id: proof.pickupId }), status: "SOLICITADA" },
         select: { id: true },
@@ -196,6 +198,11 @@ export async function decidirComprobante(input: {
     }
     return { comprobante: actualizado, confirmado };
   }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+/** Un aviso por comprobante pendiente. Desaparece al resolverlo desde Aportes. */
+export function comprobantesSinReserva() {
+  return prisma.paymentProof.count({ where: { status: "EN_REVISION", motivoSinReserva: { not: null } } });
 }
 
 /** La cola del club: comprobantes esperando decisión, con lo que hace falta para decidir. */

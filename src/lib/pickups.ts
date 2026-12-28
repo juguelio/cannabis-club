@@ -14,17 +14,17 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { badRequest, conflict, notFound, unprocessable } from "./errors";
 import { isClosedDay } from "./closed-days";
-import { getClub, limitsFromClub } from "./club";
+import { CLUB_ID, getClub, limitsFromClub, OMIT_IMAGES } from "./club";
 import { balanceOf, periodOf } from "./account";
 import { memberUsage, memberUsageAt } from "./dispensary";
 import { evaluateEnvio, evaluatePickup, round2 } from "./pickup-rules";
 import { gramosPorEnvio, preciosDeClub } from "./precios";
-import { estadoDePago, leerCobro } from "./comprobante-rules";
+import { leerCobro, type EstadoPago } from "./comprobante-rules";
 import { addDaysKey, dayKeyOf, evaluateBooking, labelOf, slotInstant, type Rule } from "./appointments";
 import { puedeConfirmarSinComprobante } from "./comprobante-reglas";
-import { vencimiento, MINUTOS_SIN_COMPROBANTE, DIAS_SIN_RETIRAR } from "./pedido-vencimiento";
+import { inicioPlazo, permiteRepetir, plazoComprobante, vencimiento, MINUTOS_SIN_COMPROBANTE, DIAS_SIN_RETIRAR } from "./pedido-vencimiento";
 import { daysToExpiry } from "./labels";
-import { availableStock } from "./stock";
+import { availableStock, stockPorVariedad } from "./stock";
 import { faltaDomicilioParaEnvio } from "./verificacion-rules";
 import { faltaParaMinimo, zonaPorCp } from "./envios";
 import { esDespacho, type ModoEntrega } from "@/lib/entrega";
@@ -89,7 +89,15 @@ async function readPortalOverview(memberId: string) {
       where: { memberId },
       orderBy: { createdAt: "desc" },
       take: 12,
-      include: { appointment: { select: { scheduledAt: true } }, productos: { select: seleccionPreparacion } },
+      include: {
+        appointment: { select: { scheduledAt: true } }, productos: { select: seleccionPreparacion },
+        shipmentItem: { select: { id: true } },
+        reemplazo: { select: { id: true } },
+        pagoComun: { select: {
+          createdAt: true, reemplazo: { select: { id: true } },
+          paquetes: { where: { shipmentItem: { isNot: null } }, select: { id: true }, take: 1 },
+        } },
+      },
     }),
     // Cuántos pedidos tiene en total, no cuántos entran en la lista: el portal muestra los últimos 12
     // y sería mentira presentar ese recorte como el historial completo.
@@ -103,7 +111,7 @@ async function readPortalOverview(memberId: string) {
     // tanda (en vez de esperar la lista de pedidos) y abajo se cruzan con los 12 que se muestran.
     prisma.paymentProof.findMany({
       where: { pickup: { memberId } },
-      select: { pickupId: true, status: true, createdAt: true, motivo: true },
+      select: { pickupId: true, status: true, createdAt: true, reviewedAt: true, motivo: true, motivoSinReserva: true },
       orderBy: { createdAt: "asc" },
     }),
     // Estado de cuenta: el socio ve lo que debe o lo que tiene a favor, sin editar nada.
@@ -117,12 +125,7 @@ async function readPortalOverview(memberId: string) {
   const config = limitsFromClub(club);
   const limits = limitsForMember(member, config);
   const precios = preciosDeClub(club);
-  const pagoPorPedido = new Map<string, { estado: ReturnType<typeof estadoDePago>; motivo: string | null }>();
-  for (const p of pickups) {
-    const propios = comprobantes.filter((c) => c.pickupId === (p.pagoComunId ?? p.id));
-    const ultimo = propios[propios.length - 1];
-    pagoPorPedido.set(p.id, { estado: estadoDePago(propios), motivo: ultimo?.motivo ?? null });
-  }
+  const ultimos = new Map(comprobantes.map((c) => [c.pickupId, c]));
 
   const pendingGrams = round2(pending.reduce((a, p) => a + Number(p.grams), 0));
   const stock = round2(Math.max(0, stockFisico - Number(reservadoGlobal._sum.grams ?? 0)));
@@ -145,6 +148,7 @@ async function readPortalOverview(memberId: string) {
     .reduce((acc, a) => acc + Number(a.amountArs), 0);
 
   return {
+    ahoraServidor: Date.now(),
     member: {
       id: member.id,
       legajo: member.legajo,
@@ -195,27 +199,38 @@ async function readPortalOverview(memberId: string) {
     topeMotivo: binding.key,
     /** Aporte estimado si reserva el tope. */
     aporteEstimadoTope: aportePorGramo == null ? null : round2(aportePorGramo * tope),
-    pickups: pickups.map((p) => ({
-      id: p.id,
-      pagoComunId: p.pagoComunId,
-      numeroPaquete: p.numeroPaquete,
-      preparaciones: p.productos.map(etiquetaPreparacion).join(" · "),
-      grams: Number(p.grams),
-      status: p.status,
-      createdAt: p.createdAt.toISOString(),
-      pickupAt: p.appointment?.scheduledAt.toISOString() ?? null,
-      appointmentId: p.appointmentId,
-    pickupLabel: p.appointment
-        ? `${dayKeyOf(p.appointment.scheduledAt).split("-").reverse().slice(0, 2).join("/")} · ${labelOf(p.appointment.scheduledAt)}`
-        : null,
-      aporteEstimado: p.aporteEstimado == null ? null : Number(p.aporteEstimado),
-      cancelReason: p.cancelReason,
-      deliveryMode: p.deliveryMode,
-      deliveryZona: p.deliveryZona,
-      deliveryCostoArs: p.deliveryCostoArs == null ? null : Number(p.deliveryCostoArs),
-      pago: pagoPorPedido.get(p.id)?.estado ?? "PENDIENTE",
-      pagoMotivo: pagoPorPedido.get(p.id)?.motivo ?? null,
-    })),
+    pickups: pickups.map((p) => {
+      const ultimo = ultimos.get(p.pagoComunId ?? p.id);
+      const pago: EstadoPago = ultimo?.status ?? "PENDIENTE";
+      const titular = p.pagoComun ?? p;
+      const enTraslado = !!p.shipmentItem || !!p.pagoComun?.paquetes.length;
+      const abierto = p.status === "SOLICITADA" || p.status === "CONFIRMADA";
+      return {
+        id: p.id,
+        pagoComunId: p.pagoComunId,
+        numeroPaquete: p.numeroPaquete,
+        preparaciones: p.productos.map(etiquetaPreparacion).join(" · "),
+        grams: Number(p.grams),
+        status: p.status,
+        createdAt: p.createdAt.toISOString(),
+        pickupAt: p.appointment?.scheduledAt.toISOString() ?? null,
+        appointmentId: p.appointmentId,
+        pickupLabel: p.appointment
+          ? `${dayKeyOf(p.appointment.scheduledAt).split("-").reverse().slice(0, 2).join("/")} · ${labelOf(p.appointment.scheduledAt)}`
+          : null,
+        aporteEstimado: p.aporteEstimado == null ? null : Number(p.aporteEstimado),
+        cancelReason: p.cancelReason,
+        deliveryMode: p.deliveryMode,
+        deliveryZona: p.deliveryZona,
+        deliveryCostoArs: p.deliveryCostoArs == null ? null : Number(p.deliveryCostoArs),
+        pago,
+        pagoMotivo: ultimo?.motivo ?? null,
+        vence: abierto ? plazoComprobante(titular.createdAt, ultimo, enTraslado) : null,
+        puedeRepetir: !enTraslado && permiteRepetir(p.status, pago, !!titular.reemplazo),
+        reemplazado: !!titular.reemplazo,
+        motivoSinReserva: ultimo?.motivoSinReserva ?? null,
+      };
+    }),
     // Totales reales por estado (todos, activos, cerrados) y cuántos pedidos hay por detrás de la lista.
     pickupTotals: {
       todos: porEstado.reduce((n, r) => n + r._count._all, 0),
@@ -250,8 +265,11 @@ export async function createPickup(input: {
    */
   productos?: SeleccionProducto[];
   items?: { strainId: string; grams: number }[];
-}) {
-  const [club] = await Promise.all([getClub(), expireStale()]);
+}, repeticion?: { tx: Prisma.TransactionClient; reemplazaId: string }) {
+  // Al repetir se usa la misma transacción serializable que guarda el comprobante.
+  const club = repeticion
+    ? await repeticion.tx.club.findUniqueOrThrow({ where: { id: CLUB_ID }, omit: OMIT_IMAGES })
+    : (await Promise.all([getClub(), expireStale()]))[0];
   const config = limitsFromClub(club);
   const modo = input.mode ?? "RETIRO";
   // Envío a domicilio y envío a sucursal comparten todo: no ocupan turno, piden domicilio y
@@ -264,13 +282,12 @@ export async function createPickup(input: {
   const idIntento = input.intento && (esEnvio || conProductos) ? createHash("sha256")
     .update(JSON.stringify([input.memberId, input.intento, input.mode, input.grams, input.items, input.zona, input.direccion, input.notes, ...(conProductos ? [input.productos, input.dayKey, input.startMin] : [])]))
     .digest("hex") : undefined;
-  return prisma.$transaction(
-    async (tx) => {
+  const reservar = async (tx: Prisma.TransactionClient) => {
       if (idIntento) {
         const previo = await tx.pickupRequest.findUnique({ where: { id: idIntento }, include: { items: true } });
         if (previo) {
           const paquetes = previo.pagoComunId
-            ? await tx.pickupRequest.findMany({ where: { pagoComunId: previo.id }, select: { id: true, grams: true }, orderBy: { numeroPaquete: "asc" } })
+            ? await tx.pickupRequest.findMany({ where: { pagoComunId: previo.id }, select: { id: true, grams: true, aporteEstimado: true, deliveryCostoArs: true }, orderBy: { numeroPaquete: "asc" } })
             : [previo];
           return { pickup: previo, paquetes, appointment: null };
         }
@@ -341,6 +358,9 @@ export async function createPickup(input: {
           throw badRequest("ITEMS_INEXISTENTES", "Alguna de las variedades elegidas ya no está en el catálogo.");
         const inactiva = cepas.find((c) => !c.active);
         if (inactiva) throw badRequest("ITEMS_INACTIVA", `La variedad ${inactiva.name} ya no está disponible.`);
+        const libres = await stockPorVariedad(tx);
+        if (items.some((i) => i.grams > (libres.get(i.strainId) ?? 0)))
+          throw unprocessable("NO_STOCK", "Ya no quedan suficientes gramos de una de las variedades elegidas.");
         cepaPorId = new Map(cepas.map((c) => [c.id, c.name]));
       }
 
@@ -386,6 +406,8 @@ export async function createPickup(input: {
         : dayRows.find((r) => r.memberId === member.id && ["PENDIENTE", "CONFIRMADO"].includes(r.status));
 
       let appointment: { id: string } | null = existing ?? null;
+      if (repeticion && existing && existing.scheduledAt.getTime() !== at.getTime())
+        throw conflict("DUPLICATE_DAY", "Ya tenés otro horario para ese día.");
 
       // Un turno no puede sostener dos pedidos: el índice de `PickupRequest.appointmentId` es único y,
       // más importante, el socio estaría reservando dos veces lo mismo. Se dice con esas palabras en
@@ -431,7 +453,7 @@ export async function createPickup(input: {
         appointment = cancelado
           ? await tx.appointment.update({
               where: { id: cancelado.id },
-              data: { status: "PENDIENTE", channel: "WEB", notes: "Reserva de retiro del portal" },
+              data: { status: "PENDIENTE", canceledAt: null, cancelReason: null, channel: "WEB", notes: "Reserva de retiro del portal" },
             })
           : await tx.appointment.create({
               data: {
@@ -467,6 +489,7 @@ export async function createPickup(input: {
           data: {
             memberId: member.id,
             id: indice === 0 ? grupo ?? idIntento : undefined,
+            reemplazaId: indice === 0 ? repeticion?.reemplazaId : undefined,
             ...(grupo ? { pagoComunId: grupo, numeroPaquete: indice + 1 } : {}),
             grams: new Prisma.Decimal(paquete.grams.toFixed(2)),
             status: "SOLICITADA",
@@ -515,7 +538,7 @@ export async function createPickup(input: {
             action: "PICKUP_CREATE",
             entity: "PickupRequest",
             entityId: pickup.id,
-            payload: { memberId: member.id, grams: paquete.grams, dayKey: input.dayKey, startMin: input.startMin },
+            payload: { memberId: member.id, grams: paquete.grams, dayKey: input.dayKey, startMin: input.startMin, reemplazaId: repeticion?.reemplazaId },
           },
         });
 
@@ -523,9 +546,8 @@ export async function createPickup(input: {
         creados.push(pickup);
       }
       return { pickup: creados[0], paquetes: creados, appointment };
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 },
-  );
+  };
+  return repeticion ? reservar(repeticion.tx) : prisma.$transaction(reservar, { isolationLevel: "Serializable", timeout: 15000 });
 }
 
 export async function cancelPickup(input: { id: string; actorId: string | null; reason: string; memberId?: string }) {
@@ -612,7 +634,8 @@ export async function vencerReservasDelPago(tx: Prisma.TransactionClient, titula
     include: {
       shipmentItem: { select: { id: true } },
       paquetes: { select: { id: true, status: true, appointmentId: true, shipmentItem: { select: { id: true } } } },
-      paymentProofs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, createdAt: true } },
+      appointment: { select: { scheduledAt: true } },
+      paymentProofs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, createdAt: true, reviewedAt: true } },
     },
   });
   const paquetes = pedido.paquetes.length ? pedido.paquetes : [pedido];
@@ -625,7 +648,7 @@ export async function vencerReservasDelPago(tx: Prisma.TransactionClient, titula
   const minutos = (ahora - pedido.createdAt.getTime()) / 60000;
   // El reloj del rechazo se cuenta desde el comprobante, no desde el pedido: si el club rechaza sobre el
   // final del plazo, el socio tiene que poder subir otro sin que el pedido se le caiga en la mano.
-  const minutosComprobante = ultimo ? (ahora - ultimo.createdAt.getTime()) / 60000 : null;
+  const minutosComprobante = ultimo ? (ahora - inicioPlazo(pedido.createdAt, ultimo).getTime()) / 60000 : null;
   let vencidos = 0;
   let motivo: string | null = null;
   for (const p of paquetes) {
@@ -639,7 +662,7 @@ export async function vencerReservasDelPago(tx: Prisma.TransactionClient, titula
     if (p.appointmentId) await tx.appointment.updateMany({ where: { id: p.appointmentId }, data: { status: "CANCELADO" } });
     await tx.auditLog.create({ data: {
       action: "PICKUP_EXPIRE", entity: "PickupRequest", entityId: p.id,
-      payload: { motivo: regla.motivo, turnoLiberado: !!p.appointmentId },
+      payload: { motivo: regla.motivo, turnoLiberado: !!p.appointmentId, horario: pedido.appointment?.scheduledAt.toISOString() },
     } });
     motivo = regla.motivo;
     vencidos++;

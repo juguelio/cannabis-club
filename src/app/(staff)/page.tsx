@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { CalendarClock, CalendarPlus, CircleCheck, PackageOpen, Scale } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { dashboardData } from "@/lib/dashboard";
+import { AvisoComprobantesSinReserva } from "@/components/aviso-comprobantes-sin-reserva";
 import { prisma } from "@/lib/db";
 import { getClub } from "@/lib/club";
 import { faltantesLegales } from "@/lib/datos-legales";
@@ -62,6 +63,7 @@ export default async function Dashboard() {
         </div>
       </div>
 
+      <AvisoComprobantesSinReserva rol={session.role} />
       <div className="facts" style={{ marginBottom: 16 }}>
         {altas > 0 ? (
           <Link className="fact" href="/socios?ver=altas" data-tone="warn">

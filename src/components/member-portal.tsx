@@ -1,7 +1,7 @@
 "use client";
 
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CalendarCheck2, CircleAlert, Leaf, MapPinned, PackageCheck, Truck } from "lucide-react";
@@ -12,20 +12,20 @@ import type { Variedad } from "@/lib/variedad-rules";
 import { disponibleCarrito, fijarItem, gramosDe, moverItem, PASO_G, quitarItem, totalCarrito } from "@/lib/carrito";
 import { faltaParaMinimo, type Cobertura } from "@/lib/envios";
 import { explicarTope } from "@/lib/tope-rules";
-import { esActivo, faltaComprobante, esperaComprobante, estadoPedido } from "@/lib/pedidos-estado";
-import { MINUTOS_SIN_COMPROBANTE } from "@/lib/pedido-vencimiento";
-import { CuentaRegresiva } from "@/components/cuenta-regresiva";
+import { esActivo, esperaComprobante, estadoPedido } from "@/lib/pedidos-estado";
 import { VariedadCard } from "@/components/variedad-card";
 import { FranjaSituacion } from "@/components/franja-situacion";
 import { BasketPanel } from "@/components/basket-panel";
 import { CarritoDrawer } from "@/components/carrito-drawer";
 import { useCarrito } from "@/lib/carrito-cliente";
-import { ComprobantePago } from "@/components/comprobante-pago";
+import { AvisoSinReserva, ComprobantePago } from "@/components/comprobante-pago";
+import { CuentaRegresiva, useActualizarAlVencer } from "@/components/cuenta-regresiva";
 import { ReasonDialog } from "./dialog";
 import { useToast } from "./toast";
 import { esDespacho, esSucursal, tituloEntrega, type ModoEntrega } from "@/lib/entrega";
 
 type Overview = {
+  ahoraServidor: number;
   cuenta?: { saldo: number; periodo: string; aportesDelMes: number };
   member: {
     legajo: number;
@@ -80,6 +80,10 @@ type Overview = {
     deliveryCostoArs?: number | null;
     pago: "PENDIENTE" | "EN_REVISION" | "APROBADO" | "RECHAZADO";
     pagoMotivo: string | null;
+    vence: number | null;
+    puedeRepetir: boolean;
+    reemplazado: boolean;
+    motivoSinReserva: string | null;
   }[];
   /** Totales reales de la base, no de la lista recortada. */
   pickupTotals?: { todos: number; activos: number; cerrados: number };
@@ -96,7 +100,7 @@ const fmtDay = (iso: string) =>
   new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(iso));
 
 export function MemberPortal({
-  initial,
+  initial: data,
   recalled = [],
   qr,
   history,
@@ -111,7 +115,6 @@ export function MemberPortal({
   productos?: { id: string; nombre: string; unidad: string; libre: number }[];
 }) {
   const toast = useToast();
-  const [data, setData] = useState<Overview>(initial);
   // El combo se arma en el catálogo de variedades, no en un campo de gramos suelto: el socio elige
   // de qué cepas quiere y el total sale de ahí.
   const { items: carrito, setItems: setCarrito } = useCarrito(data.tope);
@@ -136,6 +139,11 @@ export function MemberPortal({
   const cepaNombre = (id: string) => variedades.find((v) => v.id === id)?.nombre ?? "Variedad";
   const nombreDe = Object.fromEntries(variedades.map((v) => [v.id, v.nombre]));
   const activos = data.pickups.filter((p) => esActivo(p.status));
+  const proximoVencimiento = Math.min(...activos.map((p) => p.vence ?? Infinity));
+  const mostrarVencidos = useCallback(() => {
+    setFiltroPedidos((filtro) => filtro === "ACTIVOS" ? "TODOS" : filtro);
+  }, []);
+  const reloj = useActualizarAlVencer(Number.isFinite(proximoVencimiento) ? proximoVencimiento : null, data.ahoraServidor, mostrarVencidos);
   const totales = data.pickupTotals ?? {
     todos: data.pickups.length,
     activos: activos.length,
@@ -181,15 +189,6 @@ export function MemberPortal({
       vivo = false;
     };
   }, []);
-
-  async function recargar() {
-    try {
-      const json = await api<{ overview: Overview }>("/api/portal/overview");
-      setData(json.overview);
-    } catch {
-      // Si falla el refresco no se pierde nada: el comprobante ya quedó cargado.
-    }
-  }
 
   return (
     <>
@@ -502,7 +501,7 @@ export function MemberPortal({
             ) : (
           <ul className="rows">
             {pickupsVisibles.map((p) => {
-              const st = estadoPedido(p.status, p.deliveryMode, p.pago);
+              const st = estadoPedido(p.status, p.deliveryMode, p.pago, !!p.motivoSinReserva);
               const isOpen = esActivo(p.status);
               return (
                 <li key={p.id}>
@@ -511,10 +510,7 @@ export function MemberPortal({
                       <b className="tnum">{[p.grams ? g(p.grams) : "", p.preparaciones].filter(Boolean).join(" · ")}</b>
                       <span className={st.tone === "mute" ? "chip" : `chip chip-${st.tone}`}>{st.label}</span>
                       {esperaComprobante(p.status, p.pago) ? (
-                        <>
-                          <span className="chip chip-warn">Falta el comprobante</span>
-                          <CuentaRegresiva vence={new Date(p.createdAt).getTime() + MINUTOS_SIN_COMPROBANTE * 60000} />
-                        </>
+                        <span className="chip chip-warn">Comprobante por enviar</span>
                       ) : null}
                       <span className="chip">
                         {tituloEntrega(p.deliveryMode)}
@@ -538,27 +534,43 @@ export function MemberPortal({
                           {MONEY.format(p.aporteEstimado)}
                         </span>
                       ) : null}
-                      {st.nota ? <span className="pedido-nota">{st.nota}</span> : null}
+                      {st.nota && p.vence == null ? <span className="pedido-nota">{st.nota}</span> : null}
                     </div>
-                    {p.cancelReason ? (
+                    {p.vence != null && <CuentaRegresiva vence={p.vence} reloj={reloj} />}
+                    {p.cancelReason && p.status !== "VENCIDA" ? (
                       <div className="pedido-motivo">
                         <b>Motivo de la cancelación</b>
                         <span>{p.cancelReason}</span>
                       </div>
                     ) : null}
                     {/* El aporte se transfiere y el comprobante cierra el pedido: sin eso el club no lo confirma. */}
-                    {p.pagoComunId && isOpen ? (
+                    {p.reemplazado ? (
+                      <p className="cell-meta">Ya volviste a pedir con tu comprobante. Consultá el nuevo pedido.</p>
+                    ) : p.motivoSinReserva && p.pago !== "RECHAZADO" ? (
+                      <AvisoSinReserva motivo={p.motivoSinReserva} aprobado={p.pago === "APROBADO"} />
+                    ) : p.pagoComunId && (isOpen || p.puedeRepetir) ? (
+                      p.puedeRepetir ? (
+                        <div className="pago-vencido">
+                          <span>No vuelvas a transferir. Un solo comprobante cubre todos los paquetes.</span>
+                          <Link className="btn" href={`/portal/pedido/pago/${p.pagoComunId}`}>Ya transferí por los paquetes</Link>
+                        </div>
+                      ) :
                       <Link className="enlace-chico" href={`/portal/pedido/pago/${p.pagoComunId}`}>Ver pago de todos los paquetes</Link>
-                    ) : (["SOLICITADA", "CONFIRMADA"].includes(p.status) || (p.status === "VENCIDA" && faltaComprobante(p.pago))) && p.aporteEstimado != null ? (
+                    ) : p.puedeRepetir || (isOpen && p.aporteEstimado != null) ? (
                       <ComprobantePago
+                        key={p.pago}
                         pickupId={p.id}
+                        vencido={p.puedeRepetir}
                         aporteEstimado={p.aporteEstimado}
                         envioArs={p.deliveryCostoArs ?? null}
                         modo={p.deliveryMode ?? (p.deliveryCostoArs ? "ENVIO" : "RETIRO")}
                         pago={p.pago ?? "PENDIENTE"}
                         pagoMotivo={p.pagoMotivo ?? null}
                         cobro={data.club.cobro ?? { alias: null, cbu: null, titular: null, banco: null, nota: null }}
-                        onSubido={() => { void recargar(); }}
+                        onSubido={(id) => {
+                          if (id !== p.id) router.push(`/portal/pedido/listo/${id}`);
+                          else router.refresh();
+                        }}
                       />
                     ) : null}
                   </div>
@@ -634,8 +646,8 @@ export function MemberPortal({
           if (!cancelId) return;
           setBusy(true);
           try {
-            const json = await api<{ overview: Overview }>(`/api/portal/pickups/${cancelId}/cancel`, { body: { reason: reason || undefined } });
-            setData(json.overview);
+            await api(`/api/portal/pickups/${cancelId}/cancel`, { body: { reason: reason || undefined } });
+            router.refresh();
             setCancelId(null);
             toast({ tone: "ok", title: "Reserva cancelada" });
           } catch (err) {
