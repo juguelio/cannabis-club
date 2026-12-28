@@ -64,12 +64,17 @@ test("Coco consulta el portal propio, rechaza otra cuenta y deja el borrador sin
     expect(res.status(), topic).toBe(200);
     expect(await res.text()).not.toMatch(/"reprocannNumber"|"docLast4"|"address"|"proofs"/);
   }
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/portal");
-  await page.getByRole("link", { name: "Abrir Coco" }).click();
-  await page.getByRole("button", { name: "Mis pedidos", exact: true }).click();
-  await expect(page.getByRole("log")).toContainText("Pedidos activos en total");
-  await page.getByRole("button", { name: "Armar un pedido" }).click();
+  await expect(page.getByText("Coco · Asistente del socio")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Abrir Coco" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Hablar con Coco" }).click();
+  const chat = page.getByRole("dialog", { name: "Coco", exact: true });
+  await chat.getByRole("button", { name: "Mis pedidos", exact: true }).click();
+  await expect(chat.getByRole("log")).toContainText("Pedidos activos en total");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chat.getByRole("button", { name: "Consultas rápidas" }).click();
+  await chat.getByRole("button", { name: "Armar un pedido" }).click();
   await expect(page.getByText("Tu borrador", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await overview()).pickupTotals.todos).toBe(before.pickupTotals.todos);
