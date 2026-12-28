@@ -7,19 +7,19 @@ import {
 } from "lucide-react";
 import { cocoApi as api } from "@/lib/coco/client";
 import { ApiError, errMsg } from "@/lib/client";
-import type { Chat, Inbox } from "@/lib/coco/admin";
+import type { Chat, Feedback, Inbox } from "@/lib/coco/admin";
 import { normalize } from "@/lib/coco/rules";
 import { Dialog } from "../dialog";
 import { useToast } from "../toast";
 import { Conversation, stamp } from "./conversation";
-import { Catalog } from "./catalog";
+import { LearningCenter } from "./learning";
 import { Connections, Preferences } from "./settings";
 
-type Result = { chatId?: string };
-export type Action = (body: Record<string, unknown>, notice?: string) => Promise<Result | undefined>;
+type Result = { chatId?: string; feedback?:Feedback };
+export type Action = (body: Record<string, unknown>, notice?: string, onError?:(message:string)=>void) => Promise<Result | undefined>;
 export type Controls = { config: Inbox["config"]; busy: boolean; act: Action };
 const tabs = [
-  { title: "Chats", icon: MessagesSquare }, { title: "Catálogo", icon: BookOpen }, { title: "Configuración", icon: SlidersHorizontal }, { title: "Conexiones", icon: PlugZap },
+  { title: "Chats", icon: MessagesSquare }, { title: "Centro de aprendizaje", icon: BookOpen }, { title: "Configuración", icon: SlidersHorizontal }, { title: "Conexiones", icon: PlugZap },
 ] as const;
 const filters = ["Todos", "Sin leer", "Con Coco", "Equipo"] as const;
 const example = "Hola, ¿cómo me asocio?";
@@ -43,6 +43,10 @@ function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () 
 export function CocoInbox({ number, operator }: { number: string; operator: boolean }) {
   const [data, setData] = useState<Inbox>();
   const [tab, setTab] = useState<string>("Chats");
+  const [section,setSection] = useState("Conocimiento");
+  const [simulation,setSimulation] = useState("");
+  const learning=tab==="Centro de aprendizaje";
+  const simulator=learning && section==="Simulador";
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -56,7 +60,9 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const refresh = useCallback(async () => {
     const seq = ++version.current;
     const query = new URLSearchParams({ page: String(page) });
-    if (tab === "Catálogo") query.set("catalog","1");
+    if (learning && section==="Conocimiento") query.set("catalog","1");
+    if (learning && !simulator) query.set("learning","1");
+    if (simulator && simulation) query.set("chat",simulation);
     if (selected && tab === "Chats") query.set("chat", selected);
     try {
       const snapshot = await api<Inbox>("/api/coco?" + query);
@@ -76,22 +82,22 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       }
       setError(errMsg(err));
     }
-  }, [selected, page, tab]);
+  }, [selected, page, tab, learning, section, simulator, simulation]);
 
   useEffect(() => {
     let running = false;
     const update = () => { if (!document.hidden && !running) { running = true; void refresh().finally(() => { running = false; }); } };
     const init = setTimeout(update, 0);
-    const timer = setInterval(update, tab === "Conexiones" ? 3000 : tab === "Chats" ? 5500 : 20000);
+    const timer = setInterval(update, simulator && simulation ? 2100 : tab === "Conexiones" ? 3000 : tab === "Chats" ? 5500 : 20000);
     document.addEventListener("visibilitychange", update);
     return () => {
       clearInterval(timer);
       clearTimeout(init);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [refresh, tab]);
+  }, [refresh, tab, simulator, simulation]);
 
-  const act: Action = async (body, notice) => {
+  const act: Action = async (body, notice, onError) => {
     if (busy) return;
     setBusy(true);
     try {
@@ -100,7 +106,8 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       await refresh();
       return result;
     } catch (err) {
-      toast({ tone: "bad", title: errMsg(err) });
+      if (onError) onError(errMsg(err));
+      else toast({ tone: "bad", title: errMsg(err) });
       await refresh();
     } finally { setBusy(false); }
   };
@@ -143,7 +150,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       </button>}
     </header>
     <div className="cc-bar">
-      <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || (t.title !== "Configuración" && t.title !== "Catálogo")).map(({ title, icon: Icon }) =>
+      <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || (t.title !== "Configuración" && t.title !== "Centro de aprendizaje")).map(({ title, icon: Icon }) =>
         <button key={title} onClick={() => setTab(title)} aria-current={title === tab ? "page" : undefined}>
           <Icon />{title}{title === "Chats" && pending > 0 && <span className="cc-count">{pending}</span>}
         </button>)}</nav>
@@ -153,8 +160,8 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       </button>
     </div>
     {errorNote}
-    {tab === "Catálogo" && !operator ? <Catalog {...controls} key={JSON.stringify(cfg.options)} /> :
-      tab === "Configuración" ? <Preferences {...controls} showCatalog={() => setTab("Catálogo")} key={JSON.stringify(cfg.options)} /> :
+    {learning && !operator ? <LearningCenter {...controls} section={section} select={setSection} data={data} simulation={simulation} setSimulation={setSimulation} /> :
+      tab === "Configuración" ? <Preferences {...controls} showCatalog={() => {setSection("Conocimiento");setTab("Centro de aprendizaje");}} key={JSON.stringify(cfg.options)} /> :
       tab === "Conexiones" ? <Connections {...controls} number={number} operator={operator} /> :
       <section className="cc-inbox panel" data-selected={!!chat}>
         <aside className="cc-list" aria-label="Conversaciones">

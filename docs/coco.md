@@ -23,9 +23,32 @@ El [puente de Hermes](https://hermesagent.com/docs/user-guide/messaging/whatsapp
 - **Prueba** crea un chat interno que no puede salir al teléfono. Usá datos ficticios.
 - Usá el canal para atención institucional. No automatices pedidos, pagos, entregas ni recomendaciones médicas. El motor no tiene herramientas del asistente privado ni credenciales de la base de socios.
 
-## Catálogo de preguntas y respuestas
+## Centro de aprendizaje
 
-- Desde **COCO → Catálogo → Respuestas**, administración puede desactivar o volver a activar cada respuesta y guardar el cambio. Las consultas de cuenta se muestran como descripciones generales. Desactivar una consulta de cuenta evita leer los datos de ese tema. **DESVINCULAR** sigue disponible.
+- **Conocimiento** contiene el catálogo. ADMIN conserva el control de las respuestas, variantes y temas habilitados.
+- En los chats, ADMIN y OPERADOR pueden evaluar cada respuesta automática confirmada y cada borrador. El último voto por respuesta cuenta una sola vez. La marca «Debió derivar» registra una omisión para revisión. Para atender la conversación, usá **Tomar chat**.
+- **Corregir y enseñar** abre un formulario en blanco. Escribí una pregunta y respuesta generales, sin copiar el chat ni incluir datos personales. Hay controles sobre información de cuenta, números, enlaces, nombres y temas reservados. Pueden quedar datos identificables en un texto libre. Revisá la redacción antes de proponer o aprobar. La propuesta no guarda el remitente, la conversación ni el mensaje original.
+- **Correcciones** permite a ADMIN descartar o aprobar. Antes de confirmar, revisá la respuesta actual y el alcance del cambio. Al aprobar se actualiza el catálogo de forma persistente. No se reentrena el modelo, no se habilitan chats, no se modifican consultas privadas ni se envían respuestas anteriores. Para retirar un cambio desactivá la respuesta desde Conocimiento.
+- **Simulador** crea una prueba interna con un contacto sin cuenta y sin acceso a WhatsApp. El hilo queda en Chats hasta que se elimine o se reinicie la prueba. Usá datos ficticios. Las pruebas no se evalúan ni se incluyen en las estadísticas.
+- **Rendimiento** presenta la semana en curso y el mismo lapso de la anterior. Los informes cerrados abarcan lunes a domingo en horario argentino. El servicio comprueba si hay semanas por cerrar al arrancar y cada 30 minutos. Recupera semanas pendientes tras un apagado. No envía informes externos. Cuando está disponible, Nemotron puede proponer hasta tres asociaciones de preguntas públicas sin respuesta con textos ya aprobados. Se omite el análisis si hay actividad del motor. Toda sugerencia requiere aprobación.
+
+### Cómo se mide
+
+La medición empieza al instalar el servicio. Las metas todavía no son resultados. Sin muestra se informa «Sin datos». Las calificaciones tardías no reescriben los informes cerrados. El Club puede evaluar mensajes anteriores, sin inventar una medición de tiempo o de calidad histórica.
+
+| Indicador | Objetivo | Cálculo |
+| --- | --- | --- |
+| Borradores sin cambios | Al menos 85 % | Envíos con el texto original sobre borradores generados, incluidos los no enviados. |
+| Automáticas incorrectas | Menos de 2 % | Incorrectas o corregidas sobre automáticas calificadas. Se muestra la cobertura. |
+| Repetidas | Menos de 1 % | Marca explícita o coincidencia normalizada con alguna de las últimas cuatro respuestas en 24 h del mismo chat, sobre las automáticas. |
+| Derivación | 100 % | Casos que quedaron a cargo del equipo sobre solicitudes de atención humana y derivaciones configuradas de chats activos, más omisiones señaladas por el equipo. No detecta omisiones que nadie identifica. |
+| Tiempo del motor | Menos de 10 s | Promedio del procesamiento local desde que comienza hasta generar una respuesta o borrador. Excluye cola, demora y entrega. |
+
+La memoria se calcula con el hilo de cada chat. Muestra tema, respuestas previas, pendientes e intervención humana. No guarda una ficha paralela del socio. La memoria breve pierde el tema después de 24 horas sin actividad. La base SQLite guarda mediciones y propuestas cifradas, con una referencia opaca por respuesta para evitar contar dos veces. La auditoría local registra las acciones del equipo por cuenta. Las mediciones y las decisiones se depuran a las 13 semanas. Las propuestas pendientes se conservan hasta su revisión y las respuestas aprobadas, hasta que se cambien en el catálogo.
+
+### Catálogo de preguntas y respuestas
+
+- Desde **COCO → Centro de aprendizaje → Conocimiento → Respuestas**, administración puede desactivar o volver a activar cada respuesta y guardar el cambio. Las consultas de cuenta se muestran como descripciones generales. Desactivar una consulta de cuenta evita leer los datos de ese tema. **DESVINCULAR** sigue disponible.
 - En **Para revisar** aparecen preguntas públicas sin respuesta aprobada. Usá **Asociar a una respuesta existente** para agrupar una pregunta con otras o **Preparar respuesta nueva** para crear un tema. Revisá el texto y tocá **Guardar catálogo**. Se admiten hasta 20 respuestas personalizadas. No se publican propuestas automáticamente ni se responden mensajes anteriores.
 - En **Otras formas de preguntar**, escribí hasta 12 variantes por respuesta, una por renglón. Por ejemplo, «¿Cómo van mis pedidos?» y «Che, ¿qué onda con mi pedido?» comparten la misma consulta. Las variantes heredan el estado de la respuesta. Coco tiene en cuenta las tildes, los signos, algunos saludos y abreviaturas al detectar duplicados. Las preguntas ambiguas requieren contexto.
 - Las preguntas sobre disponibilidad comparten un aviso de privacidad en WhatsApp. Los socios con acceso al catálogo pueden ver el resumen de Coco dentro de **Variedades disponibles** en su portal. El resumen utiliza el saldo libre del catálogo, sin replicar el inventario en WhatsApp.

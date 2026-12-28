@@ -1,6 +1,22 @@
 import type { ChatMode, Options } from "./rules";
 
+export type Feedback = { vote:"good"|"bad"; reason?:string; proposed:boolean; version:number };
+export type Proposal = {
+  id:string; at:number; question:string; answer:string; source:"team"|"weekly";
+  state:"pending"|"approved"|"rejected"; decidedAt?:number;
+  title?:string; current?:string; disabled?:boolean; protected?:boolean; link?:string;
+};
+type Counts = { text:string; count:number }[];
+export type Report = {
+  start:number; end:number; since:number; auto:number; rated:number; wrong:number; repeated:number;
+  drafts:number; accepted:number; edited:number; sensitive:number; routed:number; duration:number; samples:number;
+  unlisted:number; positive:number; negative:number;
+  questions:Counts; fixes:Counts; lost:Counts; proposed:Pick<Proposal,"question"|"source">[];
+};
+export type Learning = { proposals:Proposal[]; current:Report; previous:Report|null; reports:Report[] };
 export type Chat = {
+  draftId?:string; feedback?:Feedback;
+  memory?:{focus:string|null;covered:string[];pending:string[];human:boolean};
   recognized?: boolean;
   mode: ChatMode;
   preferred: Exclude<ChatMode,"off">;
@@ -20,10 +36,10 @@ export type CatalogData = {
 export type Inbox = {
   config: {
     revision: number; paused: boolean; options: Options; online: boolean;
-    automatic: number; drafting: number; catalog?: CatalogData;
+    automatic: number; drafting: number; catalog?: CatalogData; learning?:Learning;
     state: "idle" | "starting" | "qr" | "connected" | "reconnecting" | "error";
     error?: string; qr?: string; phone?: string; demo: boolean; lastEventAt?: string;
   };
   selected?: string; chats: Chat[]; more: boolean; older: boolean;
-  messages: { id: string; body: string; author: string | null; source: string; status: string; at: string }[];
+  messages: { id: string; body: string; author: string | null; source: string; status: string; at: string; reviewable?:boolean; feedback?:Feedback }[];
 };
