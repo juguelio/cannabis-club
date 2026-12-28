@@ -72,6 +72,7 @@ export function Conversation({ chat, data, back, simulate, busy, config, act, op
   const other = !!chat.owner && !chat.mine;
   const held = !!chat.owner || !!(chat.handoff && chat.handoff !== "Borrador para revisar");
   const active = (chat.mode === "auto" || chat.mode === "draft") && !held;
+  const resumeOnRelease = !!chat.owner && (chat.mode === "auto" || chat.mode === "draft");
   const next = choice ?? chat.preferred ?? "draft";
   const modeLabel = chat.mode === "auto" ? "Automático" : "Borradores";
   const status = chat.mine ? "Lo atendés vos" : other ? "Atiende " + chat.owner :
@@ -106,12 +107,13 @@ export function Conversation({ chat, data, back, simulate, busy, config, act, op
     </header>
     <div className="cc-state">
       <button type="button" className="cc-switch" aria-pressed={active} onClick={toggle}
-        disabled={busy || operator || other || (!active && (!chat.canSend || (!chat.peer && !chat.test)))}
+        disabled={busy || operator || other || resumeOnRelease || (!active && (!chat.canSend || (!chat.peer && !chat.test)))}
         title={operator ? "Solo administración cambia el modo" : other ? "Este chat lo está atendiendo otra persona" :
           active ? "Pausar solo este chat" : "Activar solo este chat para mensajes nuevos"}>
         {active ? <Pause /> : <Play />}{active ? "Coco activo · " + modeLabel : "Coco en pausa"}
       </button>
-      {!active && !operator && !other && <select className="cc-select-mode" value={next} aria-label="Modo para este chat"
+      {resumeOnRelease && <strong>{modeLabel} al devolver a Coco</strong>}
+      {!active && !operator && !other && !resumeOnRelease && <select className="cc-select-mode" value={next} aria-label="Modo para este chat"
         disabled={busy} onChange={e => setChoice(e.target.value === "auto" ? "auto" : "draft")}>
         <option value="draft">Solo borradores</option><option value="auto">Automático</option>
       </select>}

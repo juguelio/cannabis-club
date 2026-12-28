@@ -123,7 +123,8 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const controls = { config: cfg, act, busy };
   const pending = data.chats.filter(c => c.unread).length;
   const connected = cfg.state === "connected";
-  const activeText = cfg.paused ? "En pausa" : [cfg.automatic && `${cfg.automatic} en automático`, cfg.drafting && `${cfg.drafting} en borradores`].filter(Boolean).join(" · ");
+  const count = cfg.automatic + cfg.drafting;
+  const activeText = cfg.paused ? "En pausa" : count === 1 ? "1 chat seleccionado" : `${count} chats seleccionados`;
 
   return <div className="cc">
     <header className="cc-top">

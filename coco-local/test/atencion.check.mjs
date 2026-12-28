@@ -229,4 +229,12 @@ test("el botón devuelve el chat propio sin desplazar a otro operador",async()=>
   assert.equal(c.ownerId,null);
   assert.equal(c.due,0);
   assert.equal(store.mode(c),"auto");
+  assert.ok((await act("take",admin)).value);
+  assert.ok((await act("chatMode",admin)).error);
+  incoming("Hola mientras atiende el equipo");
+  assert.equal(c.due,0);
+  assert.ok((await act("release",admin)).value);
+  assert.equal(c.due,0);
+  incoming("Hola");
+  assert.ok(c.due);
 });

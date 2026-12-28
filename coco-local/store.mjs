@@ -75,6 +75,7 @@ export class Store {
     assert(["off","draft","auto"].includes(mode), "Modo de chat inválido.");
     if (mode !== "off") {
       assert(!c.ownerId || c.ownerId === actorId, "Este chat lo está atendiendo otra persona.");
+      assert(!c.ownerId || this.mode(c) === "off", "Usá Devolver a Coco para retomar el modo de este chat.");
       assert(c.test || (this.canSend(c) && this.channel.device &&
         /^\d{7,15}@s\.whatsapp\.net$/.test(c.peer) && c.id === this.hash(c.line + "/" + c.peer) &&
         (c.target === c.peer || /^\d{5,22}@lid$/.test(c.target))),
@@ -287,7 +288,7 @@ export class Store {
           this.save(c);
         } else if (b.action === "release") {
           assert(c.ownerId === actor.id, "Tomá el chat primero.");
-          Object.assign(c,{ ownerId:null, owner:null, handoff:null, review:false, due:0, draft:null });
+          Object.assign(c,{ ownerId:null, owner:null, handoff:null, review:false, due:0, draft:null, enabledAt:Date.now() });
           this.save(c);
         } else if (b.action === "removeTest") {
           assert(c.test, "Solo podés borrar una prueba.");
