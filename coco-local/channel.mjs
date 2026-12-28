@@ -77,6 +77,7 @@ export class Channel {
     this.onPause();
   }
   start(id) {
+    this.device = id;
     const session = "/datos/wa-" + id;
     mkdirSync(session, { recursive: true, mode: 0o700 });
     this.state = "starting";
@@ -110,7 +111,9 @@ export class Channel {
           const number = phone(event.user?.id);
           if (!number) return fail();
           clearTimeout(this.expiry);
-          if (this.owner || number !== this.own) this.onPause();
+          // Una nueva vinculación invalida los permisos. La misma sesión puede
+          // recuperar exclusivamente las selecciones guardadas para ese dispositivo.
+          if (this.owner || (this.own && number !== this.own)) this.onPause();
           this.qr = null;
           this.owner = null;
           this.own = number;

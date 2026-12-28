@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// Se comprueba tanto en la web como en la Mac, después de descifrar la solicitud.
+export const operatorActions = ["inbox", "qr", "cancelQR", "read", "take", "release", "suggest", "send"];
+export type ChatMode = "off" | "draft" | "auto";
+
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const line = z.string().trim().min(1).max(1000);
 export const settings = z.object({

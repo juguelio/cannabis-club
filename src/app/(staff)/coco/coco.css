@@ -34,6 +34,8 @@
 .cc-search input::placeholder { color:var(--muted); }
 .cc .cc-filters, .cc .cc-days { gap:6px; flex-wrap:wrap; }
 .cc-filters button, .cc-days button { padding:5px 12px; background:var(--paper); border:1px solid var(--line); border-radius:99px; font-size:12.5px; color:var(--ink-2); font-weight:550; }
+.cc .cc-filters { gap:4px; }
+.cc-filters button { padding:6px 8px; font-size:12px; }
 .cc-filters button[aria-pressed=true], .cc-days button[aria-pressed=true] { color:var(--leaf-text); background:var(--leaf-soft); border-color:var(--leaf-soft); font-weight:650; }
 .cc-list-body, .cc-thread { min-height:0; overflow-y:auto; overscroll-behavior:contain; flex:1; }
 .cc-list-empty, .cc-blank { display:flex; flex-direction:column; align-items:center; text-align:center; justify-content:center; color:var(--muted); }
@@ -67,6 +69,16 @@
 .cc-chat-head .btn { flex:none; }
 .cc .cc-state { flex-wrap:wrap; padding:8px 20px; color:var(--muted); font-size:12px; background:var(--paper); border-bottom:1px solid var(--line); }
 .cc-state .cc-link { margin-left:auto; font-size:12px; }
+.cc .cc-switch, .cc .cc-select-mode { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:5px 10px; font:inherit; font-weight:600; border:1px solid var(--line); border-radius:9px; }
+.cc .cc-switch { background:var(--paper-2); color:var(--warn); }
+.cc .cc-switch[aria-pressed=true] { background:var(--leaf); color:var(--leaf-ink); border-color:var(--leaf); }
+.cc .cc-switch svg { height:14px; width:14px; fill:currentColor; }
+.cc .cc-select-mode { background:var(--paper); color:var(--ink-2); }
+.cc .cc-switch:enabled, .cc .cc-select-mode:enabled { cursor:pointer; }
+.cc .cc-switch:enabled:hover, .cc .cc-select-mode:enabled:hover { border-color:var(--ink); }
+.cc .cc-state small { font-size:12px; }
+.cc .cc-suggest { margin-bottom:9px; color:var(--leaf-text); }
+.cc .cc-draft .cc-between { flex-wrap:wrap; gap:5px; }
 .cc-icon { height:28px; width:28px; color:var(--muted); border-radius:6px; }
 .cc-icon:hover { color:var(--danger); background:var(--danger-soft); }
 .cc-thread { padding:14px 24px 24px; background:var(--cc-bg); }
@@ -86,7 +98,7 @@
 .cc-compose .btn { flex:none; }
 .cc-compose .textarea { min-height:54px; max-height:130px; }
 .cc-compose small { display:block; color:var(--muted); margin-top:6px; font-size:12px; }
-.cc-draft { padding:11px 14px; background:var(--violet-soft); color:var(--ink); border-radius:10px; margin-bottom:12px; max-height:132px; overflow:auto; overflow-wrap:anywhere; }
+.cc-draft { padding:11px 14px; background:var(--violet-soft); color:var(--ink); border-radius:10px; margin-bottom:12px; max-height:min(24dvh,200px); overflow:auto; overflow-wrap:anywhere; }
 .cc-draft p { margin-top:6px; white-space:pre-wrap; }
 .cc-draft .cc-link { color:var(--violet-2); }
 
@@ -102,10 +114,7 @@
 .cc-section .cc-row .btn { white-space:normal; }
 .cc-inset, .cc-topic { padding:15px; background:var(--paper-2); border:1px solid var(--line-soft); border-radius:12px; gap:10px; font-size:14px; }
 .cc .cc-days button { padding:5px 9px; }
-.cc-pair, .cc-modes { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
-.cc-modes button { border-radius:10px; text-align:left; padding:13px; border:1px solid var(--line); font-size:14px; }
-.cc-modes span { display:block; font-size:12.5px; line-height:1.4; margin-top:4px; color:var(--ink-2); }
-.cc-modes button[aria-pressed=true] { color:var(--leaf-text); border-color:var(--leaf); background:var(--leaf-soft); }
+.cc-pair { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .cc-range { width:100%; accent-color:var(--leaf); }
 .cc-save { position:sticky; bottom:12px; padding:14px 18px; box-shadow:0 4px 20px #18362314; }
 .cc-save .btn { flex:none; }
@@ -165,7 +174,6 @@
   .cc-bar nav svg { display:none; }
   .cc .cc-top .btn svg { display:none; }
   .cc-top .panel-sub { max-width:175px; }
-  .cc-modes { grid-template-columns:minmax(0,1fr); }
 }
 
 .cc-steps { padding-left:22px; list-style:decimal; display:grid; gap:11px; font-size:14px; color:var(--ink-2); }

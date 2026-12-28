@@ -30,12 +30,8 @@ export function Preferences({ config, act, busy }: Controls) {
     <div className="cc-columns">
       <div className="stack">
         <Section title="Cómo responde Coco" icon={<Bot />}>
-          <div className="cc-modes">
-            {(["draft", "auto"] as const).map(mode => <button key={mode} aria-pressed={opt.mode === mode} onClick={() => update({ mode })}>
-              <strong>{mode === "draft" ? "Solo borradores" : "Automático"}</strong>
-              <span>{mode === "draft" ? "El equipo revisa, edita y envía." : "Solo envía respuestas aprobadas."}</span>
-            </button>)}
-          </div>
+          <p>Todos los chats nuevos empiezan en pausa. En cada conversación elegí <strong>Solo borradores</strong> o <strong>Automático</strong> y tocá <strong>Coco en pausa</strong>. El cambio se aplica a los próximos mensajes de ese chat.</p>
+          <p>Para volver a pausarlo, tocá <strong>Coco activo</strong>. Desde la bandeja, <strong>Pausar todo</strong> detiene la atención en todos los chats.</p>
           <Field title="Nombre del asistente"><input className="input" value={opt.name} maxLength={40} onChange={e => update({ name: e.target.value })} /></Field>
           <Field title="Tono de los borradores"><textarea rows={3} className="textarea" maxLength={1200} value={opt.style} onChange={e => update({ style: e.target.value })} /></Field>
           <Field title="Información para nuevos socios" hint="Coco solo orienta sobre la inscripción. La bienvenida explica cómo iniciar la solicitud en la web.">
@@ -88,7 +84,7 @@ export function Preferences({ config, act, busy }: Controls) {
       </div>
     </div>
     <div className="cc-save panel">
-      {error ? <span role="alert">{error}</span> : <span>{config.options.mode !== opt.mode ? "El cambio de modo deja a Coco en pausa." : "Los cambios se aplican a los próximos mensajes y cancelan borradores pendientes."}</span>}
+      {error ? <span role="alert">{error}</span> : <span>Los cambios se aplican a los próximos mensajes y cancelan borradores pendientes.</span>}
       <button className="btn" onClick={save} disabled={busy || JSON.stringify(config.options) === JSON.stringify(opt)}><Save />Guardar cambios</button>
     </div>
   </div>;
@@ -121,7 +117,7 @@ export function Connections({ number, config, busy, act, operator }: Controls & 
           </ol>
           {config.error && <p className="note note-warn">{config.error}</p>}
           {!pairing && <>
-            <p>Hermes usa un puente no oficial de WhatsApp Web. WhatsApp podría limitar o suspender la línea. Al vincularla, administración podrá ver las conversaciones individuales que reciba Coco.</p>
+            <p>Hermes usa un puente no oficial de WhatsApp Web. WhatsApp podría limitar o suspender la línea. Al vincularla, el equipo de atención podrá ver las conversaciones individuales que reciba Coco.</p>
             <label className="check"><input type="checkbox" checked={accepted} onChange={e => accept(e.target.checked)} />
               Tengo autorización para vincular el número de la asociación y entiendo el riesgo.</label>
             <button className="btn" disabled={busy || !accepted} onClick={() => { accept(false); void act({ action:"qr" }); }}>
@@ -140,12 +136,12 @@ export function Connections({ number, config, busy, act, operator }: Controls & 
         <div className="cc-between"><strong>Hermes · Nemotron</strong><span className={"chip " + (config.online ? "chip-ok" : "chip-warn")}>
           {config.online ? "En línea" : "Sin conexión"}</span></div>
         <p>El teléfono se vincula a la Mac del club. La Mac tiene que seguir encendida, con Docker y Ollama en funcionamiento.</p>
-        <p>La sesión y los mensajes se guardan en la Mac. La vinculación deja a Coco en pausa hasta que administración lo reanude.</p>
+        <p>La sesión y los mensajes se guardan en la Mac. Los chats empiezan en pausa hasta que administración los active de forma individual.</p>
       </Section>
       <Section title={operator ? "Acceso de operador" : "Atención institucional"} icon={<ShieldCheck />}>
-        {operator && <p>Podés vincular WhatsApp y consultar la conexión. Solo administración puede abrir la bandeja, contestar y configurar a Coco.</p>}
+        {operator && <p>Podés vincular WhatsApp, tomar chats, revisar borradores y responder. Administración elige en qué chats se activa Coco.</p>}
         <p>Se reciben los chats individuales desde la vinculación. Los grupos, archivos y el historial anterior quedan en el teléfono.</p>
-        {!operator && <p>Si contestás desde el celular, Coco pausa ese chat. La atención por WhatsApp no tiene acceso al padrón ni al chat privado de Hermes.</p>}
+        {!operator && <p>Si contestás desde el celular, Coco pausa ese chat. La coincidencia de teléfono no da acceso al legajo ni al chat privado de Hermes.</p>}
       </Section>
     </div>
   </div>;

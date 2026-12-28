@@ -1,7 +1,10 @@
-import type { Options } from "./rules";
+import type { ChatMode, Options } from "./rules";
 
 export type Chat = {
   recognized?: boolean;
+  mode: ChatMode;
+  preferred: Exclude<ChatMode,"off">;
+  canSuggest: boolean;
   id: string; name: string; peer: string; test: boolean; revision: number; lastAt: string;
   unread: number; handoff: string | null; owner: string | null; mine: boolean;
   queued: boolean; draft: string | null; canSend: boolean; preview: string; failed: boolean;
@@ -9,6 +12,7 @@ export type Chat = {
 export type Inbox = {
   config: {
     revision: number; paused: boolean; options: Options; online: boolean;
+    automatic: number; drafting: number;
     state: "idle" | "starting" | "qr" | "connected" | "reconnecting" | "error";
     error?: string; qr?: string; phone?: string; demo: boolean; lastEventAt?: string;
   };

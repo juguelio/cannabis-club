@@ -60,7 +60,7 @@ export function WhatsAppSocio() {
           <p>Para que Coco te reconozca, necesitás una cuenta activa y verificada y un celular argentino de uso personal. Revisá el número guardado y su código de área. Si compartís el número con otro socio, consultá con el equipo.</p>}
         {!state.linea && <p className="note">La línea del Club todavía no está disponible. Volvé a revisar cuando esté conectada.</p>}
         {state.fin && !state.excluido && <>
-          <p className="hint">Si cambiás de número, actualizalo en Mis datos. Podés desactivar esta opción acá o escribir DESVINCULAR por WhatsApp. Administración puede leer el chat. No envíes claves, documentos ni datos de salud.</p>
+          <p className="hint">Si cambiás de número, actualizalo en Mis datos. Podés desactivar esta opción acá o escribir DESVINCULAR por WhatsApp. El equipo de atención puede leer el chat. No envíes claves, documentos ni datos de salud.</p>
           {state.linea && <a className="btn" href={"https://wa.me/" + state.linea} target="_blank" rel="noreferrer">Abrir WhatsApp del Club</a>}
         </>}
       </>}
