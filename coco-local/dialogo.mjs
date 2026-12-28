@@ -12,6 +12,7 @@ function menu(disabled) {
 }
 
 const intro = /^(?:hola |buen dia |buenas(?: tardes| noches)? )?(?:coco )?(?:como (?:andas|estas|va) )?(?:y )?/;
+const memberIntro = /^(?:si )?(?:(?:yo )?(?:ya )?soy soci[oa](?: del club)? )?(?:(?:ya )?(?:sabes quien soy|me reconoces|me conoces) )?/;
 const ask = /^(?:(?:me (?:decis|contas|dirias|mostras)|(?:me )?podes (?:decir|decirme|contar|ver|mostrar|revisar)|(?:quiero|quisiera|necesito|puedo|podria) (?:saber|consultar|ver|revisar)|consulta(?:r)?|ver) )?(?:si )?/;
 const order = /\bpedidos?\b/;
 const permit = /\b(?:reprocan+|repro)\b/;
@@ -58,7 +59,14 @@ export function registered(text, options) {
     index=questionIndex(options).index;
     indexes.set(options,index);
   }
-  return index.get(questionKey(text));
+  const key=questionKey(text);
+  const direct=index.get(key);
+  if (direct!==undefined) return direct;
+
+  // Admitir una presentación solo si el resto completo coincide con una pregunta
+  // de disponibilidad configurada. La autorización sigue dependiendo del remitente.
+  const question=key.replace(memberIntro,"").replace(intro,"").replace(ask,"");
+  if (question!==key && index.get(questionKey(question))==="disponibilidad") return "disponibilidad";
 }
 export function topicFor(text, previous, options) {
   const route=registered(text,options);

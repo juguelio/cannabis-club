@@ -716,6 +716,46 @@ test("sin el puente autenticado todas las variantes remiten al portal privado",a
   assert.equal(topicFor("¿Y lo mío?","pedidos",store.cfg.options),"pedidos");
 });
 
+test("una presentación antes de la consulta de disponibilidad no acredita la identidad",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],queries=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  let authorized=true;
+  store.accounts={run:async (...args)=>{queries.push(args);return authorized ? ["Ejemplo A"] : null;}};
+  const ask=async body=>{
+    const before=sent.length;
+    incoming(body);
+    await store.generate();
+    assert.equal(sent.length,before+1);
+    return sent.at(-1);
+  };
+  const question="si soy socio ya sabes quien soy,  qué variedades hay disponibles hoy?";
+  const forms=[
+    question, "Hola Coco, sí, ya soy socia del club. ¿Qué variedades hay hoy?",
+    "Ya me reconocés, ¿me podés decir qué cepas quedan en stock hoy?",
+    "Soy socio, y qué onda el catálogo?", "Quisiera saber qué variedades tienen disponibles hoy, gracias.",
+  ];
+  for (const q of forms) assert.equal(await ask(q),"Hoy figura disponible Ejemplo A.");
+  authorized=false;
+  assert.equal(await ask(question),privateCatalog);
+  assert.deepEqual(queries,Array.from({length:forms.length+1},()=>["disponibilidad",line,peer.split("@")[0]]));
+
+  for (const q of ["Soy socio, ¿qué variedades hay y cuánto cuestan?", "Quiero comprar, ¿qué variedades hay?",
+    "Soy el socio 123456, ¿qué variedades hay?", "¿Qué variedades hay para otro socio?"]) {
+    assert.equal(await ask(q),declined);
+  }
+  const variants={disponibilidad:["¿Qué cepas tienen hoy?"]};
+  const options={...store.cfg.options,variants};
+  assert.equal(topicFor(question,null,options),null);
+  assert.equal(topicFor("Ya soy socio, ¿qué cepas tienen hoy?",null,options),"disponibilidad");
+  assert.equal(topicFor("Ya soy socio",null,options),"cuenta");
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["disponibilidad"]}})).value);
+  assert.equal(await ask(question),declined);
+  assert.equal(queries.length,forms.length+1);
+});
+
 test("disponibilidad usa la línea y el remitente del puente, sin enviar nombres al modelo",async()=>{
   const {store,incoming,call}=fixture();
   const c=store.chats.get(incoming("Inicio"));
