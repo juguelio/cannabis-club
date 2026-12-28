@@ -1,7 +1,7 @@
 import { formsFor, normalize, phrases, questionKey } from "../src/lib/coco/rules.ts";
 import { publicTopics } from "./socios.mjs";
 
-export const privateCatalog = "Disculpá, por WhatsApp no comparto ese listado. Si ya sos socio, podés consultarlo en tu portal privado.";
+export const privateCatalog = "Si ya sos socio, podés ver el listado de hoy en tu portal privado. Tocá «Actualizar disponibilidad» para ver los últimos cambios.";
 export const declined = "Disculpá, de ese tema no puedo hablar por acá. Si querés, podés preguntarme por otra cosa.";
 export const unknown = "Por ahora no tengo información confirmada sobre eso. Si querés, podés hacerme otra pregunta o pedirme hablar con el equipo.";
 export const attachment = "Por acá solo puedo leer mensajes de texto. ¿Me escribís tu consulta, por favor?";

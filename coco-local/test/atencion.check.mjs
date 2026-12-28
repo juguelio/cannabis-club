@@ -696,16 +696,23 @@ test("las variantes del catálogo de disponibilidad comparten una salida privada
   store.selectMode(c,"auto");
   const sent=[];
   store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
-  const forms=["¿Qué variedad hay hoy?", "que variedades tiene el club", "Che, q onda el catálogo?"];
+  const forms=[
+    "¿Qué variedad hay hoy?", "que variedades tiene el club", "Che, q onda el catálogo?",
+    "Y qué variedades hay disponibles?", "¿Qué variedades hay disponibles?", "Che, y q cepas quedan en stock hoy?",
+    "¿Qué variedades tenés hoy?", "¿Cuáles del catálogo tienen stock?",
+  ];
   for(const q of forms){incoming(q); await store.generate();}
   assert.deepEqual(sent,forms.map(()=>privateCatalog));
   const catalog=store.snapshot({catalog:"1"},admin).config.catalog;
   assert.equal(catalog.base.find(t=>t.id==="disponibilidad").count,forms.length);
   assert.equal(catalog.pending.length,0);
   assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["disponibilidad"]}})).value);
-  incoming(forms[1]); await store.generate();
+  incoming("Y q variedades hay disponibles?"); await store.generate();
   assert.equal(sent.at(-1),declined);
   assert.equal(c.handoff,null);
+  const dupe={question:"¿Qué variedades tenés disponibles hoy?",answer:"Otra respuesta."};
+  assert.ok((await call("configure",{options:{...store.cfg.options,topics:[dupe]}})).error);
+  assert.equal(topicFor("¿Y lo mío?","pedidos",store.cfg.options),"pedidos");
 });
 
 test("una variante agregada a la cuenta consulta en el momento y no se salta una desactivación",async()=>{
