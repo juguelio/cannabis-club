@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
-import { command, instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
+import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
+import { topicFor } from "./dialogo.mjs";
 import { conversation, publicText } from "./history.mjs";
 
 const iso = n => new Date(n).toISOString();
@@ -163,7 +164,7 @@ export class Store {
     c.review = false;
     if (!c.ownerId && !event.control) {
       c.handoff = event.echo ? "Respuesta desde el celular" : event.media ? "Revisar en el teléfono" :
-        handoff(event.body, o) || (old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null) ||
+        handoff(event.body, o, topicFor(event.body)) || (old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null) ||
         (c.handoff === "Borrador para revisar" ? null : c.handoff);
       const mode = this.mode(c);
       if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + o.delay * 1000;
@@ -206,12 +207,12 @@ export class Store {
     });
     return { config, messages, chats, selected:b.chat, older:rows.length>60, more:this.chats.size>count };
   }
-  async send(c, body, author, source, id) {
+  async send(c, body, author, source, id, topic) {
     if (source==="coco") assert(this.mode(c)==="auto" && !c.review && !c.ownerId && !c.handoff && c.due);
     assert(this.canSend(c), "La línea no está disponible para este chat.");
     assert(!this.db.prepare("SELECT 1 FROM msg WHERE id=?").get(id), "El envío ya se registró.");
     c.due = 0; c.draft = null; c.review = false; c.unread = 0;
-    this.transaction(() => this.record(c, { time:Date.now(), source, author, body }, c.test ? "test" : "sending", null, id));
+    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic }, c.test ? "test" : "sending", null, id));
     if (c.test) return;
     try {
       const provider = await this.channel.send(c.target,body,c.line);
@@ -328,7 +329,7 @@ export class Store {
     const last = this.open(row.data,c.last);
     if (last.source !== "in" || last.control) return defer("Atención del equipo");
     const media = last.media || last.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.";
-    const restricted = handoff(last.body,options);
+    const restricted = handoff(last.body,options,topicFor(last.body));
     if (!review && (media || restricted)) return defer("Atención del equipo");
     this.working = true;
     try {
@@ -346,15 +347,17 @@ export class Store {
       const result = fixed ? null : await respond({ ...options, topics, query, context:history.context });
       if (!this.chats.has(c.id) || c.revision !== rev || !c.due) return;
       if (!eligible()) return defer("Revisión pendiente");
-      const answer = fixed || (mode === "draft" ? result?.draft : topics[result?.topic]?.answer);
-      const duplicate = answer && !command(last.body) && history.repeats(answer);
+      const answer = fixed?.text || (mode === "draft" ? result?.draft : topics[result?.topic]?.answer);
+      const requested = ["pedidos","reprocann","avisos","cuenta","datos"].includes(fixed?.topic);
+      const duplicate = answer && !requested && history.repeats(answer);
+      if (duplicate && mode === "auto" && ["saludo","gracias"].includes(fixed?.topic)) return defer(null);
       const usable = answer && !duplicate && (fixed || handoff(answer,options) !== "Consulta reservada");
       if (mode === "draft") {
         c.draft = usable ? answer : "¿Me contás un poco más sobre lo que necesitás? Así podemos orientarte mejor.";
         return defer("Borrador para revisar");
       }
       if (!usable) return defer(duplicate ? "Respuesta ya enviada" : "Sin respuesta aprobada");
-      await this.send(c, answer, options.name, "coco", randomUUID());
+      await this.send(c, answer, options.name, "coco", randomUUID(),fixed?.topic);
     } catch {
       if (this.chats.has(c.id) && c.revision === rev && c.due) defer("Verificar el motor local");
     } finally { this.working = false; }

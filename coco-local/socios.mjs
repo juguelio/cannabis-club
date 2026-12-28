@@ -1,12 +1,11 @@
+import { greeting, summary, topicFor } from "./dialogo.mjs";
 import { normalize } from "../src/lib/coco/rules.ts";
 
 const signup = "Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club.";
 const phone = "Si ya sos socio, escribí desde el número que registraste en Mis datos.";
 const preferences = "Para cambiar tu preferencia de comunicaciones, escribí OPERADOR y te ayuda el equipo del Club. Yo solo puedo consultarla.";
 export const welcome = "¡Hola! " + signup + " Cargá la documentación únicamente en la web. " + phone;
-const account = "¡Hola! Reconocí tu número en el padrón del Club. Escribí MIS AVISOS para consultar tu preferencia de comunicaciones o DESVINCULAR para desactivar el reconocimiento.";
 const answers = {
-  propia: account,
   avisos_si: "Tenés activadas las comunicaciones del Club.",
   avisos_no: "Tenés desactivadas las comunicaciones opcionales del Club.",
 };
@@ -22,7 +21,7 @@ export const publicTopics = [
 ];
 
 export function accountContext(body) {
-  if (body === account) return "Se explicó el menú de cuenta y cómo consultar los avisos.";
+  if (body.startsWith("¡Hola! Reconocí tu número") || /^¡(?:Hola|Acá estoy),/.test(body)) return "Coco saludó al contacto.";
   // También cubre respuestas anteriores que agregaban instrucciones del portal.
   if (body.startsWith(answers.avisos_si) || body.startsWith(answers.avisos_no)) return "Se respondió la consulta sobre la preferencia de comunicaciones.";
   if (body === welcome) return "Se explicó el alta en la web con Google, la revisión del Club y desde qué número escribir.";
@@ -64,8 +63,9 @@ export class Accounts {
     if (!this.db) throw Error("Servicio de cuenta sin conexión");
     // Si acaba de conectarse, encolar el latido antes de la primera consulta.
     this.refresh?.();
-    const { rows } = await this.db.query("SELECT coco_rele.por_numero($1,$2,$3) AS resultado",
-      [action, line, sender]);
+    const sql = ["saludo","pedidos","reprocann"].includes(action) ?
+      "SELECT coco_rele.consulta_socio($1,$2,$3) AS resultado" : "SELECT coco_rele.por_numero($1,$2,$3) AS resultado";
+    const { rows } = await this.db.query(sql,[action, line, sender]);
     return rows[0]?.resultado;
   }
 }
@@ -79,17 +79,25 @@ export async function resolve(store, c, action) {
 }
 
 export async function replyFor(store, c, message, history) {
-  const action = command(message);
-  const status = await resolve(store, c, action || "cuenta");
-  if (action) return answers[status] || welcome;
   const clean = normalize(message);
   if (/^(mi cuenta|mis avisos|desvincular)\b.*\b(otr[oa]|ajena|de)\b/.test(clean)) {
-    return "Para consultar tu propia cuenta, escribí MI CUENTA o MIS AVISOS en un mensaje aparte.";
+    return {text:"Solo puedo ayudarte con tu propia cuenta. ¿Qué necesitás consultar?"};
   }
-  if (/^(hola|hola coco|buen dia|buenos dias|buenas( tardes| noches)?|informacion|info|ayuda)$/.test(clean)) {
-    if (history.replied) return "Acá estoy. ¿En qué te puedo ayudar?";
-    return status === "propia" ? account : welcome;
+  const topic = topicFor(message,history.topic) || command(message);
+  if (topic === "gracias") return {text:"¡De nada! Si necesitás algo más, acá estoy.",topic};
+  if (topic === "aclarar") return {text:"¿Te referís al vencimiento de tu REPROCANN o a otra cosa?",topic};
+  if (topic) {
+    const action = topic === "cuenta" ? "saludo" : topic === "datos" ? "cuenta" : topic;
+    const value = await resolve(store,c,action);
+    if (!value || value === "publico") {
+      const help = topic === "saludo" || topic === "cuenta" ? welcome :
+        "Para consultar tus datos, escribime desde el número que registraste en el Club. Podés revisarlo en https://republicacannabis.com.ar/portal/datos";
+      return {text:help,topic:"orientacion"};
+    }
+    if (topic === "saludo" || topic === "cuenta") return {text:greeting(value,topic,history),topic};
+    if (topic === "avisos") return {text:answers[value],topic};
+    return {text:summary(topic,value,history.topic===topic,clean),topic};
   }
-  if (!history.replied && /^(como me asocio|quiero asociarme|quiero ser soci[oa])$/.test(clean)) return welcome;
+  if (!history.replied && /^(informacion|info|como me asocio|quiero asociarme|quiero ser soci[oa])$/.test(clean)) return {text:welcome};
   return null;
 }

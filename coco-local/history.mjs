@@ -1,5 +1,6 @@
 import { handoff, normalize } from "../src/lib/coco/rules.ts";
 import { accountContext, instruction, redact } from "./socios.mjs";
+import { isPrivate, topicFor } from "./dialogo.mjs";
 
 const sources = { in:"contacto", coco:"Coco", admin:"equipo", phone:"celular del Club" };
 const sent = new Set(["sent","delivered","read","test"]);
@@ -21,18 +22,26 @@ export function conversation(store, chat, query, options) {
   const turns = [], older = [], answers = [];
   const terms = words(query);
   let size = 0, order = 0, replied = false;
+  let topic = null;
   for (const row of rows) {
     const msg = store.open(row.data,row.id);
     const incoming = msg.source === "in";
     if (!sources[msg.source] || (incoming ? row.status !== "received" : !sent.has(row.status))) continue;
-    if (msg.media || msg.control || instruction(msg.body) || msg.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.") continue;
+    if (msg.media || msg.control || instruction(msg.body) || msg.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.") {
+      topic = null;
+      continue;
+    }
     if (!incoming) {
       replied = true;
       answers.push(normalize(msg.body));
       if (answers.length > 4) answers.shift();
     }
-    const topic = !incoming && accountContext(msg.body);
-    const text = topic || (handoff(msg.body,options) ? "[consulta para el equipo]" : publicText(msg.body));
+    const prior = topic;
+    topic = incoming ? topicFor(msg.body,prior) : msg.topic || (msg.source !== "coco" ? prior : null);
+    const privateTurn = isPrivate(topic) || (!incoming && ["cuenta","saludo"].includes(topic));
+    const account = !incoming && (accountContext(msg.body) || (topic==="avisos" && "Se respondió la consulta sobre avisos."));
+    const text = privateTurn ? "[consulta privada de la cuenta]" :
+      account || (handoff(msg.body,options) ? "[consulta para el equipo]" : publicText(msg.body));
     const turn = { de:sources[msg.source], texto:text };
     const bytes = Buffer.byteLength(JSON.stringify(turn)) + 1;
     turns.push({turn,bytes});
@@ -52,7 +61,7 @@ export function conversation(store, chat, query, options) {
     }
   }
   return {
-    replied,
+    replied, topic,
     repeats: body => answers.includes(normalize(body)),
     context: {
       extractos: older.sort((a,b) => a.order-b.order).map(e => e.turn),
