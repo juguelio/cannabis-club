@@ -38,15 +38,15 @@ export function Preferences({ config, act, busy }: Controls) {
           </div>
           <Field title="Nombre del asistente"><input className="input" value={opt.name} maxLength={40} onChange={e => update({ name: e.target.value })} /></Field>
           <Field title="Tono de los borradores"><textarea rows={3} className="textarea" maxLength={1200} value={opt.style} onChange={e => update({ style: e.target.value })} /></Field>
-          <Field title="Información pública del club" hint="Usá solo información institucional que se pueda compartir por WhatsApp.">
-            <textarea className="textarea" rows={5} maxLength={4000} placeholder="Horarios, ubicación, canales de contacto…" value={opt.info} onChange={e => update({ info: e.target.value })} />
+          <Field title="Información para nuevos socios" hint="Coco solo orienta sobre la inscripción. La bienvenida explica cómo iniciar la solicitud en la web.">
+            <textarea className="textarea" rows={5} maxLength={4000} placeholder="Pasos para asociarse, tiempos de revisión, horarios de atención para el alta…" value={opt.info} onChange={e => update({ info: e.target.value })} />
           </Field>
           <Field title={"Creatividad de los borradores · " + opt.temperature.toFixed(1)} hint="Cuanto más bajo el valor, más predecible el texto.">
             <input className="cc-range" type="range" min="0" max="1" step="0.1" value={opt.temperature} onChange={e => update({ temperature: Number(e.target.value) })} />
           </Field>
         </Section>
         <Section title="Respuestas aprobadas" icon={<BookOpen />}>
-          <p>En automático Coco elige el texto tal como lo escribiste. Si no hay una respuesta apropiada, deriva la consulta al equipo.</p>
+          <p>Agregá preguntas sobre el alta. En automático Coco usa la bienvenida, las respuestas de cuenta y estos textos aprobados. Si hay dudas, interviene el equipo.</p>
           {opt.topics.map((t, i) => <div key={i} className="cc-topic">
             <div className="cc-between"><strong>Respuesta {i + 1}</strong><button className="cc-icon" aria-label={"Quitar respuesta " + (i + 1)}
               onClick={() => update({ topics: opt.topics.filter((_, idx) => idx !== i) })}><Trash2 /></button></div>
@@ -60,6 +60,11 @@ export function Preferences({ config, act, busy }: Controls) {
         </Section>
       </div>
       <div className="stack">
+        <Section title="Cuentas de socios" icon={<Smartphone />}>
+          <p>La persona activa la opción en Mis datos y envía el mensaje de confirmación desde su propio celular. La vinculación dura 30 días.</p>
+          <p><strong>MI CUENTA</strong> consulta el vínculo. <strong>MIS AVISOS</strong> muestra la preferencia de comunicaciones. <strong>DESVINCULAR</strong> quita el acceso.</p>
+          <p>El alta y la baja del vínculo se reflejan en el portal incluso en pausa. En pausa no se envían respuestas.</p>
+        </Section>
         <Section title="Horario y espera" icon={<Clock />}>
           <label className="check"><input type="checkbox" checked={opt.scheduled} onChange={e => update({ scheduled: e.target.checked })} />Limitar la atención de Coco a un horario</label>
           {opt.scheduled && <>

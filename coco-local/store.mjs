@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, handoff, onDuty } from "../src/lib/coco/rules.ts";
+import { enrollment, greeting, instruction, redact, replyFor, resolve, welcome } from "./socios.mjs";
 
 const iso = n => new Date(n).toISOString();
 const allowed = new Set(["inbox", "qr", "cancelQR"]);
@@ -80,6 +81,21 @@ export class Store {
     this.save(c);
     return id;
   }
+  async accept(event, line) {
+    const op = !event.status && !event.echo && !event.media && instruction(event.body);
+    if (!op) return this.receive(event,line);
+    const id = this.receive({ ...event, control:true, body:op.action === "vincular" ?
+      "Solicitud de vinculación desde el portal." : "Solicitud de desvinculación." }, line);
+    if (!id || Date.now()-event.at > 180000 || event.at > Date.now()+5000) return;
+    const c = this.chats.get(id);
+    // Son acciones voluntarias del titular. En pausa también se puede revocar.
+    // No se emiten respuestas ni se envían códigos al asistente.
+    try {
+      await resolve(this,c,op.action,op.digest);
+    } catch {
+      if (!c.ownerId) { c.handoff="Revisar la conexión del portal"; this.save(c); }
+    }
+  }
   receive(event, line, testId) {
     const test = line === "test";
     const remote = this.hash(line + "/" + event.id);
@@ -94,6 +110,7 @@ export class Store {
       return;
     }
     if (this.db.prepare("SELECT 1 FROM msg WHERE remote=?").get(remote)) return;
+    event = { ...event, body:redact(event.body), name:redact(event.name || "") };
     const id = test ? testId || randomUUID() : this.hash(line + "/" + event.peer);
     const c = this.chats.get(id) || { id, line, test, peer: event.peer, name: "", unread: 0, revision: 0, at: 0 };
     if (testId) assert(c.test && this.chats.has(id), "Solo podés simular mensajes en una prueba.");
@@ -106,7 +123,7 @@ export class Store {
     c.target = event.target;
     c.draft = null;
     c.due = 0;
-    if (!c.ownerId) {
+    if (!c.ownerId && !event.control) {
       c.handoff = event.echo ? "Respuesta desde el celular" : event.media ? "Revisar en el teléfono" :
         handoff(event.body, o) || (old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null) ||
         (c.handoff === "Borrador para revisar" ? "Revisión pendiente" : c.handoff);
@@ -243,16 +260,19 @@ export class Store {
     if (last.source !== "in" || c.ownerId || c.handoff || handoff(last.body, options)) return defer("Atención del equipo");
     this.working = true;
     try {
-      const result = await respond({ ...options, query:last.body });
+      const personal = await replyFor(this,c,last.body);
+      const fixed = personal || (greeting(last.body) || !enrollment(last.body) ? welcome : null);
+      const result = fixed ? null : await respond({ ...options, query:last.body });
       if (this.cfg.paused || !this.chats.has(c.id) || c.revision !== rev || !c.due || c.ownerId || c.handoff) return;
       if (!this.canSend(c) || !onDuty(options,new Date())) return defer("Revisión pendiente");
       if (options.mode === "draft") {
-        if (!result.draft) return defer("Necesita una respuesta del equipo");
-        c.draft = result.draft;
+        const draft = fixed || result?.draft;
+        if (!draft || (!fixed && handoff(draft, options) === "Consulta reservada")) return defer("Necesita una respuesta del equipo");
+        c.draft = draft;
         return defer("Borrador para revisar");
       }
-      const exact = options.topics[result.topic]?.answer;
-      if (!exact || handoff(exact,options) === "Consulta reservada") return defer("Sin respuesta aprobada");
+      const exact = fixed || options.topics[result?.topic]?.answer;
+      if (!exact || (!fixed && handoff(exact,options) === "Consulta reservada")) return defer("Sin respuesta aprobada");
       await this.send(c, exact, options.name, "coco", randomUUID());
     } catch {
       if (this.chats.has(c.id) && c.revision === rev && c.due) defer("Verificar el motor local");

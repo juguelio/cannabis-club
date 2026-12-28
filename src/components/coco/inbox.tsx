@@ -21,7 +21,7 @@ const tabs = [
   { title: "Chats", icon: MessagesSquare }, { title: "Configuración", icon: SlidersHorizontal }, { title: "Conexiones", icon: PlugZap },
 ] as const;
 const filters = ["Todos", "Sin leer", "Equipo"] as const;
-const example = "Hola, ¿me pasás los horarios de atención de la asociación?";
+const example = "Hola, ¿cómo me asocio?";
 
 function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () => void }) {
   return <button className="cc-item" aria-current={active} onClick={select}>

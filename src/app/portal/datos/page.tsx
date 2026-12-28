@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getMemberSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MisDatos } from "@/components/mis-datos";
+import { WhatsAppSocio } from "@/components/whatsapp-socio";
 
 export const metadata = { title: "Mis datos" };
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export default async function MisDatosPage() {
         <Link href="/portal">← Volver al portal</Link>
       </nav>
       <MisDatos inicial={member} volverHref="/portal" />
+      <WhatsAppSocio key={member.phone ?? ""} />
     </main>
   );
 }

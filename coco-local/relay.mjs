@@ -3,7 +3,7 @@ import { CompactEncrypt, base64url, compactDecrypt, importPKCS8 } from "jose";
 import { setTimeout as wait } from "node:timers/promises";
 
 // Una sola conexión directa, sin exponer HTTP en la Mac ni guardar claves de administradores en el contenedor.
-export async function listen(config, handle) {
+export async function listen(config, handle, connected) {
   const secret = await importPKCS8(config.privateKey, "RSA-OAEP-256");
   const processRequest = async (db, row) => {
     const { plaintext } = await compactDecrypt(row.sobre, secret,
@@ -21,7 +21,7 @@ export async function listen(config, handle) {
   for (;;) {
     const db = new pg.Client({ ...config.database, ssl: { rejectUnauthorized: true }, keepAlive: true,
       keepAliveInitialDelayMillis: 10000, connectionTimeoutMillis: 12000, query_timeout: 12000, application_name: "coco-atencion" });
-    let stopped = false, reading = false, rerun = false;
+    let stopped = false, reading = false, rerun = false, disconnect;
     const poll = async () => {
       if (reading) { rerun = true; return; }
       reading = true;
@@ -40,6 +40,7 @@ export async function listen(config, handle) {
     try {
       await db.connect();
       await db.query("LISTEN coco_club_v1");
+      disconnect = connected?.(db);
       await poll();
       console.log("Conexión del Club disponible");
       while (!stopped) {
@@ -47,7 +48,7 @@ export async function listen(config, handle) {
         if (!stopped) await poll();
       }
     } catch { console.warn("Reintentando la conexión con el Club"); }
-    finally { await db.end().catch(() => {}); }
+    finally { disconnect?.(); await db.end().catch(() => {}); }
     await wait(2000);
   }
 }
