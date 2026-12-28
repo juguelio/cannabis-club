@@ -5,6 +5,7 @@ import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { portalLink, registered, topicFor } from "./dialogo.mjs";
 import { canInterpret, portalReply } from "./portal.mjs";
+import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
@@ -110,7 +111,7 @@ export class Store {
     }
     this.transaction(() => {
       if (mode !== "off") Object.assign(c,{ preferred:mode, owner:null, ownerId:null });
-      Object.assign(c,{ mode, device: mode === "off" || c.test ? null : this.channel.device,
+      Object.assign(c,{ mode, visit:undefined, device: mode === "off" || c.test ? null : this.channel.device,
         enabledAt: Date.now(), draft:null, due:0, review:false });
       if (!c.ownerId) c.handoff = null;
       this.save(c);
@@ -362,7 +363,7 @@ export class Store {
           c.draft = null; c.review = true; c.due = Date.now(); this.save(c);
         } else if (b.action === "take") {
           assert(!c.ownerId || c.ownerId === actor.id || (actor.role === "ADMIN" && b.transfer === true), "El chat ya está asignado.");
-          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", review:false, due:0, unread:0 });
+          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", visit:undefined,review:false, due:0, unread:0 });
           this.save(c);
         } else if (b.action === "release") {
           assert(c.ownerId === actor.id, "Tomá el chat primero.");
@@ -429,12 +430,20 @@ export class Store {
       if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
       if (intent && disabled(intent)) return {answer:declined,category:intent};
       if (exact && off(exact)) return {answer:declined,category:categoryOf(exact)};
+      const prev=previousOffer(this,c);
+      const visitActive=()=>active() && eligible() && !disabled("turnos") && !c.ownerId && !c.handoff;
+      if (!restricted && !exact && (intent==="turnos" || (!intent && visitContinuation(last.body,prev)))) {
+        if(disabled("turnos"))return {answer:declined,category:"turnos"};
+        return visitReply(this,c,last.body,intent?undefined:prev,visitActive,mode==="auto");
+      }
       // Antes del rechazo genérico, interpretar pedidos y preguntas libres.
       // Las respuestas configuradas, las pausas y la atención humana prevalecen.
       if (!exact && (!intent || intent==="armar") && (!restricted || restricted==="Consulta reservada") &&
           canInterpret(last.body,options)) {
         const reply=await portalReply(this,c,options,query,intent,interpretPortal,active);
         if (!active()) return;
+        if(reply?.topic==="turnos" && !restricted && !disabled("turnos"))
+          return visitReply(this,c,last.body,undefined,visitActive,mode==="auto");
         if (reply) return reply;
       }
       if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
@@ -481,7 +490,12 @@ export class Store {
         return defer(c.handoff || "Borrador para revisar");
       }
       const ref=randomUUID();
+      const enabledAt=c.enabledAt;
       await this.send(c,response.answer,options.name,"coco",ref,response.topic,response.category);
+      if(c.last===ref && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto" && (response.visit || c.visit)){
+        c.visit=response.visit ? {...response.visit,id:ref,device:c.device,enabledAt}:undefined;
+        this.save(c);
+      }
       this.measure(()=>observation(this,c,ref,"auto",response.category,last.body,elapsed,response.answer));
       if (!c.test) this.measure(()=>register(this,response.category,last.body));
     } catch {

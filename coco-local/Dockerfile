@@ -7,7 +7,7 @@ WORKDIR /srv/coco
 COPY coco-local/package.json coco-local/package-lock.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit
 FROM dependencias
-COPY src/lib/coco/rules.ts src/lib/coco/portal.ts /srv/src/lib/coco/
+COPY src/lib/coco/rules.ts src/lib/coco/portal.ts src/lib/coco/visits.ts /srv/src/lib/coco/
 COPY src/lib/variedad-rules.ts /srv/src/lib/variedad-rules.ts
 RUN ln -s /srv/coco/node_modules /srv/src/node_modules
 COPY coco-local/*.mjs ./
