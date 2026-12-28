@@ -61,9 +61,9 @@ export function Preferences({ config, act, busy }: Controls) {
       </div>
       <div className="stack">
         <Section title="Cuentas de socios" icon={<Smartphone />}>
-          <p>La persona activa la opción en Mis datos y envía el mensaje de confirmación desde su propio celular. La vinculación dura 30 días.</p>
-          <p><strong>MI CUENTA</strong> consulta el vínculo. <strong>MIS AVISOS</strong> muestra la preferencia de comunicaciones. <strong>DESVINCULAR</strong> quita el acceso.</p>
-          <p>El alta y la baja del vínculo se reflejan en el portal incluso en pausa. En pausa no se envían respuestas.</p>
+          <p>Coco compara el número de WhatsApp con el padrón en cada consulta. Si coincide con una única cuenta activa y verificada, la reconoce automáticamente.</p>
+          <p><strong>MI CUENTA</strong> consulta el reconocimiento. <strong>MIS AVISOS</strong> muestra la preferencia de comunicaciones. <strong>DESVINCULAR</strong> desactiva el reconocimiento.</p>
+          <p>El socio puede volver a activarlo desde Mis datos. La pausa de Coco sigue impidiendo el envío de respuestas automáticas.</p>
         </Section>
         <Section title="Horario y espera" icon={<Clock />}>
           <label className="check"><input type="checkbox" checked={opt.scheduled} onChange={e => update({ scheduled: e.target.checked })} />Limitar la atención de Coco a un horario</label>

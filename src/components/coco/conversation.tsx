@@ -77,7 +77,8 @@ export function Conversation({ chat, data, back, simulate, busy, config, act }: 
         <button className="btn btn-sm btn-ghost cc-mobile" aria-label="Volver a la bandeja" onClick={back}><ArrowLeft /></button>
         <span className="cc-avatar">{chat.test ? <FlaskConical /> : <UserRound />}</span>
         <div><h2 className="panel-title">{chat.name}</h2>
-          <p className="panel-sub">{chat.test ? "Sin envíos externos" : (chat.peer.match(/^\d/) ? "+" : "") + chat.peer}</p></div>
+          <p className="panel-sub">{chat.test ? "Sin envíos externos" : (chat.peer.match(/^\d/) ? "+" : "") + chat.peer}
+            {chat.recognized !== undefined && <span> · {chat.recognized ? "Teléfono de socio" : "Atención general"}</span>}</p></div>
       </div>
       {chat.mine ? <button className="btn btn-quiet btn-sm" disabled={busy} onClick={release}><RotateCcw />Devolver a Coco</button> :
         <button className="btn btn-sm" disabled={busy} onClick={take}><Hand />{chat.owner ? "Reasignarme" : "Tomar chat"}</button>}

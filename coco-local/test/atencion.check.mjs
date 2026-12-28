@@ -92,46 +92,47 @@ test("el adaptador excluye grupos y adjuntos, y reconoce mensajes escritos en el
   assert.equal(parseEvent({...base,senderId:"5491100000001@s.whatsapp.net"},line),undefined);
   assert.equal(parseEvent({...base,chatId:"1234567@lid",senderId:peer},line).peer,peer);
 });
-test("el token se usa una vez por mensaje sin incluirlo en la bandeja ni enviarlo a la IA",async()=>{
+test("desvincular sigue disponible en pausa, sin usar códigos ni el número escrito en el texto",async()=>{
   const {store}=fixture();
-  const token="1234567890abcdef12345678";
   const actions=[];
-  store.accounts={run:async(...args)=>{actions.push(args);return "alta";}};
-  const e={peer,target:peer,at:Date.now(),id:randomUUID(),body:"VINCULAR "+token};
+  store.accounts={run:async(...args)=>{actions.push(args);return "baja";}};
+  const e={peer,target:peer,at:Date.now(),id:randomUUID(),body:"DESVINCULAR"};
   await store.accept(e,line);
   await store.accept(e,line);
   await store.accept({...e,id:randomUUID(),echo:true},line);
   await store.accept({...e,id:randomUUID(),at:Date.now()-240000},line);
-  await store.accept({...e,id:randomUUID(),peer:"1234567@lid"},line);
-  assert.equal(actions.length,1);
-  assert.equal(actions[0][0],"vincular");
-  assert.equal(actions[0][2],peer.split("@")[0]);
-  assert.match(actions[0][4],/^[a-f0-9]{64}$/);
-  for(const c of store.chats.values()){
-    assert.equal(JSON.stringify(store.snapshot({chat:c.id},admin)).includes(token),false);
-    assert.equal(c.due,0);
-  }
-  await store.accept({...e,id:randomUUID(),body:"DESVINCULAR"},line);
-  assert.equal(actions.at(-1)[0],"desvincular");
+  await store.accept({...e,id:randomUUID(),peer:"5491100000001@lid"},line);
+  await store.accept({...e,id:randomUUID(),peer:"1100000000@s.whatsapp.net",target:"1100000000@s.whatsapp.net"},line);
+  await store.accept({...e,id:randomUUID(),body:"DESVINCULAR 5491100000001"},line);
+  await store.accept({...e,id:randomUUID(),body:"VINCULAR abcdef1234567890abcdef12"},line);
+  assert.deepEqual(actions,[["desvincular",line,peer.split("@")[0]]]);
   assert.equal(store.cfg.paused,true);
 });
-test("el remitente solo puede consultar su vínculo y sus avisos con comandos exactos",async()=>{
+test("el mensaje de bienvenida y los avisos dependen solo del teléfono que envió el mensaje",async()=>{
   for (const [query,expected,scope,answer] of [
-    ["Hola",/asociarte/],["MI CUENTA de otro socio",/asociarte/],["MIS AVISOS",/activadas/,"avisos"],
-    ["MI CUENTA",/está vinculado/,"cuenta"],["MI CUENTA",/asociarte/,"cuenta","publico"],
+    ["Hola",/Reconocí tu número/,"cuenta","propia"],["Hola",/asociarte/,"cuenta","publico"],
+    ["MI CUENTA de otro socio",/asociarte/,"cuenta","publico"],["MIS AVISOS",/activadas/,"avisos","avisos_si"],
+    ["MI CUENTA",/Reconocí tu número/,"cuenta","propia"],["MI CUENTA",/asociarte/,"cuenta","publico"],
   ]) {
     const {store,incoming,call}=fixture();
     const actions=[];
-    store.accounts={run:async(action,_line,sender)=>{
-      actions.push({action,sender});
-      return answer || (action==="cuenta"?"propia":"avisos_si");
-    }};
+    store.accounts={run:async(...args)=>{ actions.push(args); return answer; }};
     await call("pause",{paused:false});
     const id=incoming(query);
     await store.generate(()=>{throw Error("La respuesta de cuenta no pasa por el modelo");});
     assert.match(store.chats.get(id).draft,expected);
-    assert.deepEqual(actions,scope?[{action:scope,sender:peer.split("@")[0]}]:[]);
+    assert.deepEqual(actions,[[scope,line,peer.split("@")[0]]]);
   }
+});
+test("la marca en la bandeja se vuelve a consultar y solo la puede ver ADMIN",async()=>{
+  const {store,incoming,call}=fixture();
+  const id=incoming("Hola");
+  let checks=0;
+  store.accounts={run:async()=> ++checks===1 ? "propia" : "publico"};
+  assert.equal((await call("inbox",{chat:id},operador)).value.chats.length,0);
+  assert.equal(checks,0);
+  assert.equal((await call("inbox",{chat:id})).value.chats[0].recognized,true);
+  assert.equal((await call("inbox",{chat:id})).value.chats[0].recognized,false);
 });
 test("una prueba interna y un remitente sin teléfono nunca consultan cuentas",async()=>{
   const {store,incoming,call}=fixture();
