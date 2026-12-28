@@ -18,6 +18,19 @@ El [puente de Hermes](https://hermesagent.com/docs/user-guide/messaging/whatsapp
 - **Prueba** crea un chat interno que no puede salir al teléfono. Usá datos ficticios.
 - Usá el canal para atención institucional. No automatices pedidos, pagos, entregas ni recomendaciones médicas. El motor no tiene herramientas del asistente privado ni credenciales de la base de socios.
 
+## WhatsApp personal de cada socio
+
+La vinculación del número institucional por QR y la autorización personal son dos pasos independientes. El número que conecta el equipo debe coincidir con el WhatsApp publicado en la ficha del Club. La web comprueba la conexión cada 20 segundos y deja de ofrecer el alta del vínculo si la Mac lleva 90 segundos sin informar su estado.
+
+1. La bienvenida pública explica cómo asociarse. Quien ya tiene cuenta abre **Portal → Mis datos → WhatsApp con Coco**. El resto de la web sigue disponible sin activar esta opción.
+2. Con una cuenta activa de socio y el legajo verificado, revisá los últimos cuatro dígitos y marcá la autorización por 30 días. Se requiere un celular argentino de uso personal con código de área, sin duplicados en otros legajos vigentes.
+3. Copiá el mensaje generado y enviáselo al número institucional desde ese teléfono en los próximos 10 minutos. El botón para abrir WhatsApp no incluye el código en la dirección. El portal muestra el resultado. El mensaje de vinculación queda oculto en la bandeja de Coco. WhatsApp conserva el mensaje original de acuerdo con su funcionamiento.
+4. Una vez habilitada la atención, **MI CUENTA** permite consultar el vínculo y **MIS AVISOS** informa si están activadas las comunicaciones opcionales. Para quitar el vínculo usá **Desvincular mi WhatsApp** en el portal o escribí **DESVINCULAR**. El alta y la baja son acciones del titular que funcionan también en pausa, sin respuesta por chat.
+
+La coincidencia de número por sí sola no da acceso. El servidor controla sesión, rol y legajo. La Mac toma el remitente y la línea del puente. Ante un teléfono ambiguo, una prueba interna o un identificador de WhatsApp sin número resuelto, no se consulta información privada. Cambiar el teléfono, la clave o los permisos invalida el acceso. La vinculación no modifica los consentimientos de comunicaciones. Las consultas de cuenta usan respuestas fijas y evitan pasar datos al modelo.
+
+Las operaciones y los comprobantes se mantienen en la web. Consultá la [política de WhatsApp Business](https://business.whatsapp.com/policy?lang=es_LA) sobre bienes regulados antes de definir las respuestas públicas.
+
 ## Operación en la Mac
 
 El servicio independiente corre con la imagen fijada de Hermes y usa Ollama local con Nemotron. No publica puertos y no comparte los directorios de OpenClaw ni de Hermes privado. La sesión de dispositivo y SQLite están en el volumen privado de la Mac. Respaldá el volumen y el archivo de claves por separado, con acceso restringido. Los textos de chat se cifran en disco.
@@ -27,4 +40,5 @@ El navegador cifra cada solicitud con la clave pública del nodo y recibe la res
 - El despliegue web usa GitHub y Vercel. El servicio de la Mac se actualiza por separado. Desde la raíz del repositorio compilá con `docker build -f coco-local/Dockerfile -t hermes-club-atencion:local .`.
 - Para ver el estado, ejecutar `docker compose -p coco-atencion ps` desde `~/Hermes-Club/atencion`. Para una actualización controlada, usar `docker compose -p coco-atencion up -d` desde la misma carpeta. Reiniciar el servicio deja la automatización en pausa.
 - La configuración de Compose espera `datos/` y `privado/servicio.json` en el directorio del despliegue. El archivo privado contiene claves y una cuenta de base limitada. Nunca subir esos archivos. El esquema y los permisos se crean una sola vez por entorno con `coco-local/rele.sql`. Staging tiene su cuenta, sus claves y su servicio sin acceso a WhatsApp real.
+- Después de `rele.sql`, aplicar una sola vez `coco-local/socios.sql` con la variable de psql `rol` de cada entorno antes de actualizar la web y la Mac. Solo la aplicación puede consultar los vínculos. El rol del puente puede informar la presencia y ejecutar la función de cuenta. Verificar el aislamiento con `coco-local/test/vinculo.sql` únicamente en una base local vacía `coco_sandbox` con el esquema de Prisma y el rol de prueba `prueba_coco`.
 - Pruebas con `npm test`, `npm run build` y, dentro de `coco-local`, `npm ci --ignore-scripts && npm test`. El recorrido completo de navegador requiere un servicio de pruebas conectado a la base de E2E y `COCO_E2E=1`.

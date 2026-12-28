@@ -16,7 +16,11 @@ export function parseEvent(e, own) {
     if (status) return { id: e.messageId, status };
     return;
   }
-  const peer = /^\d{6,16}@s\.whatsapp\.net$/.test(e.senderId) ? e.senderId : e.chatId;
+  // En un chat @lid, Hermes puede resolver el teléfono mediante el identificador alternativo de WhatsApp.
+  // Dos números reales distintos en el mismo evento no constituyen una identidad comprobable.
+  const resolved = /^\d{6,16}@s\.whatsapp\.net$/.test(e.senderId);
+  if (resolved && e.chatId.endsWith("@s.whatsapp.net") && e.senderId !== e.chatId) return;
+  const peer = resolved ? e.senderId : e.chatId;
   if (phone(peer) === own || e.botIds?.includes(e.chatId)) return;
   const stamp = Number(e.timestamp?.low ?? e.timestamp) * 1000;
   if (!Number.isFinite(stamp) || stamp < 1e12 || stamp > Date.now() + 300000) return;
@@ -138,8 +142,9 @@ export class Channel {
       const events = await this.call("messages");
       if (this.child !== child) return;
       for (const raw of events) {
+        if (this.child !== child) return;
         const parsed = parseEvent(raw, this.own);
-        if (parsed) this.onEvent(parsed, this.own);
+        if (parsed) await this.onEvent(parsed, this.own);
       }
     } catch {
       if (this.child === child) {
