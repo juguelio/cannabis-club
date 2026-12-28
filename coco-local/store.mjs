@@ -1,10 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { settings, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { settings, normalize, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { topicFor } from "./dialogo.mjs";
 import { conversation, publicText } from "./history.mjs";
 
+import { catalog, categoryOf, register, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
+
+// El motivo de una respuesta puntual nunca debe bloquear la conversación siguiente.
+const transient = new Set(["Consulta reservada","Revisar en el teléfono","Sin respuesta aprobada","Respuesta ya enviada",
+  "Borrador para revisar","Mensaje anterior","Fuera de horario","Verificar el motor local","Motor sin conexión"]);
 const iso = n => new Date(n).toISOString();
 const allowed = new Set(operatorActions);
 class Invalid extends Error {}
@@ -28,6 +33,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS local(id TEXT PRIMARY KEY, data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS msg(seq INTEGER PRIMARY KEY, id TEXT UNIQUE, chat TEXT, remote TEXT UNIQUE, status TEXT, data BLOB);
       CREATE INDEX IF NOT EXISTS by_chat ON msg(chat,seq);
+      CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY, data BLOB NOT NULL, updated INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, at INT, action TEXT, actor TEXT, chat TEXT);
       UPDATE msg SET status='unknown' WHERE status='sending';
     `);
@@ -40,7 +46,21 @@ export class Store {
     }
     // El modo global anterior nunca otorga permisos. Tampoco se reenvían trabajos pendientes al reiniciar.
     this.cfg.options.mode = "draft";
-    for (const c of this.chats.values()) if (c.due || c.review) {
+    this.cfg.options.disabled ??= [];
+    for (const c of this.chats.values()) {
+      // Los avisos de versiones anteriores se mostraban como una pausa del
+      // chat. No se vuelve a responder el mensaje que originó ese aviso.
+      const obsolete = c.mode==="auto" && !c.ownerId && !c.draft &&
+        ["Consulta reservada","Revisar en el teléfono","Sin respuesta aprobada","Respuesta ya enviada"].includes(c.handoff);
+      if (!obsolete && !c.due && !c.review) continue;
+      if (obsolete) {
+        const row = this.db.prepare("SELECT data FROM msg WHERE id=? AND chat=?").get(c.last,c.id);
+        const last = row && this.open(row.data,c.last);
+        if (last?.source==="in" && !last.control) {
+          const reason = handoff(last.body,this.cfg.options,topicFor(last.body));
+          c.handoff = reason && !transient.has(reason) ? reason : null;
+        }
+      }
       c.due = 0; c.review = false; this.save(c);
     }
   }
@@ -163,10 +183,12 @@ export class Store {
     c.due = 0;
     c.review = false;
     if (!c.ownerId && !event.control) {
-      c.handoff = event.echo ? "Respuesta desde el celular" : event.media ? "Revisar en el teléfono" :
-        handoff(event.body, o, topicFor(event.body)) || (old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null) ||
-        (c.handoff === "Borrador para revisar" ? null : c.handoff);
       const mode = this.mode(c);
+      const reason = event.media ? "Revisar en el teléfono" : handoff(event.body,o,topicFor(event.body));
+      const held = mode !== "off" && transient.has(c.handoff) ? null : c.handoff;
+      const silent = old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null;
+      c.handoff = event.echo ? "Respuesta desde el celular" : held ||
+        (mode === "auto" && transient.has(reason) ? null : reason) || silent;
       if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + o.delay * 1000;
     }
     this.transaction(() => {
@@ -186,6 +208,7 @@ export class Store {
       options: limited ? { mode: this.cfg.options.mode } : this.cfg.options,
       lastEventAt: this.cfg.lastEventAt, ...this.channel.view(actor),
     };
+    if (!limited && b.catalog === "1") config.catalog = catalog(this);
     const modes = Array.from(this.chats.values()).filter(c => !c.test).map(c => this.mode(c));
     config.automatic = modes.filter(m => m === "auto").length;
     config.drafting = modes.filter(m => m === "draft").length;
@@ -256,8 +279,10 @@ export class Store {
           this.cfg.options = o.data;
           this.save();
           for (const chat of this.chats.values()) if (chat.due || chat.draft) {
-            chat.due = 0; chat.review = false; chat.draft = null;
-            if (!chat.ownerId) chat.handoff = "Revisión pendiente";
+            // Invalidar el resultado en curso. La consulta pendiente se vuelve a
+            // procesar con el catálogo nuevo, sin pausar todos los chats.
+            chat.draft = null;
+            if (chat.handoff === "Borrador para revisar") chat.handoff = null;
             this.save(chat);
           }
         } else {
@@ -330,36 +355,64 @@ export class Store {
     if (last.source !== "in" || last.control) return defer("Atención del equipo");
     const media = last.media || last.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.";
     const restricted = handoff(last.body,options,topicFor(last.body));
-    if (!review && (media || restricted)) return defer("Atención del equipo");
-    this.working = true;
-    try {
-      if (media || restricted) {
-        c.draft = media ? "¿Podés escribirnos tu consulta en un mensaje de texto? Así podemos orientarte mejor." :
-          "Gracias por escribirnos. El equipo del Club va a revisar tu consulta.";
-        return defer(c.handoff || "Borrador para revisar");
-      }
+    if (!review && restricted && restricted !== "Consulta reservada") return defer(restricted);
+    const active = () => this.chats.has(c.id) && c.revision === rev && !!c.due;
+    const disabled = key => options.disabled.includes(key);
+    const plan = async () => {
+      if (media) return {answer:attachment,category:"adjunto"};
+      if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
+      const intent = topicFor(last.body,history.topic);
+      const topics = [...options.topics,...publicTopics];
+      const exact = topics.find(t=>normalize(t.question)===normalize(query));
+      const off = t => t.enabled===false || disabled(t.id);
+      if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
+      if (intent && disabled(intent)) return {answer:declined,category:intent};
+      if (exact && off(exact)) return {answer:declined,category:categoryOf(exact)};
       const fixed = await replyFor(this,c,last.body,history);
-      if (!this.chats.has(c.id) || c.revision !== rev || !c.due) return;
-      if (!fixed && !this.online) return defer("Motor sin conexión");
-      const topics = [...options.topics, ...publicTopics];
-      const result = fixed ? null : await respond({ ...options, topics, query, context:history.context });
-      if (!this.chats.has(c.id) || c.revision !== rev || !c.due) return;
-      if (!eligible()) return defer("Revisión pendiente");
-      const answer = fixed?.text || (mode === "draft" ? result?.draft : topics[result?.topic]?.answer);
-      const requested = ["pedidos","reprocann","avisos","cuenta","datos"].includes(fixed?.topic);
-      const duplicate = answer && !requested && history.repeats(answer);
-      if (duplicate && mode === "auto" && ["saludo","gracias"].includes(fixed?.topic)) return defer(null);
-      const usable = answer && !duplicate && (fixed || handoff(answer,options) !== "Consulta reservada");
-      if (mode === "draft") {
-        c.draft = usable ? answer : "¿Me contás un poco más sobre lo que necesitás? Así podemos orientarte mejor.";
-        return defer("Borrador para revisar");
+      if (!active()) return;
+      if (fixed?.text) {
+        const category = fixed.topic || "orientacion";
+        if (disabled(category) || (category==="orientacion" && disabled("iniciar_inscripcion"))) {
+          return {answer:declined,category};
+        }
+        if (category==="saludo" && history.repeats(fixed.text)) return {answer:"¡Hola! Contame, ¿en qué te doy una mano?",category};
+        if (category==="gracias" && history.repeats(fixed.text)) return {answer:"¡Un gusto ayudarte!",category};
+        return {answer:fixed.text,category,topic:fixed.topic};
       }
-      if (!usable) return defer(duplicate ? "Respuesta ya enviada" : "Sin respuesta aprobada");
-      await this.send(c, answer, options.name, "coco", randomUUID(),fixed?.topic);
+      let match = exact;
+      let draft;
+      if (!match) {
+        if (!this.online) return {answer:unavailable,category:"temporal"};
+        // Se mantienen las preguntas inactivas para reconocer variantes, sin ofrecer
+        // su respuesta como material de redacción ni habilitar el envío.
+        const choices = topics.map(t=>off(t) ? {...t,answer:""} : t);
+        const result = await respond({...options,topics:choices,query,context:history.context});
+        draft = result?.draft;
+        match = topics[result?.topic];
+      }
+      if (match && off(match)) return {answer:declined,category:categoryOf(match)};
+      const answer = match?.answer || (mode==="draft" ? draft : null);
+      if (!answer) return {answer:unknown,category:"desconocida"};
+      if (handoff(answer,options)==="Consulta reservada") return {answer:declined,category:"reservada"};
+      if (history.repeats(answer,!!exact)) return {answer:repeated,category:"repetida"};
+      return {answer,category:match ? categoryOf(match) : "borrador"};
+    };
+    this.working = true;
+    try {
+      const response = await plan().catch(()=>({answer:unavailable,category:"temporal"}));
+      if (!active() || !response) return;
+      if (!eligible()) return defer("Revisión pendiente");
+      if (mode === "draft") {
+        c.draft = response.answer;
+        return defer(c.handoff || "Borrador para revisar");
+      }
+      await this.send(c,response.answer,options.name,"coco",randomUUID(),response.topic);
+      if (!c.test) register(this,response.category,last.body);
     } catch {
-      if (this.chats.has(c.id) && c.revision === rev && c.due) defer("Verificar el motor local");
+      // Un envío incierto nunca genera un segundo intento ni un mensaje de error al socio.
+      if (active()) defer("Verificar envío");
     } finally { this.working = false; }
   }
 }

@@ -11,7 +11,8 @@ export const settings = z.object({
   mode: z.enum(["draft", "auto"]).default("draft"),
   style: z.string().trim().max(1200).default("Usá vos y un tono argentino cordial, claro y profesional. Evitá insultos, exceso de confianza y tecnicismos."),
   info: z.string().trim().max(4000).default(""),
-  topics: z.array(z.object({ question: line, answer: line })).max(20).default([]),
+  topics: z.array(z.object({ question: line, answer: line, enabled: z.boolean().optional() })).max(20).default([]),
+  disabled: z.array(z.string().regex(/^[a-z_]{1,48}$/)).max(40).default([]),
   handoff: z.string().trim().max(600).default("reclamo, queja, urgente, encargado"),
   delay: z.number().int().min(0).max(120).default(8),
   scheduled: z.boolean().default(false),
@@ -19,7 +20,8 @@ export const settings = z.object({
   start: clock.default("09:00"),
   end: clock.default("18:00"),
   temperature: z.number().min(0).max(1).default(0.2),
-}).refine(o => !o.scheduled || (o.days.length > 0 && o.start < o.end), "Revisá los días y el horario de atención.")
+}).refine(o => new Set(o.topics.map(t => normalize(t.question))).size === o.topics.length, "Hay dos preguntas iguales en el catálogo.")
+  .refine(o => !o.scheduled || (o.days.length > 0 && o.start < o.end), "Revisá los días y el horario de atención.")
   .refine(o => o.mode !== "auto" || o.topics.length > 0, "Agregá al menos una respuesta aprobada para el modo automático.");
 
 export type Options = z.infer<typeof settings>;
@@ -41,12 +43,14 @@ export function normalize(text: string) {
 // Las reglas mínimas de derivación funcionan aunque el motor esté apagado.
 export function handoff(text: string, options: Options, consulta?: string | null) {
   const clean = normalize(text);
+  const requestsPerson = /\b(hablar|charlar|comunicar\w*|contactar\w*|pasame|pasar\w*|atender\w*|atienda\w*|quiero|necesito|puedo)\b/.test(clean);
+  if (/\b(operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?)\b/.test(clean) ||
+    ((requestsPerson || clean.split(" ").length <= 2) && /\b(human[oa]s?|personas?|equipo|alguien)\b/.test(clean))) return "Pidió atención humana";
+  if (options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
   if (consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "reprocann" && /\b(reprocan+|repro)\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "datos" && /\b(domicilio|direccion|vivo en|mi calle|mi celular|mi telefono)\b/.test(clean)) return "Consulta reservada";
   const resto = consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") : clean;
   if (/\b(pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|variedad(?:es)?|cepas?|geneticas?|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|credencial\w*|clave\w*)\b/.test(resto) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
-  if (/\b(human[oa]s?|personas?|operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?|equipo|alguien)\b/.test(clean)) return "Pidió atención humana";
-  if (options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
   return null;
 }

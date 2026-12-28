@@ -18,9 +18,16 @@ El [puente de Hermes](https://hermesagent.com/docs/user-guide/messaging/whatsapp
 - Para responder o preparar un borrador, Coco lee en la Mac el hilo de esa línea y ese contacto. Tiene en cuenta los mensajes enviados por partes y las respuestas de Coco, del operador y del celular. La paginación de la bandeja no limita la lectura. Si la charla es muy larga, Nemotron recibe la parte reciente y extractos relevantes del resto.
 - Se omiten adjuntos, instrucciones de desvinculación y envíos fallidos o sin confirmar. Las consultas reservadas se marcan sin su contenido. De las respuestas de cuenta solo se conserva el tema para el modelo. El historial sirve para interpretar la pregunta, sin autorizar acciones ni aportar datos del padrón.
 - **Tomar chat** cancela el trabajo en curso y asigna la conversación a quien la tomó. Al contestar desde el celular, el mensaje de la cuenta también pausa el chat cuando lo recibe el puente. **Devolver a Coco** respeta el modo del chat. Si estaba en pausa, seguirá en pausa. **Pausar todo** cancela las tareas pendientes, sin retirar envíos ya realizados.
-- En **Configuración** se editan el tono, los horarios, las derivaciones y la información pública. En modo borrador el equipo revisa y envía. En automático se usan la bienvenida, las respuestas de cuenta, la orientación sobre alta y avisos y los textos aprobados. El modelo elige entre esos textos. Si falta una respuesta o se repetiría una reciente, el chat queda para el equipo. Si un envío no se confirma, revisá el celular antes de repetirlo.
+- En **Configuración** se editan el tono, los horarios, las derivaciones y la información pública. En modo borrador el equipo revisa y envía. En automático Coco usa las respuestas de cuenta y los textos aprobados. Ante una pregunta sin respuesta o un tema desactivado o reservado, responde con cortesía y sigue disponible. Para los adjuntos pide texto. Si WhatsApp no confirma un envío, se detiene para evitar duplicados.
+- Si la persona pide un operador, se activa una frase de derivación configurada o alguien responde desde el teléfono del Club, la conversación queda para el equipo. La pausa manual y la pausa general se respetan siempre.
 - **Prueba** crea un chat interno que no puede salir al teléfono. Usá datos ficticios.
 - Usá el canal para atención institucional. No automatices pedidos, pagos, entregas ni recomendaciones médicas. El motor no tiene herramientas del asistente privado ni credenciales de la base de socios.
+
+## Catálogo de preguntas y respuestas
+
+- Desde **COCO → Catálogo → Respuestas**, administración puede desactivar o volver a activar cada respuesta y guardar el cambio. Las consultas de cuenta se muestran como descripciones generales. Desactivar una consulta de cuenta evita leer los datos de ese tema. **DESVINCULAR** sigue disponible.
+- En **Para revisar** aparecen preguntas públicas sin respuesta aprobada. Elegí **Preparar respuesta**, revisá la pregunta y el texto, y tocá **Guardar catálogo**. Se admiten hasta 20 respuestas personalizadas. No se publican propuestas automáticamente ni se responden mensajes anteriores.
+- En **Actividad** se cuentan avisos y respuestas de cortesía. Los conteos empiezan al instalar esta versión, se agrupan por tema y excluyen simulaciones. La Mac conserva cifradas hasta 150 entradas de uso reciente. Solo conserva el texto de preguntas formadas íntegramente por palabras de una lista pública. El resto se agrupa sin copiar el texto del chat, la identidad o las respuestas personalizadas del socio.
 
 ## WhatsApp personal de cada socio
 
