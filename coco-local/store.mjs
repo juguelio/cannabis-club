@@ -47,7 +47,20 @@ export class Store {
     // El modo global anterior nunca otorga permisos. Tampoco se reenvían trabajos pendientes al reiniciar.
     this.cfg.options.mode = "draft";
     this.cfg.options.disabled ??= [];
-    for (const c of this.chats.values()) if (c.due || c.review) {
+    for (const c of this.chats.values()) {
+      // Los avisos de versiones anteriores se mostraban como una pausa del
+      // chat. No se vuelve a responder el mensaje que originó ese aviso.
+      const obsolete = c.mode==="auto" && !c.ownerId && !c.draft &&
+        ["Consulta reservada","Revisar en el teléfono","Sin respuesta aprobada","Respuesta ya enviada"].includes(c.handoff);
+      if (!obsolete && !c.due && !c.review) continue;
+      if (obsolete) {
+        const row = this.db.prepare("SELECT data FROM msg WHERE id=? AND chat=?").get(c.last,c.id);
+        const last = row && this.open(row.data,c.last);
+        if (last?.source==="in" && !last.control) {
+          const reason = handoff(last.body,this.cfg.options,topicFor(last.body));
+          c.handoff = reason && !transient.has(reason) ? reason : null;
+        }
+      }
       c.due = 0; c.review = false; this.save(c);
     }
   }

@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Store } from "../store.mjs";
 import { topicFor, summary } from "../dialogo.mjs";
 import { declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
@@ -614,4 +617,32 @@ test("no reintenta una respuesta cuando WhatsApp no confirma el envío",async()=
   await store.generate();
   assert.equal(tries,1);
   assert.equal(c.handoff,"Verificar envío");
+});
+
+test("al actualizar solo se retiran avisos antiguos, sin procesar mensajes previos ni tomar chats ajenos",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"coco-prueba-"));
+  const file=join(dir,"club.sqlite");
+  const key=randomBytes(32).toString("base64");
+  let store=new Store(file,key);
+  t.after(()=>{store.db.close();rmSync(dir,{force:true,recursive:true});});
+  const seed=(body,mode,reason,ownerId=null)=>{
+    const id=store.receive({body,id:randomUUID(),peer:"",at:Date.now()},"test");
+    const c=store.chats.get(id);
+    Object.assign(c,{mode,handoff:reason,due:0,ownerId});
+    store.save(c);
+    return id;
+  };
+  const a=seed("¿Qué variedades hay?","auto","Consulta reservada");
+  const b=seed("Quiero hablar con un operador sobre un pedido","auto","Consulta reservada");
+  const c=seed("Consulta","off","Sin respuesta aprobada");
+  const d=seed("Consulta","auto","Atención manual","operador");
+  store.db.close();
+  store=new Store(file,key);
+  assert.equal(store.chats.get(a).handoff,null);
+  assert.equal(store.chats.get(a).due,0);
+  assert.equal(store.chats.get(b).handoff,"Pidió atención humana");
+  assert.equal(store.chats.get(c).mode,"off");
+  assert.equal(store.chats.get(d).ownerId,"operador");
+  assert.equal(store.chats.get(d).handoff,"Atención manual");
+  assert.equal(store.db.prepare("select count(*) AS n from msg").get().n,4);
 });
