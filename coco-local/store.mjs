@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
-import { instruction, redact, replyFor, resolve, welcome } from "./socios.mjs";
+import { command, instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
+import { conversation, publicText } from "./history.mjs";
 
 const iso = n => new Date(n).toISOString();
 const allowed = new Set(operatorActions);
@@ -323,7 +324,7 @@ export class Store {
     const eligible = () => this.canSend(c) && (review ? c.review :
       mode !== "off" && this.mode(c) === mode && !c.ownerId && !c.handoff && onDuty(options,new Date()));
     if (c.due < Date.now()-180000 || !eligible()) return defer("Revisión pendiente");
-    const row = this.db.prepare("SELECT data FROM msg WHERE id=?").get(c.last);
+    const row = this.db.prepare("SELECT data FROM msg WHERE chat=? AND id=?").get(c.id,c.last);
     const last = this.open(row.data,c.last);
     if (last.source !== "in" || last.control) return defer("Atención del equipo");
     const media = last.media || last.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.";
@@ -331,23 +332,29 @@ export class Store {
     if (!review && (media || restricted)) return defer("Atención del equipo");
     this.working = true;
     try {
-      let fixed;
-      if (media) fixed = "¡Hola! ¿Podés escribirnos tu consulta en un mensaje de texto? Así podemos orientarte mejor.";
-      else if (restricted) fixed = "Gracias por escribirnos. El equipo del Club va a revisar tu consulta.";
-      else fixed = await replyFor(this,c,last.body);
-      if (!fixed && mode === "auto" && !options.topics.length) fixed = welcome;
+      if (media || restricted) {
+        c.draft = media ? "¿Podés escribirnos tu consulta en un mensaje de texto? Así podemos orientarte mejor." :
+          "Gracias por escribirnos. El equipo del Club va a revisar tu consulta.";
+        return defer(c.handoff || "Borrador para revisar");
+      }
+      const query = publicText(last.body);
+      const history = conversation(this,c,query,options);
+      const fixed = await replyFor(this,c,last.body,history);
+      if (!this.chats.has(c.id) || c.revision !== rev || !c.due) return;
       if (!fixed && !this.online) return defer("Motor sin conexión");
-      const result = fixed ? null : await respond({ ...options, query:last.body });
+      const topics = [...options.topics, ...publicTopics];
+      const result = fixed ? null : await respond({ ...options, topics, query, context:history.context });
       if (!this.chats.has(c.id) || c.revision !== rev || !c.due) return;
       if (!eligible()) return defer("Revisión pendiente");
+      const answer = fixed || (mode === "draft" ? result?.draft : topics[result?.topic]?.answer);
+      const duplicate = answer && !command(last.body) && history.repeats(answer);
+      const usable = answer && !duplicate && (fixed || handoff(answer,options) !== "Consulta reservada");
       if (mode === "draft") {
-        const draft = fixed || result?.draft;
-        c.draft = !draft || (!fixed && handoff(draft, options) === "Consulta reservada") ? welcome : draft;
+        c.draft = usable ? answer : "¿Me contás un poco más sobre lo que necesitás? Así podemos orientarte mejor.";
         return defer("Borrador para revisar");
       }
-      const exact = fixed || options.topics[result?.topic]?.answer;
-      if (!exact || (!fixed && handoff(exact,options) === "Consulta reservada")) return defer("Sin respuesta aprobada");
-      await this.send(c, exact, options.name, "coco", randomUUID());
+      if (!usable) return defer(duplicate ? "Respuesta ya enviada" : "Sin respuesta aprobada");
+      await this.send(c, answer, options.name, "coco", randomUUID());
     } catch {
       if (this.chats.has(c.id) && c.revision === rev && c.due) defer("Verificar el motor local");
     } finally { this.working = false; }

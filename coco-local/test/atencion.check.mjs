@@ -35,9 +35,9 @@ test("operación puede tomar y revisar chats pero no habilitar a Coco ni adminis
   }
   const action=(name,extra={})=>call(name,{chatId:id,revision:store.chats.get(id).revision,...extra},operador);
   assert.ok((await action("suggest")).value);
-  await store.generate();
+  await store.generate(async job=>({draft:job.query + " ¿Qué necesitás saber de la inscripción?"}));
   const c=store.chats.get(id);
-  assert.match(c.draft,/asociarte/);
+  assert.match(c.draft,/inscripción/);
   assert.equal(store.mode(c),"off");
   const send={body:"Revisado",requestId:randomUUID()};
   assert.ok((await action("send",send)).error);
@@ -180,7 +180,7 @@ test("desvincular sigue disponible en pausa, sin usar códigos ni el número esc
 test("el mensaje de bienvenida y los avisos dependen solo del teléfono que envió el mensaje",async()=>{
   for (const [query,expected,scope,answer] of [
     ["Hola",/Reconocí tu número/,"cuenta","propia"],["Hola",/asociarte/,"cuenta","publico"],
-    ["MI CUENTA de otro socio",/asociarte/,"cuenta","publico"],["MIS AVISOS",/activadas/,"avisos","avisos_si"],
+    ["MI CUENTA de otro socio",/tu propia cuenta/,"cuenta","publico"],["MIS AVISOS",/activadas/,"avisos","avisos_si"],
     ["MI CUENTA",/Reconocí tu número/,"cuenta","propia"],["MI CUENTA",/asociarte/,"cuenta","publico"],
   ]) {
     const {store,incoming}=fixture();
@@ -237,4 +237,131 @@ test("el botón devuelve el chat propio sin desplazar a otro operador",async()=>
   assert.equal(c.due,0);
   incoming("Hola");
   assert.ok(c.due);
+});
+
+test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los comandos siempre se revalidan",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Mensaje antes de la activación"));
+  store.selectMode(c,"auto");
+  const sent=[], queries=[];
+  store.channel.send=async(_,body)=>{ sent.push(body); return randomUUID(); };
+  let enabled=true;
+  store.accounts={run:async action=>action==="avisos"?(enabled?"avisos_si":"avisos_no"):"propia"};
+  for (const body of ["Hola","MIS AVISOS","¿Dónde la cambio?"]) {
+    incoming(body);
+    await store.generate(async job=>{
+      queries.push(job);
+      return {topic:job.topics.findIndex(t=>t.question.includes("cambio mi preferencia"))};
+    });
+  }
+  assert.match(sent[0],/Reconocí/);
+  assert.match(sent[1],/activadas/);
+  assert.match(sent[2],/cambiar tu preferencia/);
+  assert.equal(queries.length,1);
+  const [job]=queries;
+  assert.equal(job.query,"¿Dónde la cambio?");
+  assert.deepEqual(job.context.historial.map(m=>m.de),["contacto","contacto","Coco","contacto","Coco"]);
+  assert.match(job.context.historial.at(-1).texto,/preferencia de comunicaciones/);
+  assert.doesNotMatch(JSON.stringify(job),/activadas|Reconocí|5491100000000|sesion-de-prueba/);
+  enabled=false;
+  for (let i=0;i<2;i++) { incoming("MIS AVISOS"); await store.generate(); }
+  assert.match(sent[3],/desactivadas/);
+  assert.equal(sent[4],sent[3]);
+});
+
+test("si se consulta por variedades se deriva sin saludar otra vez ni procesar la consulta en el modelo",async()=>{
+  const {store,call,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  store.accounts={run:async()=>"propia"};
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  incoming("Hola"); await store.generate();
+  incoming("¿Qué variedades hay?");
+  assert.equal(c.handoff,"Consulta reservada");
+  assert.equal(c.due,0);
+  assert.ok((await call("suggest",{chatId:c.id,revision:c.revision},operador)).value);
+  let calls=0;
+  await store.generate(async()=>{calls++;});
+  assert.equal(calls,0);
+  assert.equal(sent.length,1);
+  assert.match(c.draft,/equipo/);
+  incoming("¿Y cuáles?");
+  assert.equal(c.due,0);
+  assert.equal(c.handoff,"Consulta reservada");
+});
+
+test("el historial incluye al equipo, al celular y los mensajes por partes de este chat, incluso antes de la primera página",async()=>{
+  const {store,call,incoming}=fixture();
+  const c=store.chats.get(incoming("Primer antecedente"));
+  const other="5491100000001@s.whatsapp.net";
+  incoming("Otro contacto",{peer:other,target:other});
+  incoming("Otro canal",{echo:true,media:true});
+  incoming("Respuesta desde el teléfono",{echo:true});
+  for(let i=0;i<63;i++) incoming("Texto "+i);
+  incoming("DNI especial");
+  incoming("Mensaje de control",{control:true});
+  incoming("Mi domicilio es Calle Imaginaria 123");
+  incoming("mi correo es ejemplo@example.com");
+  for (const status of ["unknown","failed","sending"]) {
+    store.record(c,{time:Date.now(),source:"admin",body:"Envío dudoso"},status);
+  }
+  store.record(c,{time:Date.now(),source:"admin",author:"Nombre privado",body:"El formulario está en la web."},"delivered");
+  store.selectMode(c,"draft");
+  incoming("Terminé de completarlo");
+  incoming("¿Y ahora?");
+  let received;
+  await store.generate(async job=>{received=job;return {draft:"Esperá la revisión del Club."};});
+  const history=received.context.historial;
+  assert.ok(history.length>60);
+  assert.equal(history[0].texto,"Primer antecedente");
+  assert.deepEqual(history[1],{de:"celular del Club",texto:"Respuesta desde el teléfono"});
+  assert.deepEqual(history.at(-2),{de:"equipo",texto:"El formulario está en la web."});
+  assert.equal(history.at(-1).texto,"Terminé de completarlo");
+  assert.equal(received.query,"¿Y ahora?");
+  assert.doesNotMatch(JSON.stringify(history),/Otro contacto|Otro canal|DNI especial|control|Imaginaria|example\.com|Envío dudoso|Nombre privado|¿Y ahora/);
+  assert.equal(c.draft,"Esperá la revisión del Club.");
+  assert.equal((await call("inbox",{chat:c.id})).value.messages.length,60);
+});
+
+test("la parte antigua de una conversación larga conserva el contexto relevante sin desbordar el modelo",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("La solicitud se inicia con Google"));
+  for(let i=0;i<110;i++) incoming("Un mensaje extenso "+i+" con texto de relleno".repeat(40));
+  store.selectMode(c,"draft");
+  incoming("¿Y si no tengo Google?");
+  let context;
+  await store.generate(async job=>{context=job.context;return {draft:""};});
+  assert.match(context.extractos[0].texto,/Google/);
+  assert.match(context.historial.at(-1).texto,/extenso 109/);
+  assert.ok(Buffer.byteLength(JSON.stringify(context))<30000);
+  assert.doesNotMatch(c.draft,/asociarte/);
+});
+
+test("ni una respuesta repetida ni una consulta sin coincidencia disparan la bienvenida automática",async()=>{
+  for (const topic of [0,-1]) {
+    const {store,incoming}=fixture();
+    const c=store.chats.get(incoming("Inicio"));
+    const sent=[];
+    store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+    store.cfg.options.topics=[{question:"¿Cómo es el alta?",answer:"El alta se inicia en la web."}];
+    store.selectMode(c,"auto");
+    incoming("¿Cómo empiezo?");
+    await store.generate(async()=>({topic:0}));
+    incoming("¿Y después?");
+    await store.generate(async()=>({topic,draft:"No enviar"}));
+    assert.deepEqual(sent,["El alta se inicia en la web."]);
+    assert.equal(c.handoff,topic===0?"Respuesta ya enviada":"Sin respuesta aprobada");
+  }
+});
+
+test("si entra un mensaje nuevo durante la consulta se descarta el resultado viejo y se vuelve a leer el hilo",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"draft");
+  incoming("Una pregunta");
+  await store.generate(async()=>{incoming("sobre el alta");return {draft:"Anterior"};});
+  assert.equal(c.draft,null);
+  await store.generate(async job=>({draft:job.context.historial.at(-1).texto+" "+job.query}));
+  assert.equal(c.draft,"Una pregunta sobre el alta");
 });
