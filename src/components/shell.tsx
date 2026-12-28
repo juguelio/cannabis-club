@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import {
-  BellRing, CalendarClock, FileSpreadsheet, LayoutDashboard, LogOut, Mail, Menu, Receipt, Scale, Search, Settings, Sprout, TriangleAlert, Truck, Users, X,
+  BellRing, CalendarClock, FileSpreadsheet, LayoutDashboard, LogOut, Mail, Menu, MessagesSquare, Receipt, Scale, Search, Settings, Sprout, TriangleAlert, Truck, Users, X,
 } from "lucide-react";
 import { CommandPalette, useOpenPalette } from "./command-palette";
 import { ToastProvider } from "./toast";
@@ -84,6 +84,7 @@ function ShellInner({ clubName, mark, userName, userRole, clubConfigured, pendin
   );
   const admin: NavItem[] = visibles(
     [
+      { href: "/coco", label: "COCO", icon: MessagesSquare },
       { href: "/inspeccion", label: "Modo inspección", icon: FileSpreadsheet },
       { href: "/configuracion", label: "Configuración", icon: Settings },
     ],

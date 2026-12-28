@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { permite, seccionDeRuta, seccionesDe, esStaff, ROLES_EQUIPO, ROLES_AGENDA, puedeEditarAgenda } from "../roles";
 
 describe("permisos por rol", () => {
+  it("COCO aparece en administración y operación", () => {
+    expect(seccionDeRuta("/coco")).toBe("coco");
+    for (const role of ["ADMIN","OPERADOR"]) expect(permite(role, "coco")).toBe(true);
+    for (const role of ["DISPENSADOR","SOCIO",null]) expect(permite(role, "coco")).toBe(false);
+  });
   it("el dispensador ve el mostrador y nada de gestión", () => {
     expect(permite("DISPENSADOR", "dispensario")).toBe(true);
     // El mostrador ve los pedidos: es lo que tiene que preparar antes de entregar.

@@ -1,0 +1,16 @@
+import type { Options } from "./rules";
+
+export type Chat = {
+  id: string; name: string; peer: string; test: boolean; revision: number; lastAt: string;
+  unread: number; handoff: string | null; owner: string | null; mine: boolean;
+  queued: boolean; draft: string | null; canSend: boolean; preview: string; failed: boolean;
+};
+export type Inbox = {
+  config: {
+    revision: number; paused: boolean; options: Options; online: boolean;
+    state: "idle" | "starting" | "qr" | "connected" | "reconnecting" | "error";
+    error?: string; qr?: string; phone?: string; demo: boolean; lastEventAt?: string;
+  };
+  selected?: string; chats: Chat[]; more: boolean; older: boolean;
+  messages: { id: string; body: string; author: string | null; source: string; status: string; at: string }[];
+};

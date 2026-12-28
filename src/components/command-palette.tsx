@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useRouter } from "next/navigation";
 import { maskDoc } from "@/lib/doc-format";
 import {
-  CalendarClock, ClipboardList, FileSpreadsheet, LayoutDashboard, Leaf, Scale, Search, Settings, Sprout, UserPlus, Users,
+  CalendarClock, ClipboardList, FileSpreadsheet, LayoutDashboard, Leaf, MessagesSquare, Scale, Search, Settings, Sprout, UserPlus, Users,
 } from "lucide-react";
 import { Dialog } from "./dialog";
 import { REPROCANN_STATUS } from "@/lib/labels";
@@ -20,6 +20,7 @@ const NAV: Item[] = [
   { key: "g-socios", group: "Ir a", label: "Padrón de socios", href: "/socios", icon: Users },
   { key: "g-stock", group: "Ir a", label: "Stock y lotes", href: "/stock", icon: Sprout },
   { key: "g-reportes", group: "Ir a", label: "Libros y reportes", href: "/reportes", icon: FileSpreadsheet },
+  { key: "g-coco", group: "Ir a", label: "COCO", alt: "WhatsApp chats conversaciones", href: "/coco", icon: MessagesSquare },
   { key: "g-config", group: "Ir a", label: "Configuración del club", href: "/configuracion", icon: Settings },
 ];
 

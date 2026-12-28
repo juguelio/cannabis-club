@@ -1,0 +1,26 @@
+name: coco-atencion
+services:
+  local:
+    image: hermes-club-atencion:local
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: "501:20"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1.5
+    mem_limit: 768m
+    pids_limit: 96
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,nodev,size=48m
+    environment:
+      COCO_DOCKER: "1"
+      TZ: America/Argentina/Buenos_Aires
+    volumes:
+      - ./datos:/datos
+      - ./privado/servicio.json:/run/secrets/coco:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "3m"
+        max-file: "2"

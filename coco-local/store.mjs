@@ -1,0 +1,261 @@
+import { DatabaseSync } from "node:sqlite";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { settings, handoff, onDuty } from "../src/lib/coco/rules.ts";
+
+const iso = n => new Date(n).toISOString();
+const allowed = new Set(["inbox", "qr", "cancelQR"]);
+class Invalid extends Error {}
+const assert = (ok, message = "Hay cambios nuevos. Actualizá el chat antes de continuar.") => {
+  if (!ok) throw new Invalid(message);
+};
+function clean(body) {
+  assert(typeof body === "string" && body.trim() && body.length <= 4000, "Revisá el texto del mensaje.");
+  return body.trim();
+}
+
+export class Store {
+  online = false;
+  chats = new Map();
+  constructor(filename, key) {
+    this.key = Buffer.from(key, "base64");
+    this.db = new DatabaseSync(filename);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS local(id TEXT PRIMARY KEY, data BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS msg(seq INTEGER PRIMARY KEY, id TEXT UNIQUE, chat TEXT, remote TEXT UNIQUE, status TEXT, data BLOB);
+      CREATE INDEX IF NOT EXISTS by_chat ON msg(chat,seq);
+      CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, at INT, action TEXT, actor TEXT, chat TEXT);
+      UPDATE msg SET status='unknown' WHERE status='sending';
+    `);
+    const saved = this.db.prepare("SELECT * FROM local").all();
+    this.cfg = { revision: 0, options: settings.parse({}), paused: true };
+    for (const row of saved) {
+      const data = this.open(row.data, row.id);
+      if (row.id === "cfg") this.cfg = data;
+      else this.chats.set(row.id, data);
+    }
+    this.pause();
+  }
+  hash(value) {
+    return createHmac("sha256", this.key).update("coco/" + value).digest("hex");
+  }
+  seal(value, id) {
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", this.key, iv);
+    c.setAAD(Buffer.from(id));
+    return Buffer.concat([iv, c.update(JSON.stringify(value)), c.final(), c.getAuthTag()]);
+  }
+  open(bytes, id) {
+    const d = createDecipheriv("aes-256-gcm", this.key, bytes.subarray(0,12));
+    d.setAAD(Buffer.from(id));
+    d.setAuthTag(bytes.subarray(-16));
+    return JSON.parse(Buffer.concat([d.update(bytes.subarray(12,-16)), d.final()]).toString());
+  }
+  save(row = this.cfg) {
+    row.revision++;
+    const id = row.id || "cfg";
+    this.db.prepare("INSERT OR REPLACE INTO local VALUES(?,?)").run(id, this.seal(row, id));
+    if (row.id) this.chats.set(id, row);
+  }
+  pause() {
+    this.cfg.paused = true;
+    this.save();
+    for (const c of this.chats.values()) if (c.due) { c.due = 0; this.save(c); }
+  }
+  transaction(fn) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const value = fn();
+      this.db.exec("COMMIT");
+      return value;
+    } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+  }
+  record(c, m, status, remote = null, id = randomUUID()) {
+    this.db.prepare("INSERT INTO msg(id,chat,remote,status,data) VALUES(?,?,?,?,?)").run(id,c.id,remote,status,this.seal(m,id));
+    c.at = Math.max(c.at || 0, m.time);
+    c.preview = m.body.slice(0,150);
+    c.last = id;
+    c.failed = false;
+    this.save(c);
+    return id;
+  }
+  receive(event, line, testId) {
+    const test = line === "test";
+    const remote = this.hash(line + "/" + event.id);
+    if (event.status) {
+      const row = this.db.prepare("SELECT chat,id,status FROM msg WHERE remote=?").get(remote);
+      if (!row || ["failed","read"].includes(row.status) || (row.status === "delivered" && event.status === "sent")) return;
+      this.db.prepare("UPDATE msg SET status=? WHERE id=?").run(event.status, row.id);
+      const c = this.chats.get(row.chat);
+      if (event.status === "failed" && c?.last === row.id) {
+        c.failed = true; c.handoff = "Falló la entrega"; c.unread++; this.save(c);
+      }
+      return;
+    }
+    if (this.db.prepare("SELECT 1 FROM msg WHERE remote=?").get(remote)) return;
+    const id = test ? testId || randomUUID() : this.hash(line + "/" + event.peer);
+    const c = this.chats.get(id) || { id, line, test, peer: event.peer, name: "", unread: 0, revision: 0, at: 0 };
+    if (testId) assert(c.test && this.chats.has(id), "Solo podés simular mensajes en una prueba.");
+    const o = this.cfg.options;
+    const old = Date.now() - event.at > 180000 || event.at < c.at - 1000;
+    if (!event.echo) {
+      c.unread++;
+      if (event.name) c.name = event.name;
+    }
+    c.target = event.target;
+    c.draft = null;
+    c.due = 0;
+    if (!c.ownerId) {
+      c.handoff = event.echo ? "Respuesta desde el celular" : event.media ? "Revisar en el teléfono" :
+        handoff(event.body, o) || (old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null) ||
+        (c.handoff === "Borrador para revisar" ? "Revisión pendiente" : c.handoff);
+      if (!c.handoff && !this.cfg.paused) c.due = Date.now() + o.delay * 1000;
+    }
+    this.transaction(() => {
+      this.record(c, { time: event.at, source: event.echo ? "phone" : "in", body: event.body }, event.echo ? "sent" : "received", remote);
+      if (!test) { this.cfg.lastEventAt = iso(Date.now()); this.db.prepare("UPDATE local SET data=? WHERE id=?").run(this.seal(this.cfg,"cfg"),"cfg"); }
+    });
+    return id;
+  }
+  canSend(c) {
+    return c.test || (this.channel.real && this.channel.state === "connected" && c.line === this.channel.own);
+  }
+  snapshot(b, actor) {
+    const limited = actor.role === "OPERADOR";
+    const config = {
+      revision: this.cfg.revision, paused: this.cfg.paused, online: this.online, demo: !this.channel.real,
+      options: limited ? { mode: this.cfg.options.mode } : this.cfg.options,
+      lastEventAt: this.cfg.lastEventAt, ...this.channel.view(actor),
+    };
+    if (limited) return { config, chats: [], messages: [] };
+    const offset = this.db.prepare("SELECT seq FROM msg WHERE chat=? AND id=?").get(b.chat || "",b.before || "")?.seq ?? Number.MAX_SAFE_INTEGER;
+    const rows = this.db.prepare("SELECT * FROM msg WHERE chat=? AND seq<? ORDER BY seq DESC LIMIT 61").all(b.chat || "",offset);
+    const messages = rows.slice(0,60).reverse().map(m => {
+      const d = this.open(m.data,m.id);
+      return { ...d, id: m.id, status: m.status, at: iso(d.time) };
+    });
+    const count = Math.max(1,Math.min(500,parseInt(b.page,10) || 1)) * 80;
+    const chats = Array.from(this.chats.values()).sort((a,b) => b.at-a.at).slice(0,count).map(c => {
+      const peer = c.peer.endsWith("@s.whatsapp.net") ? c.peer.split("@")[0] : "";
+      return { id:c.id, name:c.name || peer || "Contacto de WhatsApp", peer, test:c.test, revision:c.revision, lastAt:iso(c.at),
+        unread:c.unread, handoff:c.handoff, owner:c.owner, mine:c.ownerId === actor.id, queued:!!c.due,
+        draft:c.id === b.chat ? c.draft : null, canSend:this.canSend(c), preview:c.preview, failed:c.failed };
+    });
+    return { config, messages, chats, selected:b.chat, older:rows.length>60, more:this.chats.size>count };
+  }
+  async send(c, body, author, source, id) {
+    assert(this.canSend(c), "La línea no está disponible para este chat.");
+    assert(!this.db.prepare("SELECT 1 FROM msg WHERE id=?").get(id), "El envío ya se registró.");
+    c.due = 0; c.draft = null; c.unread = 0;
+    this.transaction(() => this.record(c, { time:Date.now(), source, author, body }, c.test ? "test" : "sending", null, id));
+    if (c.test) return;
+    try {
+      const provider = await this.channel.send(c.target,body,c.line);
+      this.db.prepare("UPDATE msg SET remote=?, status='sent' WHERE id=?").run(this.hash(c.line + "/" + provider),id);
+    } catch {
+      this.db.prepare("UPDATE msg SET status='unknown' WHERE id=?").run(id);
+      if (c.last === id) { c.failed=true; c.handoff="Verificar envío"; c.unread++; this.save(c); }
+      throw new Invalid("WhatsApp no confirmó el envío. Verificá el celular antes de repetirlo.");
+    }
+  }
+  async execute(id, b, actor) {
+    try {
+      assert(actor.role === "ADMIN" || (actor.role === "OPERADOR" && allowed.has(b.action)), "No tenés acceso a esta operación.");
+      if (b.action === "inbox") return { value: this.snapshot(b, actor) };
+      this.db.prepare("INSERT INTO audit VALUES(?,?,?,?,?)").run(id,Date.now(),b.action,actor.id,b.chatId || null);
+      const c = this.chats.get(b.chatId);
+      if (b.action === "simulate") {
+        const chatId = this.receive({ id, at:Date.now(), body:clean(b.body), peer:"", name:"Prueba interna", echo:false }, "test", b.chatId);
+        return { value: { chatId } };
+      }
+      if (b.action === "qr") {
+        assert(this.channel.real, "La prueba no admite números reales.");
+        assert(!this.channel.child, "Ya hay una sesión o una vinculación en curso.");
+        this.channel.begin(actor);
+      } else if (b.action === "cancelQR") {
+        assert(this.channel.owner === actor.id, "Solo puede cancelar quien inició la vinculación.");
+        this.channel.cancel(actor);
+      } else if (["configure","pause"].includes(b.action)) {
+        assert(b.revision === this.cfg.revision);
+        if (b.action === "configure") {
+          const o = settings.safeParse(b.options);
+          assert(o.success, "Revisá el horario y los datos de las respuestas.");
+          const changed = o.data.mode !== this.cfg.options.mode;
+          this.cfg.options = o.data;
+          if (changed) this.cfg.paused = true;
+          this.save();
+          for (const chat of this.chats.values()) if (chat.due || chat.draft) {
+            chat.due = 0; chat.draft = null;
+            if (!chat.ownerId) chat.handoff = "Revisión pendiente";
+            this.save(chat);
+          }
+        } else if (b.paused === false) {
+          assert(this.online && (this.channel.state === "connected" || !this.channel.real), "Vinculá WhatsApp y verificá el motor antes de reanudar.");
+          this.cfg.paused = false; this.save();
+        } else this.pause();
+      } else {
+        assert(c, "La conversación no está disponible.");
+        if (b.action === "read") {
+          if (b.revision === c.revision && c.unread) {
+            c.unread = 0;
+            this.db.prepare("UPDATE local SET data=? WHERE id=?").run(this.seal(c,c.id),c.id);
+          }
+          return { value:{} };
+        }
+        assert(b.revision === c.revision);
+        if (b.action === "take") {
+          assert(!c.ownerId || c.ownerId === actor.id || b.transfer === true, "El chat ya está asignado.");
+          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", due:0, unread:0 });
+          this.save(c);
+        } else if (b.action === "release") {
+          assert(c.ownerId === actor.id, "Tomá el chat primero.");
+          Object.assign(c,{ ownerId:null, owner:null, handoff:null, due:0, draft:null });
+          this.save(c);
+        } else if (b.action === "removeTest") {
+          assert(c.test, "Solo podés borrar una prueba.");
+          this.transaction(() => {
+            this.db.prepare("DELETE FROM msg WHERE chat=?").run(c.id);
+            this.db.prepare("DELETE FROM local WHERE id=?").run(c.id);
+            this.chats.delete(c.id);
+          });
+        } else if (b.action === "send") {
+          assert(c.ownerId === actor.id, "Tomá el chat primero.");
+          assert(typeof b.requestId === "string" && /^[a-f0-9-]{36}$/.test(b.requestId));
+          await this.send(c, clean(b.body), actor.name, "admin", b.requestId);
+        } else throw new Invalid("Acción no disponible.");
+      }
+      return { value:{} };
+    } catch (e) {
+      return { error: e instanceof Invalid ? e.message : "Verificá el estado del chat antes de volver a intentar." };
+    }
+  }
+  async generate(respond) {
+    if (this.cfg.paused || this.working || !this.online) return;
+    const c = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => a.due-b.due)[0];
+    if (!c) return;
+    const options = this.cfg.options;
+    const rev = c.revision;
+    const defer = reason => { c.handoff=reason; c.due=0; this.save(c); };
+    if (c.due < Date.now()-180000 || !this.canSend(c) || !onDuty(options,new Date())) return defer("Revisión pendiente");
+    const row = this.db.prepare("SELECT data FROM msg WHERE id=?").get(c.last);
+    const last = this.open(row.data,c.last);
+    if (last.source !== "in" || c.ownerId || c.handoff || handoff(last.body, options)) return defer("Atención del equipo");
+    this.working = true;
+    try {
+      const result = await respond({ ...options, query:last.body });
+      if (this.cfg.paused || !this.chats.has(c.id) || c.revision !== rev || !c.due || c.ownerId || c.handoff) return;
+      if (!this.canSend(c) || !onDuty(options,new Date())) return defer("Revisión pendiente");
+      if (options.mode === "draft") {
+        if (!result.draft) return defer("Necesita una respuesta del equipo");
+        c.draft = result.draft;
+        return defer("Borrador para revisar");
+      }
+      const exact = options.topics[result.topic]?.answer;
+      if (!exact || handoff(exact,options) === "Consulta reservada") return defer("Sin respuesta aprobada");
+      await this.send(c, exact, options.name, "coco", randomUUID());
+    } catch {
+      if (this.chats.has(c.id) && c.revision === rev && c.due) defer("Verificar el motor local");
+    } finally { this.working = false; }
+  }
+}

@@ -1,0 +1,8 @@
+**
+!coco-local
+!coco-local/*.mjs
+!coco-local/package*.json
+!src
+!src/lib
+!src/lib/coco
+!src/lib/coco/rules.ts
