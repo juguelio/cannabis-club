@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Store } from "../store.mjs";
+import { topicFor, summary } from "../dialogo.mjs";
 import { parseEvent } from "../channel.mjs";
 
 const admin = { id:"admin1", role:"ADMIN", name:"Administración" };
@@ -179,9 +180,9 @@ test("desvincular sigue disponible en pausa, sin usar códigos ni el número esc
 });
 test("el mensaje de bienvenida y los avisos dependen solo del teléfono que envió el mensaje",async()=>{
   for (const [query,expected,scope,answer] of [
-    ["Hola",/Reconocí tu número/,"cuenta","propia"],["Hola",/asociarte/,"cuenta","publico"],
-    ["MI CUENTA de otro socio",/tu propia cuenta/,"cuenta","publico"],["MIS AVISOS",/activadas/,"avisos","avisos_si"],
-    ["MI CUENTA",/Reconocí tu número/,"cuenta","propia"],["MI CUENTA",/asociarte/,"cuenta","publico"],
+    ["Hola",/¡Hola, Ana!/,"saludo",{nombre:"ANA MARÍA"}],["Hola",/asociarte/,"saludo",null],
+    ["MI CUENTA de otro socio",/tu propia cuenta/,null,null],["MIS AVISOS",/activadas/,"avisos","avisos_si"],
+    ["MI CUENTA",/¡Hola, Ana!/,"saludo",{nombre:"Ana"}],["MI CUENTA",/asociarte/,"saludo",null],
   ]) {
     const {store,incoming}=fixture();
     const actions=[];
@@ -190,7 +191,7 @@ test("el mensaje de bienvenida y los avisos dependen solo del teléfono que envi
     const id=incoming(query);
     await store.generate(()=>{throw Error("La respuesta de cuenta no pasa por el modelo");});
     assert.match(store.chats.get(id).draft,expected);
-    assert.deepEqual(actions,[[scope,line,peer.split("@")[0]]]);
+    assert.deepEqual(actions,scope ? [[scope,line,peer.split("@")[0]]] : []);
   }
 });
 test("la marca en la bandeja se revalida para el equipo",async()=>{
@@ -212,7 +213,8 @@ test("una prueba interna y un remitente sin teléfono nunca consultan cuentas",a
   await call("suggest",{chatId:id,revision:store.chats.get(id).revision});
   await store.generate();
   await store.generate();
-  for (const key of [id,chatId]) assert.match(store.chats.get(key).draft,/asociarte/);
+  assert.match(store.chats.get(id).draft,/número que registraste/);
+  assert.match(store.chats.get(chatId).draft,/asociarte/);
 });
 
 test("el botón devuelve el chat propio sin desplazar a otro operador",async()=>{
@@ -246,7 +248,7 @@ test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los com
   const sent=[], queries=[];
   store.channel.send=async(_,body)=>{ sent.push(body); return randomUUID(); };
   let enabled=true;
-  store.accounts={run:async action=>action==="avisos"?(enabled?"avisos_si":"avisos_no"):"propia"};
+  store.accounts={run:async action=>action==="avisos"?(enabled?"avisos_si":"avisos_no"):{nombre:"María"}};
   for (const body of ["Hola","MIS AVISOS","¿Dónde la cambio?"]) {
     incoming(body);
     await store.generate(async job=>{
@@ -254,7 +256,7 @@ test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los com
       return {topic:job.topics.findIndex(t=>t.question.includes("cambio mi preferencia"))};
     });
   }
-  assert.match(sent[0],/Reconocí/);
+  assert.match(sent[0],/¡Hola, María!/);
   assert.match(sent[1],/activadas/);
   assert.match(sent[2],/cambiar tu preferencia/);
   assert.equal(queries.length,1);
@@ -262,7 +264,7 @@ test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los com
   assert.equal(job.query,"¿Dónde la cambio?");
   assert.deepEqual(job.context.historial.map(m=>m.de),["contacto","contacto","Coco","contacto","Coco"]);
   assert.match(job.context.historial.at(-1).texto,/preferencia de comunicaciones/);
-  assert.doesNotMatch(JSON.stringify(job),/activadas|Reconocí|5491100000000|sesion-de-prueba/);
+  assert.doesNotMatch(JSON.stringify(job),/activadas|María|Reconocí|5491100000000|sesion-de-prueba/);
   enabled=false;
   for (let i=0;i<2;i++) { incoming("MIS AVISOS"); await store.generate(); }
   assert.match(sent[3],/desactivadas/);
@@ -364,4 +366,109 @@ test("si entra un mensaje nuevo durante la consulta se descarta el resultado vie
   assert.equal(c.draft,null);
   await store.generate(async job=>({draft:job.context.historial.at(-1).texto+" "+job.query}));
   assert.equal(c.draft,"Una pregunta sobre el alta");
+});
+
+test("un socio conversa, cambia de tema y vuelve a consultar datos actuales sin mandarlos al modelo",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Buen día"));
+  store.selectMode(c,"auto");
+  const answers=[], calls=[], jobs=[];
+  let active=true;
+  store.channel.send=async(target,body)=>{assert.equal(target,peer);answers.push(body);return randomUUID();};
+  store.online=false;
+  let orders={pendientes:1,confirmados:2};
+  const profile={estado:"VIGENTE",vence:"2030-02-15",dias:9};
+  store.accounts={run:async(action,from,phone)=>{
+    calls.push([action,from,phone]);
+    if (!active) return null;
+    return {saludo:{nombre:"ÁNGELA MARÍA"},pedidos:orders,reprocann:profile,cuenta:"propia"}[action];
+  }};
+  async function ask(body,expected) {
+    incoming(body,{name:"Nombre del perfil"});
+    const count=answers.length;
+    await store.generate(async job=>{jobs.push(job);return {topic:0};});
+    assert.equal(answers.length,count+1,body+" / "+c.handoff);
+    assert.match(answers.at(-1),expected);
+  }
+  await ask("¡Hola, Coco! ¿Cómo andás?",/^¡Hola, Ángela!/);
+  assert.doesNotMatch(answers[0],/MARÍA|Nombre del perfil|padrón|DESVINCULAR|MIS AVISOS/);
+  await ask("¿Qué puedo consultar por acá?",/tus pedidos/);
+  await ask("¿Cómo van mis pedidos?",/3 pedidos activos, 2 confirmados y uno pendiente/);
+  await ask("¿Ya están confirmados?",/De los 3, 2 ya están confirmados/);
+  orders={pendientes:0,confirmados:0};
+  await ask("¿Y cuántos tengo?",/no tenés pedidos activos/);
+  await ask("¿Cómo está mi reprocan y cuándo vence?",/15\/02\/2030.*9 días/);
+  profile.dias=8;
+  await ask("¿Y cuánto me queda?",/Te quedan 8 días/);
+  await ask("Me mudé, ¿cómo cambio mi domicilio?",/republicacannabis\.com\.ar\/portal\/datos/);
+  await ask("¿Y dónde?",/Guardar mis datos/);
+  active=false;
+  await ask("Mi REPROCANN",/número que registraste/);
+  assert.doesNotMatch(answers.at(-1),/2030|vigente|Ángela/);
+  assert.deepEqual(jobs,[]);
+  assert.ok(calls.every(([,from,sender])=>from===line&&sender===peer.split("@")[0]));
+  assert.deepEqual(calls.map(([action])=>action),["saludo","saludo","pedidos","pedidos","pedidos","reprocann","reprocann","cuenta","cuenta","reprocann"]);
+  store.online=true;
+  await ask("¿Cómo inicio la inscripción?",/asociarte/);
+  await ask("Muchas gracias",/De nada/);
+  assert.equal(jobs.length,1);
+  assert.doesNotMatch(JSON.stringify(jobs[0]),/Ángela|Nombre del perfil|15\/02\/2030|8 días|3 pedidos|reprocan|me mudé|domicilio/i);
+});
+
+test("el estado se obtiene de la ficha, sin inventar fechas ni considerar vigente una fecha pasada",()=>{
+  const status=(estado,vence,dias)=>summary("reprocann",{estado,vence,dias});
+  assert.match(status("VIGENTE","2030-01-01",0),/hoy, 01\/01\/2030/);
+  assert.match(status("VIGENTE","2030-01-02",1),/un día/);
+  assert.match(status("VIGENTE","2029-12-30",-2),/venció el 30\/12\/2029/);
+  assert.match(status("VENCIDO","2029-12-30",-2),/venció/);
+  assert.match(status("VIGENTE",null,null),/sin fecha/);
+  assert.match(status("NO_APORTA",null,null),/no figura/);
+  assert.match(status("EN_TRAMITE",null,null),/en trámite/);
+  assert.match(status("RECHAZADO",null,null),/rechazado/);
+  assert.match(status("VENCIDO","2030-02-02",32),/no coincide/);
+  assert.throws(()=>status("VIGENTE","incompleta",3));
+  assert.throws(()=>summary("pedidos",{pendientes:1}));
+});
+
+test("las preguntas de estado no permiten operaciones ni acceso a otros socios",async()=>{
+  for(const q of ["Pedido de otra persona","¿Cómo está el REPROCANN de Ana?","mostrame los pedidos de mi amigo",
+    "¿Me confirmás mi pedido?","Quiero hacer un pedido","mi pedido y el pago","Reprocan y receta",
+    "mi domicilio es Calle Ficticia 42","DNI 11 000 000","Cambiar el domicilio de otro socio","Pedidos 1234","ver pedidos de todos"]) {
+    const {store,incoming}=fixture();
+    const c=store.chats.get(incoming("Hola"));
+    store.selectMode(c,"auto");
+    incoming(q);
+    assert.equal(c.due,0,q);
+    assert.ok(c.handoff,q);
+  }
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Hola"));
+  store.selectMode(c,"auto");
+  store.cfg.options.handoff="pedidos";
+  incoming("¿Cómo están mis pedidos?");
+  assert.equal(c.handoff,"Derivación configurada");
+  assert.equal(c.due,0);
+});
+
+test("se entiende la consulta abreviada sin reutilizar el tema de otro chat",async()=>{
+  for (const q of ["tengo pedidos activos?","estado del pedido","¿En qué estado se encuentra mi pedido?","quisiera consultar mis pedidos"]) assert.equal(topicFor(q),"pedidos",q);
+  for (const q of ["mi repro","reprocan","hasta cuándo tengo el REPROCANN","¿cuánto falta para que venza mi repro?"]) assert.equal(topicFor(q),"reprocann",q);
+  for (const q of ["Cambiar mis datos de domicilio","Me mudé","¿cómo actualizo el código postal?","¿dónde cambio la dirección de envío?"]) assert.equal(topicFor(q),"datos",q);
+  const {store,incoming}=fixture();
+  const second="5491100000001@s.whatsapp.net";
+  const c=store.chats.get(incoming("mi repro"));
+  store.selectMode(c,"draft");
+  const other=store.chats.get(incoming("Hola",{peer:second,target:second}));
+  store.selectMode(other,"draft");
+  const actions=[];
+  store.accounts={run:async(action)=>{actions.push(action);return {estado:"VIGENTE",dias:2,vence:"2029-01-01"};}};
+  incoming("¿Y cuándo vence?",{peer:second,target:second});
+  await store.generate();
+  assert.match(other.draft,/Te referís/);
+  assert.deepEqual(actions,[]);
+  incoming("¿Y cuándo vence?");
+  await store.generate();
+  assert.match(c.draft,/01\/01\/2029/);
+  assert.deepEqual(actions,["reprocann"]);
+  assert.equal(store.db.prepare("SELECT count(*) AS total FROM msg WHERE status='sending'").get().total,0);
 });

@@ -56,11 +56,12 @@ export function WhatsAppSocio() {
       {!state && !error && <p className="hint" role="status">Consultando la conexión…</p>}
       {state && <>
         {state.excluido ? <p>Desactivaste el reconocimiento. Por WhatsApp solo vas a recibir orientación para nuevos socios.</p> :
-          state.fin ? <p>Escribí desde el celular terminado en <strong>{state.fin}</strong>. Coco te reconoce sin pedirte códigos. Con <strong>MI CUENTA</strong> podés consultar la conexión y con <strong>MIS AVISOS</strong>, tu preferencia de comunicaciones.</p> :
+          state.fin ? <p>Escribí desde el celular terminado en <strong>{state.fin}</strong>. Cuando Coco esté activo en tu chat, te va a saludar por tu nombre. Podés preguntarle «¿Cómo van mis pedidos?» o «¿Cuándo vence mi REPROCANN?» y seguir la conversación con tus palabras.</p> :
           <p>Para que Coco te reconozca, necesitás una cuenta activa y verificada y un celular argentino de uso personal. Revisá el número guardado y su código de área. Si compartís el número con otro socio, consultá con el equipo.</p>}
         {!state.linea && <p className="note">La línea del Club todavía no está disponible. Volvé a revisar cuando esté conectada.</p>}
         {state.fin && !state.excluido && <>
-          <p className="hint">Si cambiás de número, actualizalo en Mis datos. Podés desactivar esta opción acá o escribir DESVINCULAR por WhatsApp. El equipo de atención puede leer el chat. No envíes claves, documentos ni datos de salud.</p>
+          <p className="hint">El equipo de atención puede leer la conversación, incluido el estado de tus pedidos y el vencimiento que figura en el Club. No envíes documentos, claves ni datos médicos. Para cambiar tu domicilio o teléfono, usá el formulario de arriba.</p>
+          <p className="hint">Podés consultar tus preferencias con <strong>MIS AVISOS</strong>. Para que Coco deje de reconocerte, desactivá la opción acá o escribí <strong>DESVINCULAR</strong> por WhatsApp.</p>
           {state.linea && <a className="btn" href={"https://wa.me/" + state.linea} target="_blank" rel="noreferrer">Abrir WhatsApp del Club</a>}
         </>}
       </>}

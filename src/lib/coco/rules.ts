@@ -39,9 +39,13 @@ export function normalize(text: string) {
 }
 
 // Las reglas mínimas de derivación funcionan aunque el motor esté apagado.
-export function handoff(text: string, options: Options) {
+export function handoff(text: string, options: Options, consulta?: string | null) {
   const clean = normalize(text);
-  if (/\b(pedidos?|pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|variedad(?:es)?|cepas?|geneticas?|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|reprocann|credencial\w*|clave\w*)\b/.test(clean) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
+  if (consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
+  if (consulta !== "reprocann" && /\b(reprocan+|repro)\b/.test(clean)) return "Consulta reservada";
+  if (consulta !== "datos" && /\b(domicilio|direccion|vivo en|mi calle|mi celular|mi telefono)\b/.test(clean)) return "Consulta reservada";
+  const resto = consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") : clean;
+  if (/\b(pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|variedad(?:es)?|cepas?|geneticas?|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|credencial\w*|clave\w*)\b/.test(resto) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
   if (/\b(human[oa]s?|personas?|operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?|equipo|alguien)\b/.test(clean)) return "Pidió atención humana";
   if (options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
   return null;
