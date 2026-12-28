@@ -24,7 +24,7 @@ describe("COCO en WhatsApp", () => {
     expect(handoff("Buen día, ¿a qué hora abren?", o)).toBeNull();
     expect(handoff("Quisiera hablar con una persona.", o)).toBe("Pidió atención humana");
     expect(handoff("Es para la COMISION DIRECTIVA", o)).toBe("Derivación configurada");
-    for (const text of ["¿Me confirmás mi pedido?", "Tengo un comprobante", "11 2222 3333", "Datos médicos", "Mi DNI"]) {
+    for (const text of ["¿Me confirmás mi pedido?", "Tengo un comprobante", "11 2222 3333", "Datos médicos", "Mi DNI", "¿Qué variedades hay?", "Una cepa"]) {
       expect(handoff(text, o)).toBe("Consulta reservada");
     }
   });

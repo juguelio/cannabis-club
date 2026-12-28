@@ -41,7 +41,7 @@ export function normalize(text: string) {
 // Las reglas mínimas de derivación funcionan aunque el motor esté apagado.
 export function handoff(text: string, options: Options) {
   const clean = normalize(text);
-  if (/\b(pedidos?|pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|reprocann|credencial\w*|clave\w*)\b/.test(clean) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
+  if (/\b(pedidos?|pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|variedad(?:es)?|cepas?|geneticas?|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|reprocann|credencial\w*|clave\w*)\b/.test(clean) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
   if (/\b(human[oa]s?|personas?|operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?|equipo|alguien)\b/.test(clean)) return "Pidió atención humana";
   if (options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
   return null;

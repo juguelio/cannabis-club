@@ -1,12 +1,33 @@
 import { normalize } from "../src/lib/coco/rules.ts";
 
-export const welcome = "¡Hola! Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club. Cargá la documentación únicamente en la web. Si ya sos socio, escribí desde el número que registraste en Mis datos.";
+const signup = "Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club.";
+const phone = "Si ya sos socio, escribí desde el número que registraste en Mis datos.";
+const preferences = "Para cambiar tu preferencia de comunicaciones, escribí OPERADOR y te ayuda el equipo del Club. Yo solo puedo consultarla.";
+export const welcome = "¡Hola! " + signup + " Cargá la documentación únicamente en la web. " + phone;
 const account = "¡Hola! Reconocí tu número en el padrón del Club. Escribí MIS AVISOS para consultar tu preferencia de comunicaciones o DESVINCULAR para desactivar el reconocimiento.";
 const answers = {
   propia: account,
-  avisos_si: "Tenés activadas las comunicaciones del Club. Podés cambiar tu preferencia en el portal.",
-  avisos_no: "Tenés desactivadas las comunicaciones opcionales del Club. Podés cambiar tu preferencia en el portal.",
+  avisos_si: "Tenés activadas las comunicaciones del Club.",
+  avisos_no: "Tenés desactivadas las comunicaciones opcionales del Club.",
 };
+
+// Fragmentos públicos de la bienvenida y el menú. El modelo puede elegir el
+// tema de una repregunta, pero nunca consultar la cuenta ni conocer su estado.
+export const publicTopics = [
+  { id:"iniciar_inscripcion", question:"¿Cómo empiezo la inscripción? ¿Cuál es el enlace para asociarme?", answer:signup },
+  { id:"despues_de_enviar_solicitud", question:"¿Qué pasa después de completar la solicitud?", answer:"Una vez que completás la solicitud, esperá la revisión del Club." },
+  { id:"numero_registrado", question:"¿Desde qué número tengo que escribir si ya soy socio?", answer:phone },
+  { id:"cambiar_avisos", question:"¿Cómo cambio mi preferencia de comunicaciones? ¿Dónde modifico, activo o desactivo los avisos?", answer:preferences },
+  { id:"consultar_avisos", question:"¿Cómo consulto mi preferencia de comunicaciones? ¿Cómo veo si recibo avisos?", answer:"Escribí MIS AVISOS para consultar tu preferencia de comunicaciones." },
+];
+
+export function accountContext(body) {
+  if (body === account) return "Se explicó el menú de cuenta y cómo consultar los avisos.";
+  // También cubre respuestas anteriores que agregaban instrucciones del portal.
+  if (body.startsWith(answers.avisos_si) || body.startsWith(answers.avisos_no)) return "Se respondió la consulta sobre la preferencia de comunicaciones.";
+  if (body === welcome) return "Se explicó el alta en la web con Google, la revisión del Club y desde qué número escribir.";
+  return null;
+}
 
 export function instruction(text) {
   return /^desvincular$/i.test(text.trim());
@@ -18,14 +39,6 @@ export function command(text) {
   if (/^(mi cuenta|menu|menú|ya soy soci[oa])$/i.test(text.trim())) return "cuenta";
   if (/^mis avisos$/i.test(text.trim())) return "avisos";
   return null;
-}
-export function enrollment(text) {
-  const clean = normalize(text);
-  if (/\b(cuentas?|avisos?|telefonos?|vincular|desvincular|usuarios?|permisos?|perfil|padron|listado)\b/.test(clean)) return false;
-  return /\b(soci[oa]s?|asociar\w*|asociacion|alta|ingresar|inscri\w*|registro|registrar\w*|sumarme|requisitos?|solicitud|afiliar\w*)\b/.test(clean);
-}
-export function greeting(text) {
-  return /^(hola|hola coco|buen dia|buenos dias|buenas( tardes| noches)?|informacion|info|ayuda|como me asocio|quiero asociarme|quiero ser soci[oa])$/.test(normalize(text));
 }
 
 // El cliente de PostgreSQL ya está autenticado como el rol limitado del puente.
@@ -65,9 +78,18 @@ export async function resolve(store, c, action) {
   return store.accounts.run(action, c.line, match[1]);
 }
 
-export async function replyFor(store, c, message) {
+export async function replyFor(store, c, message, history) {
   const action = command(message);
   const status = await resolve(store, c, action || "cuenta");
-  if (answers[status]) return answers[status];
-  return action || greeting(message) || !enrollment(message) ? welcome : null;
+  if (action) return answers[status] || welcome;
+  const clean = normalize(message);
+  if (/^(mi cuenta|mis avisos|desvincular)\b.*\b(otr[oa]|ajena|de)\b/.test(clean)) {
+    return "Para consultar tu propia cuenta, escribí MI CUENTA o MIS AVISOS en un mensaje aparte.";
+  }
+  if (/^(hola|hola coco|buen dia|buenos dias|buenas( tardes| noches)?|informacion|info|ayuda)$/.test(clean)) {
+    if (history.replied) return "Acá estoy. ¿En qué te puedo ayudar?";
+    return status === "propia" ? account : welcome;
+  }
+  if (!history.replied && /^(como me asocio|quiero asociarme|quiero ser soci[oa])$/.test(clean)) return welcome;
+  return null;
 }
