@@ -1,0 +1,153 @@
+import { test, expect } from "../fixtures";
+import { estadoPath } from "../env";
+import { elegirRetiro } from "../helpers";
+
+test("Coco consulta el portal propio, rechaza otra cuenta y deja el borrador sin reservar", async ({
+  page,
+  request,
+}) => {
+  const overview = async () => await (await request.get("/api/portal/overview")).json();
+  const before = await overview();
+  const expectedAccount = before.member.id;
+  const url = "/api/portal/coco";
+  expect((await request.post(url, { data: { topic: "pedidos", expectedAccount: "otra-cuenta" } })).status()).toBe(403);
+  expect(
+    (await request.post(url, { data: { topic: "pedidos", expectedAccount, memberId: "otra-cuenta" } })).status(),
+  ).toBe(400);
+  expect((await request.post(url, { data: { topic: "socios", expectedAccount } })).status()).toBe(400);
+  for (const topic of ["club", "cupo", "permiso", "pedidos", "turnos", "pagos", "stock", "envios", "cuenta", "datos"]) {
+    const res = await request.post(url, { data: { topic, expectedAccount } });
+    expect(res.status(), topic).toBe(200);
+    expect(await res.text()).not.toMatch(/"reprocannNumber"|"docLast4"|"address"|"proofs"/);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal");
+  await page.getByRole("link", { name: "Abrir Coco" }).click();
+  await page.getByRole("button", { name: "Mis pedidos", exact: true }).click();
+  await expect(page.getByRole("log")).toContainText("Pedidos activos en total");
+  await page.getByRole("button", { name: "Armar un pedido" }).click();
+  await expect(page.getByText("Tu borrador", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await overview()).pickupTotals.todos).toBe(before.pickupTotals.todos);
+  const payload = {
+    mode: "RETIRO",
+    intento: crypto.randomUUID(),
+    grams: 0,
+    coco: { expectedAccount, confirmed: false, totalArs: 0, shippingPending: false },
+  };
+  expect((await request.post("/api/portal/pickups", { data: payload })).status()).toBe(400);
+  expect(
+    (
+      await request.post("/api/portal/pickups", {
+        data: { ...payload, coco: { ...payload.coco, expectedAccount: "otra-cuenta", confirmed: true } },
+      })
+    ).status(),
+  ).toBe(403);
+});
+
+test("solo administración consulta información interna del Club", async ({ browser, request }) => {
+  const url = "/api/coco/interno";
+  expect((await request.post(url, { data: { topic: "socios" } })).ok()).toBe(false);
+  const op = await browser.newContext({ storageState: estadoPath("operador") });
+  expect((await op.request.post(url, { data: { topic: "socios" } })).status()).toBe(403);
+  await op.close();
+  const admin = await browser.newContext({ storageState: estadoPath("admin") });
+  for (const topic of [
+    "resumen",
+    "club",
+    "socios",
+    "turnos",
+    "pedidos",
+    "altas",
+    "comprobantes",
+    "stock",
+    "lotes",
+    "vencimientos",
+    "legajo",
+  ]) {
+    const data = topic === "legajo" ? { topic, number: 1 } : { topic };
+    const res = await admin.request.post(url, { data });
+    expect(res.status(), topic).toBe(200);
+    expect(await res.text()).not.toMatch(/"firstName"|"phone"|"address"|"docLast4"|"reprocannNumber"/);
+  }
+  expect((await admin.request.post(url, { data: { topic: "armar" } })).status()).toBe(400);
+  expect((await admin.request.post(url, { data: { topic: "legajo", number: 1, where: {} } })).status()).toBe(400);
+  const p = await admin.newPage();
+  await p.goto("/coco/consultas");
+  await p.getByLabel("Pregunta para Coco").fill("Legajo 1");
+  await p.getByRole("button", { name: "Consultar", exact: true }).click();
+  await expect(p.getByRole("link", { name: "Abrir legajo" })).toBeVisible();
+  await admin.close();
+});
+
+test("Coco · flujo completo, confirmación y repetición en QA local", async ({ page, browser, request, baseURL }) => {
+  expect(new URL(baseURL!).hostname).toMatch(/^(127.0.0.1|localhost)$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const count = async () => (await (await request.get("/api/portal/overview")).json()).pickupTotals.todos;
+  const before = await count();
+  await page.goto("/portal");
+  await page.getByRole("button", { name: /^10 g/ }).first().click();
+  await expect(page.locator("body")).toContainText(/10 g en tu basket|10 g de 50 g/);
+  await page.goto("/portal/coco");
+  await page.getByRole("button", { name: "Mi saldo" }).click();
+  await expect(page.getByRole("log").locator("dl")).toBeVisible();
+  await page.getByRole("button", { name: "Armar un pedido" }).click();
+  await page.getByRole("button", { name: "Sumar Lemon Haze" }).click();
+  await page.getByRole("button", { name: "Elegir entrega" }).click();
+  await elegirRetiro(page);
+  const check = page.getByRole("checkbox", { name: /Revisé el pedido/ });
+  const submit = page.getByRole("button", { name: /Confirmar pedido/ });
+  await expect(submit).toBeDisabled();
+  await check.check();
+  await expect(submit).toBeEnabled();
+  if ((await page.locator(".slot").count()) > 1) {
+    await page.locator(".slot").nth(1).click();
+    await expect(check).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    await check.check();
+  }
+  expect(await count()).toBe(before);
+  await page.route(
+    "**/api/portal/pickups",
+    async (route) => {
+      const data = route.request().postDataJSON();
+      data.coco.totalArs = 1;
+      await route.fulfill({ response: await route.fetch({ postData: data }) });
+    },
+    { times: 1 },
+  );
+  await submit.click();
+  await expect(page.getByText(/Cambió el importe/)).toBeVisible();
+  expect(await count()).toBe(before);
+  const rPromise = page.waitForResponse(
+    (r) => r.url().endsWith("/api/portal/pickups") && r.request().method() === "POST",
+  );
+  await submit.click();
+  const r = await rPromise;
+  expect(r.status()).toBe(201);
+  const payload = r.request().postDataJSON();
+  const first = await r.json();
+  expect(first.pickup.grams).toBe(5);
+  await page.waitForURL(/\/portal\/pedido\/pago\//);
+  const replay = await request.post("/api/portal/pickups", { data: payload });
+  expect(replay.status()).toBe(201);
+  expect((await replay.json()).pickup.id).toBe(first.pickup.id);
+  expect(await count()).toBe(before + 1);
+  await page.goto("/portal/basket");
+  await expect(page.locator("body")).toContainText(/10 g/);
+  const a = await browser.newContext({ storageState: estadoPath("admin") });
+  const admin = await a.newPage();
+  await admin.setViewportSize({ width: 1260, height: 830 });
+  await admin.goto("/coco/consultas");
+  await admin.getByLabel("Pregunta para Coco").fill("pedido " + first.pickup.id);
+  await admin.getByRole("button", { name: "Consultar", exact: true }).click();
+  await expect(admin.getByRole("log")).toContainText("Pedido del legajo 1");
+  await admin.getByRole("button", { name: "Pedidos abiertos" }).click();
+  await admin.getByRole("button", { name: "Ver pedido · " + first.pickup.id.slice(-8) }).click();
+  await expect(admin.getByRole("log").locator("h2").last()).toContainText("Pedido del legajo 1");
+  await a.close();
+  const release = await request.post("/api/portal/pickups/" + first.pickup.id + "/cancel", {
+    data: { reason: "Fin de la prueba de Coco" },
+  });
+  expect(release.ok()).toBe(true);
+});

@@ -1,0 +1,148 @@
+import { z } from "zod";
+import type { CheckoutData } from "@/components/checkout-entrega";
+import type { ItemCarrito } from "@/lib/carrito";
+import { PASO_G, totalCarrito } from "@/lib/carrito";
+import { questionKey } from "./rules";
+
+export const memberTopics = [
+  "club",
+  "pedidos",
+  "cupo",
+  "permiso",
+  "cuenta",
+  "pagos",
+  "turnos",
+  "envios",
+  "stock",
+  "armar",
+  "datos",
+] as const;
+export const adminTopics = [
+  "club",
+  "resumen",
+  "socios",
+  "pedidos",
+  "comprobantes",
+  "turnos",
+  "vencimientos",
+  "stock",
+  "altas",
+  "lotes",
+] as const;
+export const adminQuery = z.union([
+  z.strictObject({ topic: z.enum(adminTopics) }),
+  z.strictObject({ topic: z.literal("legajo"), number: z.number().int().positive().max(2147483647) }),
+  z.strictObject({ topic: z.literal("pedido"), id: z.string().regex(/^[a-zA-Z0-9_-]{10,80}$/) }),
+]);
+export const memberQuery = z.strictObject({ topic: z.enum(memberTopics), expectedAccount: z.string().min(1).max(100) });
+export type InternalQuery = z.infer<typeof adminQuery>;
+export type MemberQuery = { topic: (typeof memberTopics)[number] };
+export type Draft = {
+  delivery: CheckoutData;
+  options: { id: string; nombre: string; stockG: number }[];
+  pending: { id: string; grams: number } | null;
+};
+export type Answer = {
+  title: string;
+  text: string;
+  rows?: { label: string; value: string; orderId?: string }[];
+  links?: { label: string; href: string }[];
+  draft?: Draft;
+};
+export const memberExamples = [
+  "Armar un pedido",
+  "Mis pedidos",
+  "¿Cuánto cupo me queda?",
+  "Stock disponible",
+  "Mi REPROCANN",
+  "Mis comprobantes",
+  "Mi saldo",
+  "Mis turnos",
+  "Envíos",
+  "Horarios y contacto",
+  "Mis datos",
+];
+export const adminExamples = [
+  "Resumen del Club",
+  "Socios activos",
+  "Pedidos abiertos",
+  "Comprobantes por revisar",
+  "Turnos de hoy",
+  "Altas pendientes",
+  "Vencimientos",
+  "Stock disponible",
+  "Lotes",
+  "Horarios y contacto",
+];
+
+// El navegador reconoce la intención. La API recibe una operación acotada,
+// nunca la conversación, una consulta SQL ni un identificador de otro socio.
+export function interpret(raw: string, admin: boolean, previous?: string): InternalQuery | MemberQuery | null {
+  const q = questionKey(raw)
+    .replace(/\bpoedidos?\b/g, "pedido")
+    .replace(/\bstok\b/g, "stock");
+  if (
+    !q ||
+    /\b(dni|documentos?|archivos?|diagnostico|historia clinica|clave|contrasena|borrar|cancela\w*|elimina\w*|aproba\w*|confirmame|suspende\w*)\b/.test(
+      q,
+    )
+  )
+    return null;
+  if (admin) {
+    const file = /^.*\blegajo\s+(?:numero |nro |n )?([1-9]\d{0,8})$/.exec(q);
+    if (file) return { topic: "legajo", number: Number(file[1]) };
+    const order = /\bpedido\b\s*(?:(?:nro\.?|id|n[uú]mero)\s+)?#?\s*([a-z0-9_-]{10,80})[?.!\s]*$/i.exec(raw);
+    if (order) return { topic: "pedido", id: order[1] };
+    if (/\b(legajo|pedido id)\b/.test(q)) return null;
+    if (/\b(resumen|panorama|situacion general|como viene el club)\b/.test(q)) return { topic: "resumen" };
+    if (/\b(comprobantes?|transferencias?|pagos?)\b/.test(q)) return { topic: "comprobantes" };
+    if (/\b(venc\w*|repro|permisos?)\b/.test(q)) return { topic: "vencimientos" };
+    if (/\b(altas?|solicitudes|inscripciones|verificaciones)\b/.test(q)) return { topic: "altas" };
+    if (/\b(lotes?|cosechas?)\b/.test(q)) return { topic: "lotes" };
+    if (/\b(socios?|socias?|padron|legajos)\b/.test(q)) return { topic: "socios" };
+  } else {
+    if (/\b(otr[ao]s?|ajena|legajo|socio|socia|admin|administrador|padron)\b/.test(q)) return null;
+    if (
+      /\b(?:armar|armarme|armame|armas|arma|preparar|prepararme|preparame|preparas|hacer|crear|iniciar|nuevo|empezar)\b.*\bpedido\b|\bpedido nuevo\b|^(?:quiero |puedo )?pedir$/.test(
+        q,
+      )
+    )
+      return { topic: "armar" };
+    if (/\b(repro|permiso|credencial)\b/.test(q) || (previous === "permiso" && /\b(vence|dias|cuanto)\b/.test(q)))
+      return { topic: "permiso" };
+    if (/\b(cupo|tope|limite|cuanto me queda|cuanto puedo pedir|cuanto me falta)\b/.test(q)) return { topic: "cupo" };
+    if (/\b(comprobantes?|pagar|pago|transferencia)\b/.test(q)) return { topic: "pagos" };
+    if (/\b(saldo|cuenta|aportes?|debo|deuda)\b/.test(q)) return { topic: "cuenta" };
+    if (/\b(mis datos|domicilio|direccion|telefono|celu|me mude|cambie de casa)\b/.test(q)) return { topic: "datos" };
+    if (/\b(envios?|entregas?|cobertura|despacho|zona de envio)\b/.test(q)) return { topic: "envios" };
+  }
+  if (
+    /\b(pedidos?|reservas?|retiros?)\b/.test(q) ||
+    (previous === "pedidos" && /\b(cuantos|confirmados|pendientes|lo mio)\b/.test(q))
+  )
+    return { topic: "pedidos" };
+  if (/\b(turnos?|agenda|citas?)\b/.test(q)) return { topic: "turnos" };
+  if (/\b(stock|inventario|variedades|variedad|catalogo|cepas?|que hay hoy|que hay disponible)\b/.test(q))
+    return { topic: "stock" };
+  if (
+    /\b(contacto|correo|horarios?|atienden|abren|laburan|ubicacion|donde estan|como me anoto|como asociarme|como me asocio|instagram|mail)\b/.test(
+      q,
+    )
+  )
+    return { topic: "club" };
+  return null;
+}
+
+export function draftError(items: ItemCarrito[], draft: Draft) {
+  if (!items.length) return "Elegí al menos una variedad.";
+  if (items.length > 20 || new Set(items.map((i) => i.strainId)).size !== items.length)
+    return "Revisá las variedades elegidas.";
+  for (const item of items) {
+    const v = draft.options.find((v) => v.id === item.strainId);
+    if (!v || !Number.isFinite(item.gramos) || item.gramos <= 0 || item.gramos % PASO_G || item.gramos > v.stockG) {
+      return "Cambió el stock o la cantidad. Revisá la selección antes de avanzar.";
+    }
+  }
+  if (totalCarrito(items) > draft.delivery.tope) return "La cantidad supera lo que podés reservar ahora.";
+  return null;
+}

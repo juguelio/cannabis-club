@@ -253,6 +253,7 @@ export async function createPickup(input: {
   /** RETIRO (default) trae turno; ENVIO viaja al domicilio; SUCURSAL va a la sucursal de Andreani. */
   mode?: ModoEntrega;
   intento?: string;
+  assisted?: { totalArs: number; shippingPending: boolean };
   dayKey?: string;
   startMin?: number;
   zona?: string;
@@ -279,7 +280,11 @@ export async function createPickup(input: {
 
   const conProductos = Boolean(input.productos?.length);
   if (conProductos && input.grams > 0 && !input.items?.length) throw badRequest("SIN_VARIEDADES", "Elegí las variedades del retiro.");
-  const idIntento = input.intento && (esEnvio || conProductos) ? createHash("sha256")
+  // El intento acompaña al borrador privado durante toda la confirmación.
+  // Un reintento después de un corte de red no reserva dos veces, tampoco en retiro.
+  const idIntento = input.intento && input.assisted ? createHash("sha256")
+    .update(JSON.stringify(["coco",input.memberId,input.intento])).digest("hex")
+    : input.intento && (esEnvio || conProductos) ? createHash("sha256")
     .update(JSON.stringify([input.memberId, input.intento, input.mode, input.grams, input.items, input.zona, input.direccion, input.notes, ...(conProductos ? [input.productos, input.dayKey, input.startMin] : [])]))
     .digest("hex") : undefined;
   const reservar = async (tx: Prisma.TransactionClient) => {
@@ -399,6 +404,15 @@ export async function createPickup(input: {
         envio = decisionEnvio;
       }
 
+      if (input.assisted) {
+        // El socio revisó un importe concreto. Recalcularlo del lado del servidor
+        // evita aceptar en silencio un cambio de precios o de tarifa del envío.
+        const flete = envio && !envio.aConfirmar ? envio.costoArs * paquetes.length : 0;
+        const previsto = round2(Number(club.aportePorGramo ?? 0) * input.grams + totalProductos + flete);
+        if (round2(input.assisted.totalArs) !== previsto || input.assisted.shippingPending !== !!envio?.aConfirmar)
+          throw conflict("APORTE_ACTUALIZADO", "Cambió el importe. Volvé al borrador y revisá el total antes de confirmar.");
+      }
+
       // Si ya tiene un turno abierto ese día, la reserva se cuelga de él:
       // no tiene sentido mandar al socio a sacar dos turnos para el mismo retiro.
       const existing = esEnvio
@@ -406,7 +420,9 @@ export async function createPickup(input: {
         : dayRows.find((r) => r.memberId === member.id && ["PENDIENTE", "CONFIRMADO"].includes(r.status));
 
       let appointment: { id: string } | null = existing ?? null;
-      if (repeticion && existing && existing.scheduledAt.getTime() !== at.getTime())
+      if (input.assisted && existing && at.getTime() <= Date.now())
+        throw conflict("PAST", "Ese horario ya pasó. Elegí otra fecha.");
+      if ((repeticion || input.assisted) && existing && existing.scheduledAt.getTime() !== at.getTime())
         throw conflict("DUPLICATE_DAY", "Ya tenés otro horario para ese día.");
 
       // Un turno no puede sostener dos pedidos: el índice de `PickupRequest.appointmentId` es único y,
@@ -538,7 +554,8 @@ export async function createPickup(input: {
             action: "PICKUP_CREATE",
             entity: "PickupRequest",
             entityId: pickup.id,
-            payload: { memberId: member.id, grams: paquete.grams, dayKey: input.dayKey, startMin: input.startMin, reemplazaId: repeticion?.reemplazaId },
+            payload: { memberId: member.id, grams: paquete.grams, dayKey: input.dayKey, startMin: input.startMin, reemplazaId: repeticion?.reemplazaId,
+              ...(input.assisted ? { origen: "COCO_PORTAL" } : {}) },
           },
         });
 
