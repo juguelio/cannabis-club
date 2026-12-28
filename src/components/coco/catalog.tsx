@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, MessageSquareText, Plus, Save, Trash2 } from "lucide-react";
 import type { TopicUsage } from "@/lib/coco/admin";
-import { formsFor, normalize, questionIndex, questionKey, settings, type Options } from "@/lib/coco/rules";
+import { formsFor, normalize, publicAnswers, questionIndex, questionKey, settings, type Options } from "@/lib/coco/rules";
 import type { Controls } from "./inbox";
 
 function Usage({ value }: { value?: TopicUsage }) {
@@ -116,6 +116,14 @@ export function Catalog({ config, act, busy }: Controls) {
             })}/>
           </div>
           <p>{t.answer}</p>
+          {publicAnswers.map(key=>key===t.id && config.options.answers?.[key] &&
+            <div key={key}>{opt.answers?.[key] ?
+              <button className="cc-link" onClick={()=>{
+                const answers={...opt.answers};
+                delete answers[key];
+                update({answers});
+              }}>Restaurar respuesta original</button> :
+              <small>Al guardar se restaurará la respuesta original de Coco.</small>}</div>)}
           <Variants question={t.question} values={variantsFor(t.id)} change={values=>editBase(t.id,values)}/>
           <Usage value={t}/>
         </div>)}

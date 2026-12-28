@@ -4,6 +4,7 @@ import { Store } from "./store.mjs";
 import { listen } from "./relay.mjs";
 import { ready, respond } from "./model.mjs";
 import { Accounts } from "./socios.mjs";
+import { weekly } from "./weekly.mjs";
 
 process.umask(0o077);
 const config = JSON.parse(readFileSync("/run/secrets/coco", "utf8"));
@@ -13,5 +14,8 @@ store.channel = new Channel(config.live === true, () => store.pause(), (e, line)
 const check = async () => { store.online = await ready(); };
 await check();
 setInterval(check, 30000);
+const closeWeeks = () => weekly(store,respond).catch(()=>console.warn("No se pudo preparar el informe semanal de Coco."));
+void closeWeeks();
+setInterval(closeWeeks, 30*60*1000);
 setInterval(() => { void store.generate(respond); },1000);
 await listen(config,(id,body,actor) => store.execute(id,body,actor), db => store.accounts.connect(db,store.channel));

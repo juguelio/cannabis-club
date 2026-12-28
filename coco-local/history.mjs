@@ -1,6 +1,8 @@
 import { handoff, normalize } from "../src/lib/coco/rules.ts";
 import { accountContext, instruction, redact } from "./socios.mjs";
-import { isPrivate, topicFor } from "./dialogo.mjs";
+import { isPrivate, registered, topicFor } from "./dialogo.mjs";
+import { label } from "./learning.mjs";
+import { safeQuestion } from "./catalog.mjs";
 
 const sources = { in:"contacto", coco:"Coco", admin:"equipo", phone:"celular del Club" };
 const sent = new Set(["sent","delivered","read","test"]);
@@ -15,20 +17,32 @@ export function publicText(text) {
 
 // Se recorre el chat hasta el turno actual, sin el límite de páginas de la
 // bandeja. El recorte para Ollama se hace después de filtrar cada mensaje.
-export function conversation(store, chat, query, options) {
+export function conversation(store, chat, query, options, summaryOnly=false) {
   const rows = store.db.prepare(
-    "SELECT id,status,data FROM msg WHERE chat=? AND seq < (SELECT seq FROM msg WHERE chat=? AND id=?) ORDER BY seq"
+    "SELECT id,status,data FROM msg WHERE chat=? AND seq "+(summaryOnly?"<=":"<")+" (SELECT seq FROM msg WHERE chat=? AND id=?) ORDER BY seq"
   ).iterate(chat.id,chat.id,chat.last);
   const turns = [], older = [], answers = [];
   const terms = words(query);
   let size = 0, order = 0, replied = false;
   let topic = null;
+  let focus=null, lastIntent=null, lastTime=0;
+  const covered=new Set(), pending=new Set();
+  const remember=(set,item)=>{ set.delete(item); set.add(item); if (set.size>5) set.delete(set.values().next().value); };
   for (const row of rows) {
     const msg = store.open(row.data,row.id);
     const incoming = msg.source === "in";
     if (!sources[msg.source] || (incoming ? row.status !== "received" : !sent.has(row.status))) continue;
+    if (msg.time-lastTime>86400000) {
+      topic=null; focus=null; lastIntent=null; covered.clear(); pending.clear();
+    }
+    lastTime=msg.time;
     if (msg.media || msg.control || instruction(msg.body) || msg.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.") {
       topic = null;
+      focus=null; lastIntent=null;
+      if (msg.media) remember(pending,"adjunto");
+      if (msg.control || instruction(msg.body)) {
+        pending.clear(); covered.clear(); answers.length=0;
+      }
       continue;
     }
     if (!incoming) {
@@ -37,9 +51,26 @@ export function conversation(store, chat, query, options) {
       if (answers.length > 4) answers.shift();
     }
     const prior = topic;
-    topic = incoming ? topicFor(msg.body,prior,options) : msg.topic || (msg.source !== "coco" ? prior : null);
-    const privateTurn = isPrivate(topic) || (!incoming && ["cuenta","saludo"].includes(topic));
-    const account = !incoming && (accountContext(msg.body) || (topic==="avisos" && "Se respondió la consulta sobre avisos."));
+    const current = incoming ? topicFor(msg.body,prior,options) : msg.topic || (msg.source !== "coco" ? prior : null);
+    const social=["saludo","gracias"].includes(current);
+    topic=social ? prior : current;
+    if (incoming && !social) {
+      const route=registered(msg.body,options);
+      const restricted=handoff(msg.body,options,current);
+      lastIntent=current || (typeof route==="number" ? safeQuestion(options.topics[route].question) || "club" : route) ||
+        (restricted ? restricted==="Consulta reservada" ? "reservada" : "humana" : safeQuestion(msg.body) || "otra");
+      focus=lastIntent;
+      remember(pending,lastIntent);
+    } else if (!incoming && !social && lastIntent) {
+      if (!["desconocida","temporal","tema","aclarar","adjunto"].includes(msg.category)) {
+        pending.delete(lastIntent);
+        remember(covered,lastIntent==="otra" ? msg.category || "otra" : lastIntent);
+      }
+      lastIntent=null;
+    }
+    if (summaryOnly) continue;
+    const privateTurn = isPrivate(current) || (!incoming && ["cuenta","saludo"].includes(current));
+    const account = !incoming && (accountContext(msg.body) || (current==="avisos" && "Se respondió la consulta sobre avisos."));
     const text = privateTurn ? "[consulta privada de la cuenta]" :
       account || (handoff(msg.body,options) ? "[consulta para el equipo]" : publicText(msg.body));
     const turn = { de:sources[msg.source], texto:text };
@@ -60,10 +91,17 @@ export function conversation(store, chat, query, options) {
       if (older.length > 16) older.pop();
     }
   }
+  const name=key=>key?.startsWith("¿") ? key : label(key);
+  const memory={focus:focus ? name(focus) : null,covered:[...covered].map(name),pending:[...pending].map(name),
+    human:!!(chat.ownerId || (chat.handoff && chat.handoff!=="Borrador para revisar"))};
+  const publicName=key=>isPrivate(key) || ["avisos","cuenta","reservada","disponibilidad"].includes(key) ? "Consulta privada" : name(key);
+  if (Date.now()-lastTime>86400000) topic=null;
   return {
+    memory,
     replied, topic,
     repeats: (body, immediate=false) => immediate ? answers.at(-1)===normalize(body) : answers.includes(normalize(body)),
     context: {
+      memoria:{tema:focus ? publicName(focus) : null,explicado:[...covered].map(publicName),pendiente:[...pending].map(publicName)},
       extractos: older.sort((a,b) => a.order-b.order).map(e => e.turn),
       historial: turns.map(e => e.turn),
     },

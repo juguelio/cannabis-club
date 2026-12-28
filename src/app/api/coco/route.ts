@@ -15,7 +15,7 @@ function failure(e: unknown) {
   return reply({ message: "La Mac de COCO no está disponible. Revisá la conexión y el estado de Docker." }, 503);
 }
 const command = z.object({
-  id: z.uuid(), action: z.enum(["inbox", "qr", "cancelQR", "take", "release", "send", "pause", "configure", "read", "removeTest", "simulate", "chatMode", "suggest"]),
+  id: z.uuid(), action: z.enum(["inbox", "qr", "cancelQR", "take", "release", "send", "pause", "configure", "read", "removeTest", "simulate", "chatMode", "suggest", "feedback", "decide"]),
   envelope: z.string().min(100).max(180000).regex(/^[A-Za-z0-9_.-]+$/),
 });
 

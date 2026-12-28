@@ -7,6 +7,7 @@ import { cocoApi as api } from "@/lib/coco/client";
 import { errMsg } from "@/lib/client";
 import { useToast } from "../toast";
 import type { Controls } from "./inbox";
+import { FeedbackButtons } from "./feedback";
 
 const timeZone = "America/Argentina/Buenos_Aires";
 const dateFmt = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone });
@@ -121,6 +122,15 @@ export function Conversation({ chat, data, back, simulate, busy, config, act, op
       {chat.test && !operator && <><button className="cc-link" onClick={simulate}>Simular consulta</button>
         <button className="cc-icon" disabled={busy} aria-label="Eliminar prueba" onClick={removeTest}><Trash2 /></button></>}
     </div>
+    {chat.memory && <details className="cc-memory">
+      <summary>Memoria del chat <span>{chat.memory.human ? "Intervención del equipo" : chat.memory.focus || "Sin tema definido"}</span></summary>
+      <dl>
+        <dt>Tema actual</dt><dd>{chat.memory.focus || "Sin identificar"}</dd>
+        <dt>Ya respondido</dt><dd>{chat.memory.covered.join(" · ") || "Sin respuestas"}</dd>
+        <dt>Pendiente</dt><dd>{chat.memory.pending.join(" · ") || "Sin consultas pendientes"}</dd>
+        <dt>Atención humana</dt><dd>{chat.memory.human ? "En manos del equipo" : "Sin derivación"}</dd>
+      </dl>
+    </details>}
     <div className="cc-thread" ref={viewport} role="log" aria-label="Mensajes">
       {(more ?? data.older) && <button className="btn btn-quiet btn-sm" disabled={loading} onClick={earlier}>{loading ? "Cargando…" : "Ver mensajes anteriores"}</button>}
       {messages.map((m, i) => {
@@ -135,6 +145,7 @@ export function Conversation({ chat, data, back, simulate, busy, config, act, op
             <div className="cc-time" data-bad={["failed", "unknown", "cancelled"].includes(m.status)}>
               {labels[m.status]}{["read", "delivered"].includes(m.status) && <CheckCheck />}<time>{timeFmt.format(new Date(m.at))}</time>
             </div>
+            {m.reviewable && <FeedbackButtons act={act} busy={busy} chatId={chat.id} target={m.id} feedback={m.feedback} />}
           </div>
         </div>;
       })}
@@ -144,6 +155,7 @@ export function Conversation({ chat, data, back, simulate, busy, config, act, op
         <div className="cc-between"><strong>Borrador de Coco · Sin enviar</strong>
           {!other && <button className="cc-link" disabled={busy} onClick={useDraft}>Usar borrador</button>}
         </div><p>{chat.draft}</p>
+        {chat.draftId && <FeedbackButtons key={chat.draftId} act={act} busy={busy} chatId={chat.id} target={chat.draftId} feedback={chat.feedback} />}
       </div>}
       {!chat.draft && chat.canSuggest && !chat.queued && !other && chat.canSend &&
         <button className="cc-link cc-suggest" disabled={busy} onClick={() => request("suggest")}><Bot />Preparar borrador</button>}

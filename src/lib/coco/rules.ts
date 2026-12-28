@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 // Se comprueba tanto en la web como en la Mac, después de descifrar la solicitud.
-export const operatorActions = ["inbox", "qr", "cancelQR", "read", "take", "release", "suggest", "send"];
+export const operatorActions = ["inbox", "qr", "cancelQR", "read", "take", "release", "suggest", "send", "feedback"];
+export const publicAnswers = ["iniciar_inscripcion","despues_de_enviar_solicitud","numero_registrado","cambiar_avisos","consultar_avisos"] as const;
 export type ChatMode = "off" | "draft" | "auto";
 
 // Una respuesta se identifica por su tema. Las frases son ejemplos de entrada,
@@ -73,6 +74,7 @@ export const settings = z.object({
   info: z.string().trim().max(4000).default(""),
   topics: z.array(z.object({ question: line, answer: line, enabled: z.boolean().optional(), variants: variants.optional() })).max(20).default([]),
   variants: z.record(z.string().refine(key=>Object.hasOwn(phrases,key)),variants).optional(),
+  answers: z.partialRecord(z.enum(publicAnswers),line).optional(),
   disabled: z.array(z.string().regex(/^[a-z_]{1,48}$/)).max(40).default([]),
   handoff: z.string().trim().max(600).default("reclamo, queja, urgente, encargado"),
   delay: z.number().int().min(0).max(120).default(8),

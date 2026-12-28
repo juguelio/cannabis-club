@@ -4,6 +4,8 @@ import { settings, formsFor, handoff, onDuty, operatorActions } from "../src/lib
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { registered, topicFor } from "./dialogo.mjs";
 import { conversation, publicText } from "./history.mjs";
+import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
+import { dashboard } from "./weekly.mjs";
 
 import { catalog, categoryOf, register, privateCatalog, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
 
@@ -37,6 +39,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, at INT, action TEXT, actor TEXT, chat TEXT);
       UPDATE msg SET status='unknown' WHERE status='sending';
     `);
+    initLearning(this);
     const saved = this.db.prepare("SELECT * FROM local").all();
     this.cfg = { revision: 0, options: settings.parse({}), paused: true };
     for (const row of saved) {
@@ -131,6 +134,10 @@ export class Store {
       return value;
     } catch (e) { this.db.exec("ROLLBACK"); throw e; }
   }
+  measure(fn) {
+    // Una falla de estadísticas no cambia el estado de una entrega.
+    try { fn(); } catch { console.warn("No se pudo registrar la medición de Coco."); }
+  }
   record(c, m, status, remote = null, id = randomUUID()) {
     this.db.prepare("INSERT INTO msg(id,chat,remote,status,data) VALUES(?,?,?,?,?)").run(id,c.id,remote,status,this.seal(m,id));
     c.at = Math.max(c.at || 0, m.time);
@@ -157,10 +164,11 @@ export class Store {
     const test = line === "test";
     const remote = this.hash(line + "/" + event.id);
     if (event.status) {
-      const row = this.db.prepare("SELECT chat,id,status FROM msg WHERE remote=?").get(remote);
+      const row = this.db.prepare("SELECT chat,id,status,data FROM msg WHERE remote=?").get(remote);
       if (!row || ["failed","read"].includes(row.status) || (row.status === "delivered" && event.status === "sent")) return;
       this.db.prepare("UPDATE msg SET status=? WHERE id=?").run(event.status, row.id);
       const c = this.chats.get(row.chat);
+      if (event.status==="failed") this.measure(()=>deliveryFailed(this,row.id,this.open(row.data,row.id).draftId));
       if (event.status === "failed" && c?.last === row.id) {
         c.failed = true; c.handoff = "Falló la entrega"; c.unread++; this.save(c);
       }
@@ -182,20 +190,24 @@ export class Store {
     c.draft = null;
     c.due = 0;
     c.review = false;
+    const reason = event.media ? "Revisar en el teléfono" : handoff(event.body,o,topicFor(event.body,null,o));
     if (!c.ownerId && !event.control) {
       const mode = this.mode(c);
-      const reason = event.media ? "Revisar en el teléfono" : handoff(event.body,o,topicFor(event.body,null,o));
       const held = mode !== "off" && transient.has(c.handoff) ? null : c.handoff;
-      const silent = old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null;
+      const silent = old ? "Mensaje anterior" : !c.test && !onDuty(o,new Date()) ? "Fuera de horario" : null;
       c.handoff = event.echo ? "Respuesta desde el celular" : held ||
         (mode === "auto" && transient.has(reason) ? null : reason) || silent;
-      if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + o.delay * 1000;
+      if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + (c.test ? 0 : o.delay * 1000);
     }
     this.transaction(() => {
       this.record(c, { time: event.at, source: event.echo ? "phone" : "in", body: event.body,
         media:!!event.media, control:!!event.control }, event.echo ? "sent" : "received", remote);
       if (!test) { this.cfg.lastEventAt = iso(Date.now()); this.db.prepare("UPDATE local SET data=? WHERE id=?").run(this.seal(this.cfg,"cfg"),"cfg"); }
     });
+    if (!test && !event.echo && !event.control && !old && this.mode(c)!=="off" &&
+        ["Pidió atención humana","Derivación configurada"].includes(reason)) {
+      this.measure(()=>observe(this,c.last,{kind:"handoff",at:Date.now(),routed:!c.due && !!(c.ownerId || c.handoff)}));
+    }
     return id;
   }
   canSend(c) {
@@ -209,6 +221,7 @@ export class Store {
       lastEventAt: this.cfg.lastEventAt, ...this.channel.view(actor),
     };
     if (!limited && b.catalog === "1") config.catalog = catalog(this);
+    if (!limited && b.learning === "1") config.learning = dashboard(this);
     const modes = Array.from(this.chats.values()).filter(c => !c.test).map(c => this.mode(c));
     config.automatic = modes.filter(m => m === "auto").length;
     config.drafting = modes.filter(m => m === "draft").length;
@@ -217,33 +230,56 @@ export class Store {
     const rows = this.db.prepare("SELECT * FROM msg WHERE chat=? AND seq<? ORDER BY seq DESC LIMIT 61").all(b.chat || "",offset);
     const messages = rows.slice(0,60).reverse().map(m => {
       const d = this.open(m.data,m.id);
-      return { ...d, id: m.id, status: m.status, at: iso(d.time) };
+      const reviewable=!this.chats.get(b.chat)?.test && ["sent","delivered","read"].includes(m.status) &&
+        (d.source==="coco" || (d.source==="admin" && !!d.draftId));
+      return { ...d, id: m.id, status: m.status, at: iso(d.time),reviewable,
+        feedback:reviewable ? feedbackView(this,d.draftId || m.id) : undefined };
     });
     const count = Math.max(1,Math.min(500,parseInt(b.page,10) || 1)) * 80;
-    const chats = Array.from(this.chats.values()).sort((a,b) => b.at-a.at).slice(0,count).map(c => {
+    const visible = Array.from(this.chats.values()).sort((a,b) => b.at-a.at).slice(0,count);
+    const selected=this.chats.get(b.chat);
+    if (selected && !visible.includes(selected)) visible.push(selected);
+    const chats = visible.map(c => {
       const peer = c.peer.endsWith("@s.whatsapp.net") ? c.peer.split("@")[0] : "";
       const last = c.id === b.chat ? messages.at(-1) : null;
       return { id:c.id, name:c.name || peer || "Contacto de WhatsApp", peer, test:c.test, revision:c.revision, lastAt:iso(c.at),
         mode:this.mode(c), preferred:c.preferred || "draft", canSuggest:last?.source==="in" && !last.control && last.id===c.last,
         unread:c.unread, handoff:c.handoff, owner:c.owner, mine:c.ownerId === actor.id, queued:!!c.due,
+        memory:c.id===b.chat && !b.before ? conversation(this,c,"",this.cfg.options,true).memory : undefined,
+        draftId:c.id===b.chat && c.draft && !c.test ? c.draftId : undefined,
+        feedback:c.id===b.chat && c.draft && c.draftId && !c.test ? feedbackView(this,c.draftId) : undefined,
         draft:c.id === b.chat ? c.draft : null, canSend:this.canSend(c), preview:c.preview, failed:c.failed };
     });
     return { config, messages, chats, selected:b.chat, older:rows.length>60, more:this.chats.size>count };
   }
-  async send(c, body, author, source, id, topic) {
+  async send(c, body, author, source, id, topic, category) {
     if (source==="coco") assert(this.mode(c)==="auto" && !c.review && !c.ownerId && !c.handoff && c.due);
     assert(this.canSend(c), "La línea no está disponible para este chat.");
     assert(!this.db.prepare("SELECT 1 FROM msg WHERE id=?").get(id), "El envío ya se registró.");
+    const draftId=source==="admin" && c.draft && !c.test ? c.draftId : undefined;
+    const unchanged=body===c.draft;
     c.due = 0; c.draft = null; c.review = false; c.unread = 0;
-    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic }, c.test ? "test" : "sending", null, id));
+    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic, draftId,
+      category:category ? safeTopic(category) : undefined }, c.test ? "test" : "sending", null, id));
     if (c.test) return;
     try {
       const provider = await this.channel.send(c.target,body,c.line);
       this.db.prepare("UPDATE msg SET remote=?, status='sent' WHERE id=?").run(this.hash(c.line + "/" + provider),id);
+      if (draftId) this.measure(()=>draftSent(this,draftId,unchanged));
     } catch {
       this.db.prepare("UPDATE msg SET status='unknown' WHERE id=?").run(id);
       if (c.last === id) { c.failed=true; c.handoff="Verificar envío"; c.unread++; this.save(c); }
       throw new Invalid("WhatsApp no confirmó el envío. Verificá el celular antes de repetirlo.");
+    }
+  }
+  updateOptions(options) {
+    this.cfg.options=options;
+    this.save();
+    // Invalida el resultado en curso sin pausar los chats ni reenviar mensajes.
+    for (const chat of this.chats.values()) if (chat.due || chat.draft) {
+      chat.draft=null;
+      if (chat.handoff==="Borrador para revisar") chat.handoff=null;
+      this.save(chat);
     }
   }
   async execute(id, b, actor) {
@@ -257,10 +293,30 @@ export class Store {
         if (row && !selected.test && member) row.recognized = member === "propia";
         return { value };
       }
-      this.db.prepare("INSERT INTO audit VALUES(?,?,?,?,?)").run(id,Date.now(),b.action,actor.id,b.chatId || null);
+      this.db.prepare("INSERT INTO audit VALUES(?,?,?,?,?)").run(id,Date.now(),b.action,actor.id,b.action==="feedback" ? null : b.chatId || null);
       const c = this.chats.get(b.chatId);
+      if (b.action==="feedback") {
+        const feedback=this.transaction(()=>rate(this,c,b,assert));
+        return {value:{feedback}};
+      }
+      if (b.action==="decide") {
+        this.transaction(()=>{
+          const options=decide(this,b,assert);
+          if (options) this.updateOptions(options);
+        });
+        return {value:{}};
+      }
       if (b.action === "simulate") {
+        if (b.chatId) assert(c?.test,"Solo podés simular dentro de una prueba.");
         const chatId = this.receive({ id, at:Date.now(), body:clean(b.body), peer:"", name:"Prueba interna", echo:false }, "test", b.chatId);
+        if (b.simulator===true && !b.chatId) {
+          const test=this.chats.get(chatId);
+          assert(test?.test);
+          test.mode="auto";
+          if (transient.has(test.handoff)) test.handoff=null;
+          if (!test.handoff) test.due=Date.now();
+          this.save(test);
+        }
         return { value: { chatId } };
       }
       if (b.action === "qr") {
@@ -276,15 +332,7 @@ export class Store {
           const o = settings.safeParse(b.options);
           assert(o.success, "Revisá el horario y los datos de las respuestas.");
           assert(o.data.mode === "draft", "Actualizá la página. El automático se habilita por chat.");
-          this.cfg.options = o.data;
-          this.save();
-          for (const chat of this.chats.values()) if (chat.due || chat.draft) {
-            // Invalidar el resultado en curso. La consulta pendiente se vuelve a
-            // procesar con el catálogo nuevo, sin pausar todos los chats.
-            chat.draft = null;
-            if (chat.handoff === "Borrador para revisar") chat.handoff = null;
-            this.save(chat);
-          }
+          this.transaction(()=>this.updateOptions(o.data));
         } else {
           assert(b.paused === true, "Elegí el chat que querés activar.");
           this.pause();
@@ -337,7 +385,7 @@ export class Store {
   }
   async generate(respond) {
     if (this.working) return;
-    const c = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => a.due-b.due)[0];
+    const c = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => Number(a.test)-Number(b.test) || a.due-b.due)[0];
     if (!c) return;
     const review = !!c.review;
     const mode = review ? "draft" : this.mode(c);
@@ -348,7 +396,7 @@ export class Store {
       c.due = 0; c.review = false; this.save(c);
     };
     const eligible = () => this.canSend(c) && (review ? c.review :
-      mode !== "off" && this.mode(c) === mode && !c.ownerId && !c.handoff && onDuty(options,new Date()));
+      mode !== "off" && this.mode(c) === mode && !c.ownerId && !c.handoff && (c.test || onDuty(options,new Date())));
     if (c.due < Date.now()-180000 || !eligible()) return defer("Revisión pendiente");
     const row = this.db.prepare("SELECT data FROM msg WHERE chat=? AND id=?").get(c.id,c.last);
     const last = this.open(row.data,c.last);
@@ -366,7 +414,7 @@ export class Store {
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
       const intent = topicFor(last.body,history.topic,options);
-      const topics = [...options.topics,...publicTopics.map(t=>({...t,variants:formsFor(t.id,options).slice(1)}))];
+      const topics = [...options.topics,...publicTopics.map(t=>({...t,answer:options.answers?.[t.id] || t.answer,variants:formsFor(t.id,options).slice(1)}))];
       const exact = typeof route === "number" ? options.topics[route] : route && topics.find(t=>t.id===route);
       const off = t => t.enabled===false || disabled(t.id);
       if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
@@ -403,15 +451,21 @@ export class Store {
     };
     this.working = true;
     try {
+      const started=performance.now();
       const response = await plan().catch(()=>({answer:unavailable,category:"temporal"}));
+      const elapsed=performance.now()-started;
       if (!active() || !response) return;
       if (!eligible()) return defer("Revisión pendiente");
       if (mode === "draft") {
         c.draft = response.answer;
+        c.draftId=randomUUID();
+        this.measure(()=>observation(this,c,c.draftId,"draft",response.category,last.body,elapsed,response.answer));
         return defer(c.handoff || "Borrador para revisar");
       }
-      await this.send(c,response.answer,options.name,"coco",randomUUID(),response.topic);
-      if (!c.test) register(this,response.category,last.body);
+      const ref=randomUUID();
+      await this.send(c,response.answer,options.name,"coco",ref,response.topic,response.category);
+      this.measure(()=>observation(this,c,ref,"auto",response.category,last.body,elapsed,response.answer));
+      if (!c.test) this.measure(()=>register(this,response.category,last.body));
     } catch {
       // Un envío incierto nunca genera un segundo intento ni un mensaje de error al socio.
       if (active()) defer("Verificar envío");
