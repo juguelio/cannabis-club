@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { ROLES_AGENDA } from "@/lib/roles";
 import { body, route } from "@/lib/api";
 import { badRequest } from "@/lib/errors";
 
@@ -17,7 +18,7 @@ const Body = z.object({
  * club puede abrir el domingo sin pasar por nosotros.
  */
 export const POST = route(async (req) => {
-  const actor = await requireUser(["ADMIN"]);
+  const actor = await requireUser(ROLES_AGENDA);
   const input = await body(req, Body);
   if (input.endMin <= input.startMin) throw badRequest("FRANJA_INVALIDA", "El cierre tiene que ser posterior a la apertura.");
 

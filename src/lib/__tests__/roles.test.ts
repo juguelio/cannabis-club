@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { permite, seccionDeRuta, seccionesDe, esStaff, ROLES_EQUIPO } from "../roles";
+import { permite, seccionDeRuta, seccionesDe, esStaff, ROLES_EQUIPO, ROLES_AGENDA, puedeEditarAgenda } from "../roles";
 
 describe("permisos por rol", () => {
   it("el dispensador ve el mostrador y nada de gestión", () => {
@@ -60,6 +60,18 @@ describe("permisos por rol", () => {
     expect(s).toContain("dispensario");
     expect(s).not.toContain("configuracion");
     expect(s).not.toContain("cierre");
+  });
+});
+
+describe("agenda editable", () => {
+  it("franjas y días cerrados los editan administración y operación; el mostrador no", () => {
+    // La cuenta del club es OPERADOR: con la API sólo para ADMIN, «Cerrar el día» le daba 403.
+    expect(ROLES_AGENDA).toEqual(["ADMIN", "OPERADOR"]);
+    expect(puedeEditarAgenda("ADMIN")).toBe(true);
+    expect(puedeEditarAgenda("OPERADOR")).toBe(true);
+    expect(puedeEditarAgenda("DISPENSADOR")).toBe(false);
+    expect(puedeEditarAgenda("SOCIO")).toBe(false);
+    expect(puedeEditarAgenda(null)).toBe(false);
   });
 });
 
