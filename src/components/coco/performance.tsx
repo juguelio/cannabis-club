@@ -6,7 +6,8 @@ import type { Learning, Report } from "@/lib/coco/admin";
 
 const date=new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",year:"numeric"});
 const format=new Intl.NumberFormat("es-AR",{maximumFractionDigits:2});
-const period=(r:Report)=>date.format(r.start)+" – "+date.format(r.end-1);
+const period=(r:Report)=>date.format(r.start)===date.format(r.end-1)?date.format(r.start):date.format(r.start)+" – "+date.format(r.end-1);
+const when=new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const metrics=[
   {title:"Borradores sin cambios",goal:"≥ 85 %",test:(v:number)=>v>=85,counts:(r:Report)=>[r.accepted,r.drafts],
     detail:"Envíos idénticos al borrador sobre todos los borradores preparados, incluidos los no enviados."},
@@ -34,7 +35,7 @@ function Ranking({title,items,empty}:{title:string;items:Report["questions"];emp
   </section>;
 }
 
-export function Performance({learning,review}:{learning:Learning;review:()=>void}) {
+export function Performance({learning,review,openChat}:{learning:Learning;review:()=>void;openChat:(id:string)=>void}) {
   const [week,setWeek]=useState(0);
   const i=learning.reports.findIndex(r=>r.start===week);
   const current=i<0;
@@ -92,6 +93,13 @@ export function Performance({learning,review}:{learning:Learning;review:()=>void
         <button className="cc-link" onClick={review}>Revisar correcciones <ArrowRight/></button>
       </section>
     </div>
+    {!!r.cases?.length && <section className="panel cc-section cc-ranking">
+      <h3>Conversaciones para revisar</h3>
+      <ul>{r.cases.map(c=><li key={c.chatId}>
+        <span>{when.format(c.at)} · {c.topic}</span>
+        <button className="cc-link" onClick={()=>openChat(c.chatId)}>Abrir chat <ArrowRight/></button>
+      </li>)}</ul>
+    </section>}
     <p className="panel-sub">El informe se prepara cada lunes en horario argentino y queda dentro del Club. Solo se muestran temas y preguntas públicas.
       {r.unlisted>0 && " Se omitió el texto de "+r.unlisted+" consultas por privacidad."}</p>
   </div>;

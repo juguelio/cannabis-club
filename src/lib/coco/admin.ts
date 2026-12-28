@@ -12,6 +12,7 @@ export type Report = {
   drafts:number; accepted:number; edited:number; sensitive:number; routed:number; duration:number; samples:number;
   unlisted:number; positive:number; negative:number;
   questions:Counts; fixes:Counts; lost:Counts; proposed:Pick<Proposal,"question"|"source">[];
+  cases:{chatId:string;at:number;topic:string}[];
 };
 export type Learning = { proposals:Proposal[]; current:Report; previous:Report|null; reports:Report[] };
 export type Chat = {

@@ -107,6 +107,7 @@ export function validateTeaching(s,raw,assert,contact="") {
     const withoutHours=text.replace(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g,"");
     assert(clean && !forbidden.test(text) && !/\d(?:[ .-]*\d){2,}/.test(withoutHours) &&
       !/\p{Lu}\p{Ll}+\s+\p{Lu}\p{Ll}+/u.test(text) &&
+      !/\b(?:con|para|a|por|de|es|soy|habla|atiende)\s+(?!Club\b|Google\b|WhatsApp\b)\p{Lu}\p{Ll}+/u.test(text) &&
       !sensitive.test(clean) && !names.some(w=>clean.split(" ").includes(w)) &&
       !handoff(text,options,null,true) && !/\b(?:https?|www|com ar|arroba)\b/.test(clean),
       "Usá una formulación general sin nombres, datos personales, enlaces ni consultas reservadas.");
@@ -146,6 +147,7 @@ export function rate(s,c,b,assert) {
     addProposal(s,item,"team");
   }
   observe(s,ref,{...e,vote:b.vote==="good"?"good":"bad",reason:b.vote==="good"?undefined:reason,
+    caseKey:b.vote!=="good" && reason==="context" ? s.hash("contexto/"+c.id) : undefined,
     proposed:suggestion,version:(e.version||0)+1});
   return feedbackView(s,ref);
 }

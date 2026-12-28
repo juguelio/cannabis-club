@@ -236,7 +236,10 @@ export class Store {
         feedback:reviewable ? feedbackView(this,d.draftId || m.id) : undefined };
     });
     const count = Math.max(1,Math.min(500,parseInt(b.page,10) || 1)) * 80;
-    const chats = Array.from(this.chats.values()).sort((a,b) => b.at-a.at).slice(0,count).map(c => {
+    const visible = Array.from(this.chats.values()).sort((a,b) => b.at-a.at).slice(0,count);
+    const selected=this.chats.get(b.chat);
+    if (selected && !visible.includes(selected)) visible.push(selected);
+    const chats = visible.map(c => {
       const peer = c.peer.endsWith("@s.whatsapp.net") ? c.peer.split("@")[0] : "";
       const last = c.id === b.chat ? messages.at(-1) : null;
       return { id:c.id, name:c.name || peer || "Contacto de WhatsApp", peer, test:c.test, revision:c.revision, lastAt:iso(c.at),

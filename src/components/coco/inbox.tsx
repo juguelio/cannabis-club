@@ -160,7 +160,8 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       </button>
     </div>
     {errorNote}
-    {learning && !operator ? <LearningCenter {...controls} section={section} select={setSection} data={data} simulation={simulation} setSimulation={setSimulation} /> :
+    {learning && !operator ? <LearningCenter {...controls} section={section} select={setSection} data={data} simulation={simulation} setSimulation={setSimulation}
+      openChat={id=>{setSelected(id);setSearch("");setFilter("Todos");setTab("Chats");}} /> :
       tab === "Configuración" ? <Preferences {...controls} showCatalog={() => {setSection("Conocimiento");setTab("Centro de aprendizaje");}} key={JSON.stringify(cfg.options)} /> :
       tab === "Conexiones" ? <Connections {...controls} number={number} operator={operator} /> :
       <section className="cc-inbox panel" data-selected={!!chat}>

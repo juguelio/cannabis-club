@@ -240,3 +240,47 @@ test("las semanas parciales comparan el mismo lapso y un voto no modifica un inf
   observe(s,"tarde",{...eventFor(s,"tarde"),vote:"bad"});
   assert.equal(dashboard(s,now).reports[0].wrong,0);
 });
+
+test("la revisión de contexto abre solo el hilo marcado y no enlaza propuestas al chat",async()=>{
+  const {s,c,ask,call,vote}=fixture();
+  const ref=await ask("¿Qué días abren?");
+  assert.ok((await vote(ref,"teach",{...testItem,reason:"context"})).value);
+  const learning=(await call("inbox",{learning:"1"})).value.config.learning;
+  assert.equal(learning.current.cases.length,1);
+  assert.equal(learning.current.cases[0].chatId,c.id);
+  assert.doesNotMatch(JSON.stringify(learning.proposals),new RegExp(c.id+"|Ficticio|549110"));
+  assert.ok(!(await call("inbox",{learning:"1"},op)).value.config.learning);
+  const now=monday(Date.now())+7*86400000;
+  await weekly(s,null,now);
+  const stored=s.db.prepare("SELECT * FROM weekly ORDER BY start DESC LIMIT 1").get();
+  assert.ok(!JSON.stringify(s.open(stored.data,"week/"+stored.start)).includes(c.id));
+  assert.equal(dashboard(s,now).reports[0].cases[0].chatId,c.id);
+});
+
+test("el cierre puede proponer información pública nueva, sin inventarla ni publicarla",async()=>{
+  const {s,ask,decide,out}=fixture();
+  s.cfg.options.info="Atendemos los martes de 10 a 14.";
+  await ask("¿Qué días abren?");
+  const now=monday(Date.now())+7*86400000;
+  await weekly(s,async job=>({topic:job.topics.findIndex(t=>t.id?.startsWith("info_")),draft:"Texto inventado"}),now);
+  const [p]=proposals(s);
+  assert.equal(p.answer,s.cfg.options.info);
+  assert.equal(p.state,"pending");
+  assert.equal(out.length,1);
+  assert.equal(s.cfg.options.topics.length,0);
+  assert.ok((await decide(p.id)).value);
+  await ask("¿Qué días abren?");
+  assert.equal(out.at(-1),s.cfg.options.info);
+});
+
+test("se puede enseñar una respuesta pública integrada, sin reemplazar una consulta de cuenta",async()=>{
+  const {s,ask,vote,decide,out}=fixture();
+  const question="¿Cómo me anoto?";
+  const answer="Entrá en la web y completá el formulario de inscripción.";
+  assert.ok((await vote(await ask(question),"teach",{question,answer,general:true})).value);
+  assert.ok((await decide(proposals(s)[0].id)).value);
+  await ask("¿Cómo empiezo la inscripción?");
+  assert.equal(out.at(-1),answer);
+  assert.equal(s.cfg.options.topics.length,0);
+  assert.equal(s.cfg.options.answers.iniciar_inscripcion,answer);
+});

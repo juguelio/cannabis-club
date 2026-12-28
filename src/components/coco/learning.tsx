@@ -14,7 +14,7 @@ const sections=[
   {name:"Rendimiento",icon:ChartNoAxesCombined},
 ];
 type Simulation = { data:Inbox; simulation:string; setSimulation:(id:string)=>void };
-type Props = Controls & Simulation & { section:string; select:(value:string)=>void };
+type Props = Controls & Simulation & { section:string; select:(value:string)=>void; openChat:(id:string)=>void };
 export function LearningCenter(props:Props) {
   const {section,select,config}=props;
   const pending=config.learning?.proposals.filter(p=>p.state==="pending").length;
@@ -28,7 +28,7 @@ export function LearningCenter(props:Props) {
      section==="Simulador" ? <Simulator {...props} /> :
      !config.learning ? <p role="status" className="cc-loading">Consultando el Centro de aprendizaje en la Mac…</p> :
      section==="Correcciones" ? <Corrections {...props} items={config.learning.proposals}/> :
-       <Performance learning={config.learning} review={()=>select("Correcciones")} />}
+       <Performance learning={config.learning} review={()=>select("Correcciones")} openChat={props.openChat} />}
   </section>;
 }
 

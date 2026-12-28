@@ -15,8 +15,8 @@ const bump=(map,key)=>map.set(key,(map.get(key)||0)+1);
 export function summary(s,start,end) {
   const result={start,end,since:Math.max(since(s),start),auto:0,rated:0,wrong:0,repeated:0,drafts:0,accepted:0,edited:0,
     sensitive:0,routed:0,duration:0,samples:0,unlisted:0,positive:0,negative:0};
-  const questions=new Map(), fixes=new Map(), lost=new Map();
-  for (const row of s.db.prepare("SELECT id,data FROM observation WHERE at>=? AND at<?").iterate(start,end)) {
+  const questions=new Map(), fixes=new Map(), lost=new Map(), cases=new Map();
+  for (const row of s.db.prepare("SELECT id,data FROM observation WHERE at>=? AND at<? ORDER BY at DESC").iterate(start,end)) {
     const e=s.open(row.data,row.id);
     if (e.kind==="handoff") {
       result.sensitive++;
@@ -40,14 +40,17 @@ export function summary(s,start,end) {
     if (e.vote==="bad") result.negative++;
     const topic=e.question || label(e.topic);
     if (e.outcome==="edited" || e.vote==="bad") bump(fixes,topic);
-    if (e.reason==="context") bump(lost,topic);
+    if (e.reason==="context") {
+      bump(lost,topic);
+      if (e.caseKey && !cases.has(e.caseKey)) cases.set(e.caseKey,{key:e.caseKey,at:e.at,topic});
+    }
     if (e.topic==="desconocida") {
       if (e.question) bump(questions,e.question);
       else result.unlisted++;
     }
   }
-  const proposed=proposals(s).filter(p=>p.at>=start && p.at<end).map(p=>({question:p.question,source:p.source}));
-  return {...result,questions:top(questions),fixes:top(fixes),lost:top(lost),proposed};
+  const proposed=proposals(s).filter(p=>p.source==="team" && p.at>=start && p.at<end).map(p=>({question:p.question,source:p.source}));
+  return {...result,questions:top(questions),fixes:top(fixes),lost:top(lost),cases:[...cases.values()],proposed};
 }
 
 // Solo las formulaciones públicas que pasaron safeQuestion. El modelo elige
@@ -57,6 +60,14 @@ async function suggest(s,report,respond) {
   const known=questionIndex(options).index;
   const choices=[...options.topics,...publicTopics.map(t=>({...t,variants:formsFor(t.id,options).slice(1),
     answer:options.answers?.[t.id] || t.answer}))].filter(t=>t.enabled!==false && !options.disabled.includes(t.id));
+  // Las líneas de información pública ya verificadas también pueden dar
+  // lugar a respuestas nuevas. No aceptar texto libre generado por el motor.
+  const compiled=choices.length;
+  for (const line of options.info.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,12)) {
+    if (line.length<=600 && !choices.some(t=>t.answer===line)) {
+      choices.push({id:"info_"+choices.length,question:"Información pública del Club",answer:line});
+    }
+  }
   if (!s.online || !respond) return;
   for (const {text} of report.questions.slice(0,3)) {
     if (known.has(questionKey(text)) || s.working || [...s.chats.values()].some(c=>c.due)) continue;
@@ -70,7 +81,7 @@ async function suggest(s,report,respond) {
       const match=choices[result?.topic];
       if (!match || proposals(s).some(p=>questionKey(p.question)===questionKey(text))) continue;
       const item=validateTeaching(s,{question:text,answer:match.answer},ok=>{if (!ok) throw Error();});
-      addProposal(s,{...item,link:match.question},"weekly");
+      addProposal(s,{...item,link:result.topic<compiled ? match.question : undefined},"weekly");
       report.proposed.unshift({question:item.question,source:"weekly"});
     } catch { /* Sin una coincidencia válida, la pregunta queda para revisión humana. */ }
   }
@@ -94,10 +105,15 @@ export function dashboard(s,now=Date.now()) {
   const list=proposals(s);
   const reports=s.db.prepare("SELECT * FROM weekly ORDER BY start DESC LIMIT 12").all().map(row=>s.open(row.data,"week/"+row.start));
   const previousStart=start-week;
+  // El informe en disco no copia el hilo ni guarda el número. Solo se
+  // resuelven enlaces a chats que ya existen en la bandeja administrativa.
+  const chatIds=new Map([...s.chats.keys()].map(id=>[s.hash("contexto/"+id),id]));
+  const withCases=r=>({...r,cases:(r.cases||[]).flatMap(c=>chatIds.has(c.key) ?
+    [{chatId:chatIds.get(c.key),topic:c.topic,at:c.at}] : [])});
   return {
     proposals:[...list.filter(p=>p.state==="pending"),...list.filter(p=>p.state!=="pending").slice(0,40)].map(p=>describe(s,p)),
-    current:summary(s,start,now+1),
-    previous:since(s)<previousStart+(now-start) ? summary(s,previousStart,now-week+1) : null,
-    reports,
+    current:withCases(summary(s,start,now+1)),
+    previous:since(s)<previousStart+(now-start) ? {...summary(s,previousStart,now-week+1),cases:[]} : null,
+    reports:reports.map(withCases),
   };
 }
