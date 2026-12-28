@@ -9,10 +9,18 @@ export type Chat = {
   unread: number; handoff: string | null; owner: string | null; mine: boolean;
   queued: boolean; draft: string | null; canSend: boolean; preview: string; failed: boolean;
 };
+export type TopicUsage = { count: number; at: number | null };
+type Question = TopicUsage & { question: string; answer: string };
+export type CatalogData = {
+  base: (Question & { id: string })[];
+  custom: TopicUsage[];
+  pending: Question[];
+  system: (Question & { id: string })[];
+};
 export type Inbox = {
   config: {
     revision: number; paused: boolean; options: Options; online: boolean;
-    automatic: number; drafting: number;
+    automatic: number; drafting: number; catalog?: CatalogData;
     state: "idle" | "starting" | "qr" | "connected" | "reconnecting" | "error";
     error?: string; qr?: string; phone?: string; demo: boolean; lastEventAt?: string;
   };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { BookOpen, Bot, Clock, Cpu, Plus, QrCode, Save, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
+import { BookOpen, Bot, Clock, Cpu, QrCode, Save, ShieldCheck, Smartphone } from "lucide-react";
 import { settings, type Options } from "@/lib/coco/rules";
 import type { Controls } from "./inbox";
 import Image from "next/image";
@@ -13,7 +13,7 @@ function Field({ title, hint, children }: { title: string; hint?: string; childr
   return <label><span className="label">{title}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
 }
 
-export function Preferences({ config, act, busy }: Controls) {
+export function Preferences({ config, act, busy, showCatalog }: Controls & { showCatalog: () => void }) {
   const [opt, set] = useState(config.options);
   const [error, setError] = useState("");
   const update = (patch: Partial<Options>) => { set({ ...opt, ...patch }); setError(""); };
@@ -41,18 +41,9 @@ export function Preferences({ config, act, busy }: Controls) {
             <input className="cc-range" type="range" min="0" max="1" step="0.1" value={opt.temperature} onChange={e => update({ temperature: Number(e.target.value) })} />
           </Field>
         </Section>
-        <Section title="Respuestas aprobadas" icon={<BookOpen />}>
-          <p>Agregá preguntas sobre el alta. En automático Coco usa la bienvenida, las respuestas de cuenta y estos textos aprobados. Si hay dudas, interviene el equipo.</p>
-          {opt.topics.map((t, i) => <div key={i} className="cc-topic">
-            <div className="cc-between"><strong>Respuesta {i + 1}</strong><button className="cc-icon" aria-label={"Quitar respuesta " + (i + 1)}
-              onClick={() => update({ topics: opt.topics.filter((_, idx) => idx !== i) })}><Trash2 /></button></div>
-            <input aria-label={"Pregunta " + (i + 1)} placeholder="Pregunta frecuente" className="input" maxLength={1000} value={t.question}
-              onChange={e => update({ topics: opt.topics.map((v, idx) => idx === i ? { ...v, question: e.target.value } : v) })} />
-            <textarea aria-label={"Texto aprobado " + (i + 1)} placeholder="Respuesta exacta" className="textarea" maxLength={1000} value={t.answer}
-              onChange={e => update({ topics: opt.topics.map((v, idx) => idx === i ? { ...v, answer: e.target.value } : v) })} />
-          </div>)}
-          <button className="btn btn-quiet" disabled={opt.topics.length >= 20} onClick={() => update({ topics: [...opt.topics, { question: "", answer: "" }] })}>
-            <Plus />Agregar respuesta</button>
+        <Section title="Preguntas y respuestas" icon={<BookOpen />}>
+          <p>En el catálogo podés aprobar respuestas y desactivar temas. Si una consulta queda fuera de alcance, Coco lo explica y sigue disponible para la próxima pregunta.</p>
+          <button type="button" className="btn btn-quiet" onClick={showCatalog} disabled={busy || JSON.stringify(config.options) !== JSON.stringify(opt)}>Ver catálogo</button>
         </Section>
       </div>
       <div className="stack">
@@ -79,8 +70,8 @@ export function Preferences({ config, act, busy }: Controls) {
         </Section>
         <Section title="Intervención del equipo" icon={<ShieldCheck />}>
           <Field title="Palabras para derivar" hint="Separalas con comas."><textarea className="textarea" value={opt.handoff} maxLength={600} onChange={e => update({ handoff: e.target.value })} /></Field>
-          <p>Coco también se pausa si alguien pide hablar con una persona o si llega un adjunto. Las consultas sensibles quedan para revisión.</p>
-          <p>El canal es para atención institucional. El padrón, los pedidos, los pagos y las consultas médicas quedan fuera de la automatización.</p>
+          <p>Si el socio pide una persona, usa una palabra de derivación o el equipo responde desde el teléfono, Coco deja el chat para atención humana. Un adjunto o un tema desactivado no interrumpen el automático.</p>
+          <p>Coco puede informar estados. Las operaciones, los pagos y las consultas médicas quedan fuera de la automatización.</p>
         </Section>
       </div>
     </div>

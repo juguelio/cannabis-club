@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowRight, Bot, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
+  ArrowRight, BookOpen, Bot, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
   Search, SlidersHorizontal, Smartphone, UserRound, X,
 } from "lucide-react";
 import { cocoApi as api } from "@/lib/coco/client";
@@ -12,13 +12,14 @@ import { normalize } from "@/lib/coco/rules";
 import { Dialog } from "../dialog";
 import { useToast } from "../toast";
 import { Conversation, stamp } from "./conversation";
+import { Catalog } from "./catalog";
 import { Connections, Preferences } from "./settings";
 
 type Result = { chatId?: string };
 export type Action = (body: Record<string, unknown>, notice?: string) => Promise<Result | undefined>;
 export type Controls = { config: Inbox["config"]; busy: boolean; act: Action };
 const tabs = [
-  { title: "Chats", icon: MessagesSquare }, { title: "Configuración", icon: SlidersHorizontal }, { title: "Conexiones", icon: PlugZap },
+  { title: "Chats", icon: MessagesSquare }, { title: "Catálogo", icon: BookOpen }, { title: "Configuración", icon: SlidersHorizontal }, { title: "Conexiones", icon: PlugZap },
 ] as const;
 const filters = ["Todos", "Sin leer", "Con Coco", "Equipo"] as const;
 const example = "Hola, ¿cómo me asocio?";
@@ -55,6 +56,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const refresh = useCallback(async () => {
     const seq = ++version.current;
     const query = new URLSearchParams({ page: String(page) });
+    if (tab === "Catálogo") query.set("catalog","1");
     if (selected && tab === "Chats") query.set("chat", selected);
     try {
       const snapshot = await api<Inbox>("/api/coco?" + query);
@@ -141,7 +143,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       </button>}
     </header>
     <div className="cc-bar">
-      <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || t.title !== "Configuración").map(({ title, icon: Icon }) =>
+      <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || (t.title !== "Configuración" && t.title !== "Catálogo")).map(({ title, icon: Icon }) =>
         <button key={title} onClick={() => setTab(title)} aria-current={title === tab ? "page" : undefined}>
           <Icon />{title}{title === "Chats" && pending > 0 && <span className="cc-count">{pending}</span>}
         </button>)}</nav>
@@ -151,7 +153,8 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       </button>
     </div>
     {errorNote}
-    {tab === "Configuración" ? <Preferences {...controls} key={JSON.stringify(cfg.options)} /> :
+    {tab === "Catálogo" && !operator ? <Catalog {...controls} key={JSON.stringify(cfg.options)} /> :
+      tab === "Configuración" ? <Preferences {...controls} showCatalog={() => setTab("Catálogo")} key={JSON.stringify(cfg.options)} /> :
       tab === "Conexiones" ? <Connections {...controls} number={number} operator={operator} /> :
       <section className="cc-inbox panel" data-selected={!!chat}>
         <aside className="cc-list" aria-label="Conversaciones">

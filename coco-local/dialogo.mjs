@@ -1,7 +1,15 @@
 import { normalize } from "../src/lib/coco/rules.ts";
 
 const portal = "https://republicacannabis.com.ar/portal";
-const menu = "Podés preguntarme cómo van tus pedidos, cuándo vence tu REPROCANN o cómo actualizar tu domicilio. ¿Qué querés ver primero?";
+function menu(disabled) {
+  const choices = [
+    ["pedidos","cómo van tus pedidos"], ["reprocann","cuándo vence tu REPROCANN"],
+    ["datos","cómo actualizar tu domicilio"], ["avisos","cómo consultar tus avisos"],
+  ].filter(([topic])=>!disabled.includes(topic)).map(([,label])=>label);
+  if (!choices.length) return "Contame en qué te puedo ayudar.";
+  const last = choices.pop();
+  return "Podés preguntarme " + (choices.length ? choices.join(", ") + " o " : "") + last + ".";
+}
 
 const intro = /^(?:hola |buen dia |buenas(?: tardes| noches)? )?(?:coco )?(?:como (?:andas|estas|va) )?(?:y )?/;
 const ask = /^(?:(?:me (?:decis|contas|dirias|mostras)|(?:me )?podes (?:decir|decirme|contar|ver|mostrar|revisar)|(?:quiero|quisiera|necesito|puedo|podria) (?:saber|consultar|ver|revisar)|consulta(?:r)?|ver) )?(?:si )?/;
@@ -65,11 +73,11 @@ function firstName(value) {
   return token[0].toLocaleUpperCase("es-AR") + token.slice(1).toLocaleLowerCase("es-AR");
 }
 
-export function greeting(profile, topic, history) {
+export function greeting(profile, topic, history, disabled=[]) {
   const name = firstName(profile.nombre);
   const who = name ? ", " + name : "";
   const hi = "¡Hola" + who + "!";
-  if (topic === "cuenta") return history.replied ? menu : hi + " " + menu;
+  if (topic === "cuenta") return (history.replied ? "" : hi + " ") + menu(disabled);
   const hello = hi + " ¿Cómo andás? Soy Coco, del Club. ¿En qué te doy una mano?";
   if (!history.replied) return hello;
   const back = hi + " ¿Cómo va? ¿En qué te puedo ayudar hoy?";

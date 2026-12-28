@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Store } from "../store.mjs";
 import { topicFor, summary } from "../dialogo.mjs";
+import { declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
 import { parseEvent } from "../channel.mjs";
 
 const admin = { id:"admin1", role:"ADMIN", name:"Administración" };
@@ -146,7 +147,11 @@ test("los mensajes reservados quedan excluidos y en automático solo se usa el t
   await call("configure",{options:{mode:"draft",delay:0,topics:[{question:"¿Cómo inicio el alta?",answer:"Ingresá a la web del Club."}]}});
   store.selectMode(store.chats.get(incoming("Hola")),"auto");
   const id=incoming("Necesito enviar mi documento");
-  assert.equal(store.chats.get(id).due,0);
+  const sent=[];
+  store.channel.send=async(_,text)=>{sent.push(text);return randomUUID();};
+  await store.generate();
+  assert.deepEqual(sent,[declined]);
+  assert.equal(store.chats.get(id).handoff,null);
   const {chatId}=(await call("simulate",{body:"¿Cómo inicio el alta?"})).value;
   store.selectMode(store.chats.get(chatId),"auto");
   await call("simulate",{chatId,body:"¿Cómo inicio el alta?"});
@@ -271,26 +276,27 @@ test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los com
   assert.equal(sent[4],sent[3]);
 });
 
-test("si se consulta por variedades se deriva sin saludar otra vez ni procesar la consulta en el modelo",async()=>{
-  const {store,call,incoming}=fixture();
+test("una consulta reservada recibe una respuesta de cortesía y el chat sigue disponible",async()=>{
+  const {store,incoming}=fixture();
   const c=store.chats.get(incoming("Inicio"));
   store.selectMode(c,"auto");
-  store.accounts={run:async()=>"propia"};
+  const lookups=[];
+  store.accounts={run:async action=>{lookups.push(action);return {pendientes:1,confirmados:0};}};
   const sent=[];
   store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
-  incoming("Hola"); await store.generate();
   incoming("¿Qué variedades hay?");
-  assert.equal(c.handoff,"Consulta reservada");
-  assert.equal(c.due,0);
-  assert.ok((await call("suggest",{chatId:c.id,revision:c.revision},operador)).value);
+  assert.ok(c.due);
   let calls=0;
   await store.generate(async()=>{calls++;});
   assert.equal(calls,0);
-  assert.equal(sent.length,1);
-  assert.match(c.draft,/equipo/);
-  incoming("¿Y cuáles?");
-  assert.equal(c.due,0);
-  assert.equal(c.handoff,"Consulta reservada");
+  assert.deepEqual(lookups,[]);
+  assert.deepEqual(sent,[declined]);
+  assert.equal(c.handoff,null);
+  incoming("¿Tengo algún pedido activo?");
+  await store.generate();
+  assert.match(sent[1],/un pedido activo/);
+  assert.deepEqual(lookups,["pedidos"]);
+  assert.equal(store.mode(c),"auto");
 });
 
 test("el historial incluye al equipo, al celular y los mensajes por partes de este chat, incluso antes de la primera página",async()=>{
@@ -352,8 +358,8 @@ test("ni una respuesta repetida ni una consulta sin coincidencia disparan la bie
     await store.generate(async()=>({topic:0}));
     incoming("¿Y después?");
     await store.generate(async()=>({topic,draft:"No enviar"}));
-    assert.deepEqual(sent,["El alta se inicia en la web."]);
-    assert.equal(c.handoff,topic===0?"Respuesta ya enviada":"Sin respuesta aprobada");
+    assert.deepEqual(sent,["El alta se inicia en la web.",topic===0?repeated:unknown]);
+    assert.equal(c.handoff,null);
   }
 });
 
@@ -437,9 +443,13 @@ test("las preguntas de estado no permiten operaciones ni acceso a otros socios",
     const {store,incoming}=fixture();
     const c=store.chats.get(incoming("Hola"));
     store.selectMode(c,"auto");
+    const sent=[];
+    store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
     incoming(q);
-    assert.equal(c.due,0,q);
-    assert.ok(c.handoff,q);
+    assert.ok(c.due,q);
+    await store.generate();
+    assert.deepEqual(sent,[declined],q);
+    assert.equal(c.handoff,null);
   }
   const {store,incoming}=fixture();
   const c=store.chats.get(incoming("Hola"));
@@ -471,4 +481,137 @@ test("se entiende la consulta abreviada sin reutilizar el tema de otro chat",asy
   assert.match(c.draft,/01\/01\/2029/);
   assert.deepEqual(actions,["reprocann"]);
   assert.equal(store.db.prepare("SELECT count(*) AS total FROM msg WHERE status='sending'").get().total,0);
+});
+
+test("el catálogo agrupa preguntas públicas y permite aprobar, desactivar y reactivar sin pausar",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,text)=>{sent.push(text);return randomUUID();};
+  const ask=async (question,topic=-1)=>{
+    incoming(question);
+    await store.generate(async()=>({topic}));
+    assert.equal(store.mode(c),"auto");
+    assert.equal(c.handoff,null);
+    return sent.at(-1);
+  };
+  const get=async (who=admin)=>(await call("inbox",{catalog:"1"},who)).value.config.catalog;
+  assert.equal(await ask("¿Qué días abren?"),unknown);
+  assert.equal(await ask("qué días abren"),unknown);
+  assert.equal(await ask("Me llamo Patricia y mi correo es patricia@example.test"),unknown);
+  assert.equal(await ask("¿Cuándo vence el REPROCANN de Patricia?"),declined);
+  const catalog=await get();
+  assert.equal(catalog.pending.length,1);
+  assert.equal(catalog.pending[0].question,"¿Qué días abren?");
+  assert.equal(catalog.pending[0].count,2);
+  assert.doesNotMatch(JSON.stringify(catalog),/Patricia|@example.test|5491100/);
+  assert.equal(await get(operador),undefined);
+  assert.equal((await call("inbox")).value.config.catalog,undefined);
+  const answer="Abrimos los lunes y miércoles.";
+  const update=enabled=>call("configure",{options:{...store.cfg.options,topics:[{question:"¿Qué días abren?",answer,enabled}]}});
+  await update(true);
+  assert.equal((await get()).pending.length,0);
+  assert.equal(await ask("Que dias abren"),answer);
+  await update(false);
+  assert.equal(await ask("¿Qué días abren?"),declined);
+  assert.equal(await ask("¿Qué días hay atención?",0),declined);
+  assert.equal((await get()).custom[0].count,5);
+  assert.equal(await ask("Hola").then(t=>t.includes("asociarte")),true);
+  await update(true);
+  assert.equal(await ask("Qué días abren"),answer);
+});
+
+test("las respuestas de cuenta se pueden desactivar sin consultar datos y la cortesía no bloquea la próxima pregunta",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],actions=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async action=>{actions.push(action);return {pendientes:0,confirmados:1};}};
+  await call("configure",{options:{...store.cfg.options,disabled:["reprocann"]}});
+  incoming("¿Cómo está mi reprocan?");
+  await store.generate();
+  assert.deepEqual(sent,[declined]);
+  assert.deepEqual(actions,[]);
+  incoming("tengo algun pedido activo?");
+  await store.generate();
+  assert.deepEqual(actions,["pedidos"]);
+  assert.match(sent[1],/confirmó/);
+  assert.equal(store.mode(c),"auto");
+  const {catalog}=store.snapshot({catalog:"1"},admin).config;
+  assert.equal(catalog.base.find(t=>t.id==="pedidos").count,1);
+  assert.equal(catalog.base.find(t=>t.id==="reprocann").count,1);
+  assert.ok(!JSON.stringify(catalog).includes(sent[1]));
+});
+
+test("se recupera de adjuntos, modelo desconectado, errores de generación y derivaciones antiguas",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  c.handoff="Sin respuesta aprobada";
+  incoming("foto",{media:true}); await store.generate();
+  store.online=false;
+  incoming("¿Cuáles son sus horarios?"); await store.generate();
+  store.online=true;
+  incoming("¿Hoy abren?"); await store.generate(async()=>{throw Error("modelo");});
+  assert.deepEqual(sent,[attachment,unavailable,unavailable]);
+  incoming("Gracias");await store.generate();
+  assert.match(sent.at(-1),/De nada/);
+  assert.equal(c.handoff,null);
+});
+
+test("la toma manual y la solicitud de operador tienen prioridad sobre la cortesía",async()=>{
+  for(const body of ["Quiero hablar con un operador por mi pedido","Necesito hablar con una persona","reclamo"]){
+    const {store,incoming}=fixture();
+    const c=store.chats.get(incoming("Inicio"));
+    store.selectMode(c,"auto");
+    incoming(body);
+    assert.ok(c.handoff);
+    incoming("Hola");
+    assert.equal(c.due,0);
+  }
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  incoming("¿Qué variedades hay?");
+  await call("take",{chatId:c.id,revision:c.revision},operador);
+  await store.generate();
+  assert.equal(c.ownerId,operador.id);
+  assert.equal(c.due,0);
+});
+
+test("un cambio de catálogo invalida la generación vieja y usa la nueva selección",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  const topic={question:"¿En qué horario atienden?",answer:"Atendemos por la mañana."};
+  store.cfg.options.topics=[topic];
+  incoming("¿Qué horarios tienen?");
+  await store.generate(async()=>{
+    await call("configure",{options:{...store.cfg.options,topics:[{...topic,enabled:false}]}});
+    return {topic:0};
+  });
+  assert.equal(sent.length,0);
+  await store.generate(async job=>{assert.equal(job.topics[0].answer,"");return {topic:0};});
+  assert.deepEqual(sent,[declined]);
+  assert.equal(c.handoff,null);
+});
+
+test("no reintenta una respuesta cuando WhatsApp no confirma el envío",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  let tries=0;
+  store.channel.send=async()=>{tries++;throw Error("no se confirmó");};
+  incoming("¿Qué variedades hay?");
+  await store.generate();
+  incoming("Gracias");
+  await store.generate();
+  assert.equal(tries,1);
+  assert.equal(c.handoff,"Verificar envío");
 });

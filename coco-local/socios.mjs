@@ -94,7 +94,7 @@ export async function replyFor(store, c, message, history) {
         "Para consultar tus datos, escribime desde el número que registraste en el Club. Podés revisarlo en https://republicacannabis.com.ar/portal/datos";
       return {text:help,topic:"orientacion"};
     }
-    if (topic === "saludo" || topic === "cuenta") return {text:greeting(value,topic,history),topic};
+    if (topic === "saludo" || topic === "cuenta") return {text:greeting(value,topic,history,store.cfg.options.disabled),topic};
     if (topic === "avisos") return {text:answers[value],topic};
     return {text:summary(topic,value,history.topic===topic,clean),topic};
   }

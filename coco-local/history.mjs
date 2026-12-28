@@ -62,7 +62,7 @@ export function conversation(store, chat, query, options) {
   }
   return {
     replied, topic,
-    repeats: body => answers.includes(normalize(body)),
+    repeats: (body, immediate=false) => immediate ? answers.at(-1)===normalize(body) : answers.includes(normalize(body)),
     context: {
       extractos: older.sort((a,b) => a.order-b.order).map(e => e.turn),
       historial: turns.map(e => e.turn),
