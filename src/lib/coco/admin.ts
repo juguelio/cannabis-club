@@ -1,6 +1,7 @@
 import type { Options } from "./rules";
 
 export type Chat = {
+  recognized?: boolean;
   id: string; name: string; peer: string; test: boolean; revision: number; lastAt: string;
   unread: number; handoff: string | null; owner: string | null; mine: boolean;
   queued: boolean; draft: string | null; canSend: boolean; preview: string; failed: boolean;

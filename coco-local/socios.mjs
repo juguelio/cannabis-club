@@ -1,20 +1,15 @@
-import { createHash } from "node:crypto";
 import { normalize } from "../src/lib/coco/rules.ts";
 
-export const welcome = "¡Hola! Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club. Cargá la documentación únicamente en la web. Si ya sos socio, en Mis datos podés vincular tu WhatsApp de forma opcional y después escribir MI CUENTA.";
-const account = "Tu WhatsApp está vinculado. Escribí MIS AVISOS para consultar tu preferencia de comunicaciones o DESVINCULAR para quitar el acceso. También podés gestionar la conexión en Mis datos.";
+export const welcome = "¡Hola! Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club. Cargá la documentación únicamente en la web. Si ya sos socio, escribí desde el número que registraste en Mis datos.";
+const account = "¡Hola! Reconocí tu número en el padrón del Club. Escribí MIS AVISOS para consultar tu preferencia de comunicaciones o DESVINCULAR para desactivar el reconocimiento.";
 const answers = {
   propia: account,
   avisos_si: "Tenés activadas las comunicaciones del Club. Podés cambiar tu preferencia en el portal.",
   avisos_no: "Tenés desactivadas las comunicaciones opcionales del Club. Podés cambiar tu preferencia en el portal.",
-  publico: welcome,
 };
 
 export function instruction(text) {
-  const code = /^vincular[ \t]+([a-f0-9]{24})$/i.exec(text.trim());
-  if (code) return { action: "vincular", digest: createHash("sha256").update(code[1].toLowerCase()).digest("hex") };
-  if (/^desvincular$/i.test(text.trim())) return { action: "desvincular" };
-  return null;
+  return /^desvincular$/i.test(text.trim());
 }
 
 // No registrar ni pasar al modelo códigos que alguien pegue por error.
@@ -44,31 +39,35 @@ export class Accounts {
       last = phone;
       db.query("SELECT coco_rele.latido($1)", [phone]).catch(() => { last = undefined; });
     };
+    this.refresh = () => { if (last !== channel.own) ping(); };
     ping();
     const timer = setInterval(ping, 20000);
     return () => {
       clearInterval(timer);
-      if (this.db === db) this.db = undefined;
+      if (this.db === db) { this.db = undefined; this.refresh = undefined; }
     };
   }
-  async run(action, line, sender, key, proof) {
+  async run(action, line, sender) {
     if (!this.db) throw Error("Servicio de cuenta sin conexión");
-    const { rows } = await this.db.query("SELECT coco_rele.cuenta($1,$2,$3,$4,$5) AS resultado",
-      [action, line, sender, key, proof || null]);
+    // Si acaba de conectarse, encolar el latido antes de la primera consulta.
+    this.refresh?.();
+    const { rows } = await this.db.query("SELECT coco_rele.por_numero($1,$2,$3) AS resultado",
+      [action, line, sender]);
     return rows[0]?.resultado;
   }
 }
 
-export async function resolve(store, c, action, proof) {
-  if (c.test || !store.channel.real || !store.canSend(c) || !/^\d{10,15}@s\.whatsapp\.net$/.test(c.peer)) return "publico";
-  const sender = c.peer.split("@")[0];
-  const key = store.hash("socio/" + c.line + "/" + sender);
-  return store.accounts.run(action, c.line, sender, key, proof);
+export async function resolve(store, c, action) {
+  if (c.test || !store.channel.real || !store.canSend(c) || !store.accounts) return "publico";
+  // El emisor proviene del evento directo de WhatsApp, nunca del texto o el perfil.
+  const match = /^(549?(?:11|[23]\d)\d{8})@s\.whatsapp\.net$/.exec(c.peer);
+  if (!match || (c.target !== c.peer && !/^\d{5,22}@lid$/.test(c.target))) return "publico";
+  return store.accounts.run(action, c.line, match[1]);
 }
 
 export async function replyFor(store, c, message) {
   const action = command(message);
-  if (!action) return null;
-  const result = await resolve(store, c, action);
-  return answers[result] || welcome;
+  const status = await resolve(store, c, action || "cuenta");
+  if (answers[status]) return answers[status];
+  return action || greeting(message) || !enrollment(message) ? welcome : null;
 }

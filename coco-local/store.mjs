@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, handoff, onDuty } from "../src/lib/coco/rules.ts";
-import { enrollment, greeting, instruction, redact, replyFor, resolve, welcome } from "./socios.mjs";
+import { instruction, redact, replyFor, resolve } from "./socios.mjs";
 
 const iso = n => new Date(n).toISOString();
 const allowed = new Set(["inbox", "qr", "cancelQR"]);
@@ -84,14 +84,12 @@ export class Store {
   async accept(event, line) {
     const op = !event.status && !event.echo && !event.media && instruction(event.body);
     if (!op) return this.receive(event,line);
-    const id = this.receive({ ...event, control:true, body:op.action === "vincular" ?
-      "Solicitud de vinculación desde el portal." : "Solicitud de desvinculación." }, line);
+    const id = this.receive({ ...event, control:true, body:"Solicitud de desvinculación." }, line);
     if (!id || Date.now()-event.at > 180000 || event.at > Date.now()+5000) return;
     const c = this.chats.get(id);
-    // Son acciones voluntarias del titular. En pausa también se puede revocar.
-    // No se emiten respuestas ni se envían códigos al asistente.
+    // El socio puede desactivar la opción incluso con la atención pausada.
     try {
-      await resolve(this,c,op.action,op.digest);
+      await resolve(this,c,"desvincular");
     } catch {
       if (!c.ownerId) { c.handoff="Revisar la conexión del portal"; this.save(c); }
     }
@@ -179,7 +177,14 @@ export class Store {
   async execute(id, b, actor) {
     try {
       assert(actor.role === "ADMIN" || (actor.role === "OPERADOR" && allowed.has(b.action)), "No tenés acceso a esta operación.");
-      if (b.action === "inbox") return { value: this.snapshot(b, actor) };
+      if (b.action === "inbox") {
+        const selected = actor.role === "ADMIN" && this.chats.get(b.chat);
+        const member = selected && await resolve(this,selected,"cuenta").catch(() => null);
+        const value = this.snapshot(b, actor);
+        const row = selected && value.chats.find(chat => chat.id === b.chat);
+        if (row && !selected.test && member) row.recognized = member === "propia";
+        return { value };
+      }
       this.db.prepare("INSERT INTO audit VALUES(?,?,?,?,?)").run(id,Date.now(),b.action,actor.id,b.chatId || null);
       const c = this.chats.get(b.chatId);
       if (b.action === "simulate") {
@@ -260,8 +265,7 @@ export class Store {
     if (last.source !== "in" || c.ownerId || c.handoff || handoff(last.body, options)) return defer("Atención del equipo");
     this.working = true;
     try {
-      const personal = await replyFor(this,c,last.body);
-      const fixed = personal || (greeting(last.body) || !enrollment(last.body) ? welcome : null);
+      const fixed = await replyFor(this,c,last.body);
       const result = fixed ? null : await respond({ ...options, query:last.body });
       if (this.cfg.paused || !this.chats.has(c.id) || c.revision !== rev || !c.due || c.ownerId || c.handoff) return;
       if (!this.canSend(c) || !onDuty(options,new Date())) return defer("Revisión pendiente");
