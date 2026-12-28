@@ -71,17 +71,17 @@ export class Store {
         (c.target !== c.peer && !/^\d{5,22}@lid$/.test(c.target))) return "off";
     return c.mode;
   }
-  selectMode(c, mode) {
+  selectMode(c, mode, actorId) {
     assert(["off","draft","auto"].includes(mode), "Modo de chat inválido.");
     if (mode !== "off") {
-      assert(!c.ownerId, "Primero devolvé el chat a Coco.");
+      assert(!c.ownerId || c.ownerId === actorId, "Este chat lo está atendiendo otra persona.");
       assert(c.test || (this.canSend(c) && this.channel.device &&
         /^\d{7,15}@s\.whatsapp\.net$/.test(c.peer) && c.id === this.hash(c.line + "/" + c.peer) &&
         (c.target === c.peer || /^\d{5,22}@lid$/.test(c.target))),
         "Verificá la conexión y el número de este contacto.");
     }
     this.transaction(() => {
-      if (mode !== "off") c.preferred = mode;
+      if (mode !== "off") Object.assign(c,{ preferred:mode, owner:null, ownerId:null });
       Object.assign(c,{ mode, device: mode === "off" || c.test ? null : this.channel.device,
         enabledAt: Date.now(), draft:null, due:0, review:false });
       if (!c.ownerId) c.handoff = null;
@@ -273,7 +273,7 @@ export class Store {
         assert(b.revision === c.revision);
         if (b.action === "chatMode") {
           assert(b.configRevision === this.cfg.revision);
-          this.selectMode(c,b.mode);
+          this.selectMode(c,b.mode,actor.id);
         } else if (b.action === "suggest") {
           assert(!c.ownerId || c.ownerId === actor.id, "El chat ya está asignado.");
           const row = this.db.prepare("SELECT data FROM msg WHERE id=?").get(c.last);

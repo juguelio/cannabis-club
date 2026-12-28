@@ -34,6 +34,8 @@
 .cc-search input::placeholder { color:var(--muted); }
 .cc .cc-filters, .cc .cc-days { gap:6px; flex-wrap:wrap; }
 .cc-filters button, .cc-days button { padding:5px 12px; background:var(--paper); border:1px solid var(--line); border-radius:99px; font-size:12.5px; color:var(--ink-2); font-weight:550; }
+.cc .cc-filters { gap:4px; }
+.cc-filters button { padding:6px 8px; font-size:12px; }
 .cc-filters button[aria-pressed=true], .cc-days button[aria-pressed=true] { color:var(--leaf-text); background:var(--leaf-soft); border-color:var(--leaf-soft); font-weight:650; }
 .cc-list-body, .cc-thread { min-height:0; overflow-y:auto; overscroll-behavior:contain; flex:1; }
 .cc-list-empty, .cc-blank { display:flex; flex-direction:column; align-items:center; text-align:center; justify-content:center; color:var(--muted); }
@@ -96,7 +98,7 @@
 .cc-compose .btn { flex:none; }
 .cc-compose .textarea { min-height:54px; max-height:130px; }
 .cc-compose small { display:block; color:var(--muted); margin-top:6px; font-size:12px; }
-.cc-draft { padding:11px 14px; background:var(--violet-soft); color:var(--ink); border-radius:10px; margin-bottom:12px; max-height:132px; overflow:auto; overflow-wrap:anywhere; }
+.cc-draft { padding:11px 14px; background:var(--violet-soft); color:var(--ink); border-radius:10px; margin-bottom:12px; max-height:min(24dvh,200px); overflow:auto; overflow-wrap:anywhere; }
 .cc-draft p { margin-top:6px; white-space:pre-wrap; }
 .cc-draft .cc-link { color:var(--violet-2); }
 

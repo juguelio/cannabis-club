@@ -214,3 +214,19 @@ test("una prueba interna y un remitente sin teléfono nunca consultan cuentas",a
   await store.generate();
   for (const key of [id,chatId]) assert.match(store.chats.get(key).draft,/asociarte/);
 });
+
+test("el botón devuelve el chat propio sin desplazar a otro operador",async()=>{
+  const {store,call,incoming}=fixture();
+  const id=incoming("Hola");
+  const c=store.chats.get(id);
+  const act=(action,who)=>call(action,{chatId:id,revision:c.revision,configRevision:store.cfg.revision,mode:"auto"},who);
+  assert.ok((await act("take",operador)).value);
+  assert.ok((await act("chatMode",admin)).error);
+  assert.equal(c.ownerId,operador.id);
+  assert.ok((await act("release",operador)).value);
+  assert.ok((await act("take",admin)).value);
+  assert.ok((await act("chatMode",admin)).value);
+  assert.equal(c.ownerId,null);
+  assert.equal(c.due,0);
+  assert.equal(store.mode(c),"auto");
+});
