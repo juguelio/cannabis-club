@@ -493,6 +493,115 @@ test("un pedido con gramos abre el borrador sin consultar la cuenta ni pasar el 
   assert.equal(c.due,0);
 });
 
+test("Coco entiende pedidos libres, cambios y mensajes por partes sin aceptar datos inventados del modelo",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],queries=[],calls=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async (action,line,sender)=>{calls.push([action,line,sender]);return ["24K","Lemon Haze","Silver 47","Privada"]; }};
+  const ask=async (body,decision)=>{
+    const count=sent.length;
+    incoming(body);
+    await store.generate(undefined,async data=>{queries.push(data);return decision;});
+    assert.equal(sent.length,count+1,body);
+    return sent.at(-1).split("\n").at(-1);
+  };
+  const question="armame un pedido de 20 gramos  de 24k dale";
+  const link=portal+"armar&gramos=";
+  assert.equal(await ask(question,{tema:"armar",gramos:45,variedad:"Privada"}),link+"20&variedad=24k");
+  assert.equal(queries[0].actual,question);
+  assert.equal(await ask("Y si lo bajamos a quince?",{tema:"armar",continuar:true,gramos:null}),link+"15&variedad=24k");
+  assert.equal(queries[1].borrador,true);
+  assert.equal(await ask("me va mejor la Lemon Haze",{tema:"armar",continuar:true,variedad:"Lemon Haze"}),link+"15&variedad=lemonhaze");
+  assert.equal(await ask("Mejor 10",{tema:"armar",continuar:false,gramos:10,variedad:"Mejor"}),link+"10&variedad=lemonhaze");
+  assert.equal(await ask("cambiá por Silver 47, dejá la misma cantidad",{tema:"armar",continuar:true,gramos:47,variedad:"Silver 47"}),link+"10&variedad=silver47");
+  assert.equal(await ask("me preparás veinte gramos de Silver 47?",{tema:"armar",gramos:20,variedad:"Silver 47"}),link+"20&variedad=silver47");
+  assert.equal(await ask("¿cómo vengo con lo que me queda este mes?",{tema:"cupo"}),portal+"cupo");
+  assert.equal(await ask("preparalo entonces",{tema:"armar",continuar:true,gramos:50,variedad:"Privada"}),portal+"armar");
+  incoming("Che, me gustaría llevar veinte gramos");
+  assert.equal(await ask("de 24K si se puede",{tema:"armar",gramos:24,variedad:null}),link+"20&variedad=24k");
+  assert.deepEqual(queries.at(-1).fragmentos,["Che, me gustaría llevar veinte gramos"]);
+  assert.doesNotMatch(JSON.stringify(queries),/Privada|portal\/coco|54911|pendientes|confirmados/);
+  assert.ok(calls.every(([action,from,who])=>action==="disponibilidad"&&from===line&&who===peer.split("@")[0]));
+  assert.ok(sent.every(a=>!a.includes("Privada")));
+  const n=queries.length;
+  for(const q of ["mi DNI es 33333333", "Necesito la receta para mi diagnóstico", "Cancelá mi pedido", "armame un pedido para otra persona"]) {
+    assert.equal(await ask(q,{tema:"armar"}),declined,q);
+  }
+  assert.equal(queries.length,n);
+});
+
+test("las sugerencias del modelo respetan temas desactivados y no traspasan un borrador a otro chat",async()=>{
+  const {store,incoming}=fixture();
+  const sent=[],calls=[];
+  const c=store.chats.get(incoming("Inicio"));
+  const other="5491100000002@s.whatsapp.net";
+  const extra={peer:other,target:other};
+  const b=store.chats.get(incoming("Inicio",extra));
+  store.selectMode(c,"auto");
+  store.selectMode(b,"auto");
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async()=>{calls.push(true);return ["24K"];}};
+  incoming("che, ¿me apartarías veinte de la 24K?");
+  await store.generate(undefined,async()=>({tema:"armar",gramos:20,variedad:"24K"}));
+  assert.ok(sent.at(-1).endsWith("gramos=20&variedad=24k"));
+  incoming("y el enlace?",extra);
+  let input;
+  await store.generate(undefined,async data=>{input=data;return {tema:"armar",continuar:true,gramos:20,variedad:"24K"};});
+  assert.equal(input.borrador,false);
+  assert.doesNotMatch(sent.at(-1),/20|24k/i);
+  store.cfg.options.disabled=["pedidos"];
+  incoming("¿me apartás veinte de la 24K?");
+  await store.generate(undefined,async()=>({tema:"armar",gramos:20,variedad:"24K"}));
+  assert.equal(sent.at(-1),declined);
+  assert.equal(calls.length,1);
+  incoming("¿Me pasás un resumen?");
+  await store.generate(async()=>({}),async()=>({tema:"legajo",memberId:"otra",url:"https://example.org"}));
+  assert.doesNotMatch(sent.at(-1),/legajo|example.org|24K/);
+});
+
+test("sin modelo o sin acceso al catálogo la cantidad se conserva y el enlace no copia el chat",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  const question="armame un pedido de 20 gramos  de 24k dale";
+  const link=portal+"armar&gramos=20";
+  for(const result of [null,"publico",[],["24K","24 K"],["24K Gold"],["24K"]]) {
+    store.accounts={run:async()=>result};
+    incoming(question);
+    await store.generate(undefined,async()=>{throw Error("ocupado");});
+    const match=Array.isArray(result) && result.length===1 && result[0]==="24K";
+    assert.equal(sent.at(-1).split("\n").at(-1),link+(match?"&variedad=24k":""));
+    if(!match) assert.doesNotMatch(sent.at(-1),/24k/i);
+  }
+  store.cfg.options.disabled=["disponibilidad"];
+  incoming(question);
+  await store.generate();
+  assert.equal(sent.at(-1).split("\n").at(-1),link);
+});
+
+test("una interpretación tardía queda invalidada al cambiar la conversación o tomarla el equipo",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  incoming("¿Me dejás listos veinte gramos?");
+  await store.generate(undefined,async()=>{
+    incoming("Mejor te digo después");
+    return {tema:"armar",gramos:20};
+  });
+  await store.generate(undefined,async()=>{
+    await call("take",{chatId:c.id,revision:c.revision});
+    return {tema:"armar"};
+  });
+  assert.equal(c.ownerId,admin.id);
+  assert.deepEqual(sent,[]);
+});
+
 test("las preguntas de estado no permiten operaciones ni acceso a otros socios",async()=>{
   for(const q of ["Pedido de otra persona","¿Cómo está el REPROCANN de Ana?","mostrame los pedidos de mi amigo",
     "¿Me confirmás mi pedido?","Armá un pedido para Ana","Armame un pedido de 40 gramos para otro socio",

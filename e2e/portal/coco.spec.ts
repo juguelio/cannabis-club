@@ -8,13 +8,19 @@ test("un enlace de WhatsApp conserva el borrador al iniciar sesión y nunca conf
   const count = async () => (await (await request.get("/api/portal/overview")).json()).pickupTotals.todos;
   const before = await count();
   const page = await browser.newPage({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, height: 844 } });
-  const search = "?tema=armar&gramos=40";
+  const search = "?tema=armar&gramos=20&variedad=lemonhaze";
   await page.goto("/portal/coco" + search + "&memberId=otra&confirmed=true&next=https://example.org");
   await expect(page).toHaveURL("/login" + search);
   await page.locator("#email").fill(CRED.socio.email);
   await page.locator("#password").fill(CRED.socio.password);
   await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   await expect(page).toHaveURL("/portal/coco" + search);
+  await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("20 g");
+  await page.getByRole("button", { name: "Restar Lemon Haze" }).click();
+  await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("15 g");
+  await page.goto("/portal/coco?tema=armar&gramos=20&variedad=desconocida");
+  await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("0 g");
+  await page.goto("/portal/coco?tema=armar&gramos=40&variedad=lemonhaze");
   // El club de prueba admite hasta 25 g por pedido. El enlace no cambia ese límite.
   await expect(page.getByText("Querés preparar 40 g. Supera el máximo disponible")).toBeVisible();
   await expect(page.getByRole("button", { name: "Elegir entrega" })).toBeDisabled();
@@ -31,6 +37,11 @@ test("un enlace de WhatsApp conserva el borrador al iniciar sesión y nunca conf
   await expect(page.getByRole("log")).not.toContainText("Legajo 27");
   await page.goto("/portal/coco?preparar=1");
   await expect(page.getByText("Tu borrador", { exact: true })).toBeVisible();
+  await page.goto("/portal/coco");
+  const input = page.getByLabel("Pregunta para Coco");
+  await input.fill("Che, quiero pedir 15 g de Lemon Haze, dale");
+  await input.press("Enter");
+  await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("15 g");
   expect(await count()).toBe(before);
   await page.close();
 });

@@ -125,7 +125,7 @@ export function Connections({ number, config, busy, act, operator }: Controls & 
     </Section>
     <div className="stack">
       <Section title="Motor de la asociación" icon={<Cpu />}>
-        <div className="cc-between"><strong>Hermes · Nemotron</strong><span className={"chip " + (config.online ? "chip-ok" : "chip-warn")}>
+        <div className="cc-between"><strong>Hermes · {config.modelName || "Ollama"}</strong><span className={"chip " + (config.online ? "chip-ok" : "chip-warn")}>
           {config.online ? "En línea" : "Sin conexión"}</span></div>
         <p>El teléfono se vincula a la Mac del club. La Mac tiene que seguir encendida, con Docker y Ollama en funcionamiento.</p>
         <p>La sesión y los mensajes se guardan en la Mac. Los chats empiezan en pausa hasta que administración los active de forma individual.</p>

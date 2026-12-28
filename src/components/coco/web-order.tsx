@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, Minus, Plus, ShoppingBasket } from "lucide-react
 import { CocoMascot, useCocoMotion } from "./mascot";
 import { api, errMsg } from "@/lib/client";
 import { gramosDe, moverItem, PASO_G, quitarItem, totalCarrito, type ItemCarrito } from "@/lib/carrito";
-import { type Draft, type Answer, draftError } from "@/lib/coco/web";
+import { type Draft, type Answer, draftError, suggestedItems } from "@/lib/coco/web";
 import { CheckoutEntrega } from "../checkout-entrega";
 
 type Props = { initial: Draft; memberId: string; close: () => void };
@@ -15,7 +15,8 @@ const money = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS
 export function AssistedOrder({ initial, memberId, close }: Props) {
   const [draft, setDraft] = useState(initial);
   const [motion, play] = useCocoMotion("armar");
-  const [items, setItems] = useState<ItemCarrito[]>([]);
+  const [suggestion] = useState(() => suggestedItems(initial));
+  const [items, setItems] = useState<ItemCarrito[]>(suggestion);
   const [delivery, setDelivery] = useState(false);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -99,6 +100,9 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
                   Querés preparar {goal} g.{" "}
                   {goal > data.tope ? "Supera el máximo disponible para este pedido. Elegí una cantidad menor."
                     : goal % PASO_G ? "Elegí una cantidad en múltiplos de " + PASO_G + " g."
+                    : initial.requestedVariety && !suggestion.length && !total
+                      ? "No pude seleccionar esa variedad con el stock actual. Revisá las opciones."
+                    : suggestion.length && suggestion === items ? "Revisá la selección. Podés cambiarla antes de confirmar."
                     : total === goal ? "Llegaste a esa cantidad."
                     : total < goal ? "Te faltan " + (goal - total) + " g."
                     : "Elegiste " + (total - goal) + " g de más."}

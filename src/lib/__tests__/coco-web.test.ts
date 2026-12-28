@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { memberHome, portalTarget, requestedGrams } from "../coco/portal";
+import { memberHome, mentionedVariety, portalTarget, requestedGrams } from "../coco/portal";
 import { openState, sealState } from "../google";
-import { adminExamples, adminQuery, draftError, interpret, memberExamples, memberQuery, type Draft } from "../coco/web";
+import { adminExamples, adminQuery, draftError, interpret, memberExamples, memberQuery, suggestedItems, type Draft } from "../coco/web";
 
 vi.mock("server-only", () => ({}));
 
@@ -26,15 +26,42 @@ describe("Coco en la web", () => {
     expect(interpret(question, false)).toEqual({ topic: "armar" });
     expect(requestedGrams(question)).toBe("40");
     expect(requestedGrams("Quiero pedir 15g")).toBe("15");
+    expect(requestedGrams("armame un pedido de 20 gramos  de 24k dale")).toBe("20");
+    expect(interpret("¿Puedo pedir 20 g de la 24K?", false)).toEqual({ topic: "armar" });
+    expect(requestedGrams("de 24K quiero 20g")).toBe("20");
+    expect(requestedGrams("10 o 20 g")).toBeUndefined();
     for (const text of ["pedido 123", "10 g y 20 g", "2,5 gramos", "5-10g", "tel 123456", "0 g", "de -5g"]) {
       expect(requestedGrams(text)).toBeUndefined();
+    }
+  });
+
+  it("sugiere una única variedad autorizada con stock suficiente sin ajustar la cantidad a escondidas", () => {
+    const text = "armame un pedido de 20 gramos  de 24k dale";
+    const key = mentionedVariety(text, ["24K", "Lemon Haze"]);
+    expect(key).toBe("24k");
+    expect(mentionedVariety(text, ["24K Gold"])).toBeUndefined();
+    expect(mentionedVariety(text, ["24 K", "24K"])).toBeUndefined();
+    expect(mentionedVariety("de 24k y Lemon Haze", ["24K", "Lemon Haze"])).toBeUndefined();
+    const draft: Draft = {
+      requestedGrams: 20, requestedVariety: key, delivery: { tope: 25 } as Draft["delivery"],
+      options: [{ id: "a", nombre: "24K", stockG: 20 }], pending: null,
+    };
+    expect(suggestedItems(draft)).toEqual([{ strainId: "a", gramos: 20 }]);
+    expect(suggestedItems({ ...draft, requestedGrams: 19 })).toEqual([]);
+    expect(suggestedItems({ ...draft, requestedGrams: 25 })).toEqual([]);
+    expect(suggestedItems({ ...draft, requestedVariety: "otra" })).toEqual([]);
+    expect(suggestedItems({ ...draft, options: [...draft.options, ...draft.options] })).toEqual([]);
+    expect(suggestedItems({ ...draft, delivery: { ...draft.delivery, tope: 10 } })).toEqual([]);
+    for (const variedad of ["24k&next=x", "24K", "//host", ["a", "b"]]) {
+      expect(portalTarget({ tema: "armar", gramos: "20", variedad })).toEqual({ tema: "armar", gramos: "20" });
     }
   });
 
   it("la vuelta de Google conserva el destino del socio en el estado firmado", async () => {
     vi.stubEnv("AUTH_SECRET", "solo-para-esta-prueba-de-retorno");
     try {
-      const target = portalTarget({ tema: "armar", gramos: "40" });
+      const target = portalTarget({ tema: "armar", gramos: "20", variedad: "24k" });
+      expect(memberHome(target)).toBe("/portal/coco?tema=armar&gramos=20&variedad=24k");
       const state = await openState(await sealState("n", "v", target));
       expect(state).toEqual({ nonce: "n", verifier: "v", target });
       expect(memberHome((await openState(await sealState("n", "v")))?.target)).toBe("/portal");

@@ -19,7 +19,7 @@ import { api, errMsg } from "@/lib/client";
 import { WebRating } from "./web-rating";
 import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
 import { normalize } from "@/lib/coco/rules";
-import { memberHome, memberPrompt, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
+import { memberHome, memberPrompt, mentionedVariety, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
 import { adminExamples, interpret, memberExamples, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
 import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
@@ -36,8 +36,8 @@ const time = new Intl.DateTimeFormat("es-AR", {
   hourCycle: "h23",
   timeZone: "America/Argentina/Buenos_Aires",
 });
-function orderDraft(draft: Draft, grams?: string) {
-  return grams ? { ...draft, requestedGrams: Number(grams) } : draft;
+function orderDraft(draft: Draft, { gramos, variedad }: PortalTarget) {
+  return gramos ? { ...draft, requestedGrams: Number(gramos), requestedVariety: variedad } : draft;
 }
 
 export function WebAssistant({ admin = false, memberId, floating = false, initial, onMotion }: Props) {
@@ -53,7 +53,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
   const [showTopics, setShowTopics] = useState(true);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | undefined>(
-    () => initial?.answer.draft && orderDraft(initial.answer.draft, initial.target.gramos),
+    () => initial?.answer.draft && orderDraft(initial.answer.draft, initial.target),
   );
   const box = useRef<HTMLDivElement>(null);
   const prompts = admin ? adminExamples : memberExamples;
@@ -81,9 +81,10 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     const question = raw.trim();
     if (!question || busy) return;
     const query = direct ? { topic: direct } : interpret(question, admin, last?.topic);
-    if (floating && !admin && query?.topic === "armar") {
+    const gramos = query?.topic === "armar" ? requestedGrams(question) : undefined;
+    if (floating && !admin && query?.topic === "armar" && !gramos) {
       animate("armar");
-      router.push(memberHome({ tema: "armar", gramos: requestedGrams(question) }));
+      router.push(memberHome({ tema: "armar" }));
       return;
     }
     const phrase = normalize(question)
@@ -133,7 +134,15 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     } finally {
       setBusy(false);
     }
-    if (!admin && answer.draft) setDraft(orderDraft(answer.draft, requestedGrams(question)));
+    if (!admin && answer.draft) {
+      const variedad = gramos && mentionedVariety(question, answer.draft.options.map((v) => v.nombre));
+      const target: PortalTarget = { tema: "armar", gramos, variedad };
+      if (floating) {
+        router.push(memberHome(target));
+        return;
+      }
+      setDraft(orderDraft(answer.draft, target));
+    }
     const turn = {
       question,
       answer: { ...answer, draft: undefined },

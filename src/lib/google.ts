@@ -54,7 +54,7 @@ export const newNonce = () => randomBytes(16).toString("base64url");
 
 /** El estado viaja firmado en una cookie httpOnly: el query string no se puede manipular. */
 export async function sealState(nonce: string, verifier: string, target?: PortalTarget) {
-  return new SignJWT({ n: nonce, v: verifier, tema: target?.tema, gramos: target?.gramos })
+  return new SignJWT({ n: nonce, v: verifier, tema: target?.tema, gramos: target?.gramos, variedad: target?.variedad })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${OAUTH_TTL_SECONDS}s`)
@@ -66,7 +66,7 @@ export async function openState(token: string) {
     const { payload } = await jwtVerify(token, secretKey());
     const nonce = String(payload.n ?? "");
     const verifier = String(payload.v ?? "");
-    const target = portalTarget({ tema: payload.tema, gramos: payload.gramos });
+    const target = portalTarget({ tema: payload.tema, gramos: payload.gramos, variedad: payload.variedad });
     return nonce && verifier ? { nonce, verifier, target } : null;
   } catch {
     return null;

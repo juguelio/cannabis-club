@@ -3,7 +3,7 @@ import type { CheckoutData } from "@/components/checkout-entrega";
 import type { ItemCarrito } from "@/lib/carrito";
 import { PASO_G, totalCarrito } from "@/lib/carrito";
 import { questionKey } from "./rules";
-import { memberIntent, memberPrompt, memberTopics } from "./portal";
+import { memberIntent, memberPrompt, memberTopics, varietyKey } from "./portal";
 
 export { memberTopics };
 export const adminTopics = [
@@ -28,6 +28,7 @@ export type InternalQuery = z.infer<typeof adminQuery>;
 export type MemberQuery = { topic: (typeof memberTopics)[number] };
 export type Draft = {
   requestedGrams?: number;
+  requestedVariety?: string;
   delivery: CheckoutData;
   options: { id: string; nombre: string; stockG: number }[];
   pending: { id: string; grams: number } | null;
@@ -98,6 +99,15 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
   )
     return { topic: "club" };
   return null;
+}
+
+export function suggestedItems(draft: Draft): ItemCarrito[] {
+  const { requestedGrams, requestedVariety } = draft;
+  if (!requestedGrams || !requestedVariety) return [];
+  const candidates = draft.options.filter((v) => varietyKey(v.nombre) === requestedVariety);
+  if (candidates.length !== 1) return [];
+  const items = [{ strainId: candidates[0].id, gramos: requestedGrams }];
+  return draftError(items, draft) ? [] : items;
 }
 
 export function draftError(items: ItemCarrito[], draft: Draft) {

@@ -4,6 +4,7 @@ import { settings, formsFor, handoff, onDuty, operatorActions } from "../src/lib
 import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { portalLink, registered, topicFor } from "./dialogo.mjs";
+import { canInterpret, portalReply } from "./portal.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
@@ -196,8 +197,9 @@ export class Store {
       const mode = this.mode(c);
       const held = mode !== "off" && transient.has(c.handoff) ? null : c.handoff;
       const silent = old ? "Mensaje anterior" : !c.test && !onDuty(o,new Date()) ? "Fuera de horario" : null;
+      const routeDraft = mode==="draft" && reason==="Consulta reservada" && canInterpret(event.body,o);
       c.handoff = event.echo ? "Respuesta desde el celular" : held ||
-        (mode === "auto" && transient.has(reason) ? null : reason) || silent;
+        (routeDraft || (mode === "auto" && transient.has(reason)) ? null : reason) || silent;
       if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + (c.test ? 0 : o.delay * 1000);
     }
     this.transaction(() => {
@@ -217,7 +219,7 @@ export class Store {
   snapshot(b, actor) {
     const limited = actor.role === "OPERADOR";
     const config = {
-      revision: this.cfg.revision, paused: this.cfg.paused, online: this.online, demo: !this.channel.real,
+      revision: this.cfg.revision, paused: this.cfg.paused, online: this.online, modelName: this.modelName, demo: !this.channel.real,
       options: limited ? { mode: this.cfg.options.mode } : this.cfg.options,
       lastEventAt: this.cfg.lastEventAt, ...this.channel.view(actor),
     };
@@ -384,7 +386,7 @@ export class Store {
       return { error: e instanceof Invalid ? e.message : "Verificá el estado del chat antes de volver a intentar." };
     }
   }
-  async generate(respond) {
+  async generate(respond, interpretPortal) {
     if (this.working) return;
     const c = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => Number(a.test)-Number(b.test) || a.due-b.due)[0];
     if (!c) return;
@@ -418,7 +420,6 @@ export class Store {
         const answer = valid ? resumenNombresDisponibles(names) + "\n" + portalLink("stock") : privateCatalog;
         return {answer:answer.length<=4000 ? answer : privateCatalog,category:route,topic:route};
       }
-      if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
       const intent = topicFor(last.body,history.topic,options);
@@ -428,6 +429,15 @@ export class Store {
       if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
       if (intent && disabled(intent)) return {answer:declined,category:intent};
       if (exact && off(exact)) return {answer:declined,category:categoryOf(exact)};
+      // Antes del rechazo genérico, interpretar pedidos y preguntas libres.
+      // Las respuestas configuradas, las pausas y la atención humana prevalecen.
+      if (!exact && (!intent || intent==="armar") && (!restricted || restricted==="Consulta reservada") &&
+          canInterpret(last.body,options)) {
+        const reply=await portalReply(this,c,options,query,intent,interpretPortal,active);
+        if (!active()) return;
+        if (reply) return reply;
+      }
+      if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
       const fixed = exact ? null : await replyFor(this,c,last.body,history);
       if (!active()) return;
       if (fixed?.text) {

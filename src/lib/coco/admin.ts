@@ -36,7 +36,7 @@ export type CatalogData = {
 };
 export type Inbox = {
   config: {
-    revision: number; paused: boolean; options: Options; online: boolean;
+    revision: number; paused: boolean; options: Options; online: boolean; modelName?: string;
     automatic: number; drafting: number; catalog?: CatalogData; learning?:Learning;
     state: "idle" | "starting" | "qr" | "connected" | "reconnecting" | "error";
     error?: string; qr?: string; phone?: string; demo: boolean; lastEventAt?: string;

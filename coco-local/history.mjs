@@ -22,6 +22,7 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
     "SELECT id,status,data FROM msg WHERE chat=? AND seq "+(summaryOnly?"<=":"<")+" (SELECT seq FROM msg WHERE chat=? AND id=?) ORDER BY seq"
   ).iterate(chat.id,chat.id,chat.last);
   const turns = [], older = [], answers = [];
+  const recentInputs = [];
   const terms = words(query);
   let size = 0, order = 0, replied = false;
   let topic = null;
@@ -37,6 +38,7 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
     }
     lastTime=msg.time;
     if (msg.media || msg.control || instruction(msg.body) || msg.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.") {
+      recentInputs.length=0;
       topic = null;
       focus=null; lastIntent=null;
       if (msg.media) remember(pending,"adjunto");
@@ -70,10 +72,20 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
     }
     if (summaryOnly) continue;
     const privateTurn = isPrivate(current) || (!incoming && ["cuenta","saludo"].includes(current));
+    // Una frase libre se puede haber reconocido recién al clasificarla. Si
+    // Coco respondió con un enlace privado, ocultar también el turno original.
+    if (!incoming) {
+      if (privateTurn) for (const part of recentInputs) part.texto="[consulta privada de la cuenta]";
+      recentInputs.length=0;
+    }
     const account = !incoming && (accountContext(msg.body) || (current==="avisos" && "Se respondió la consulta sobre avisos."));
     const text = privateTurn ? "[consulta privada de la cuenta]" :
       account || (handoff(msg.body,options) ? "[consulta para el equipo]" : publicText(msg.body));
     const turn = { de:sources[msg.source], texto:text };
+    if (incoming) {
+      recentInputs.push(turn);
+      if (recentInputs.length>4) recentInputs.shift();
+    }
     const bytes = Buffer.byteLength(JSON.stringify(turn)) + 1;
     turns.push({turn,bytes});
     size += bytes;

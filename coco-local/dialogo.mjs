@@ -2,7 +2,7 @@ import { normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts"
 import { memberHome, memberIntent, orderAction, requestedGrams } from "../src/lib/coco/portal.ts";
 
 const origin = "https://republicacannabis.com.ar";
-export const portalLink = (tema, gramos) => origin + memberHome({tema, gramos});
+export const portalLink = (tema, gramos, variedad) => origin + memberHome({tema, gramos, variedad});
 export const linkReplies = {
   armar:["armar","Armá tu pedido en el portal. Elegí las variedades y revisá la entrega antes de confirmar."],
   cupo:["cupo","Consultá cuánto cupo te queda en tu portal."],
@@ -47,7 +47,13 @@ function linkQuestion(q) {
   const topic=memberIntent(q);
   if (!topic || /\b(?:otr[oa]s?|ajena|soci[oa]s?|legajo|admin|padron|todos|cancela\w*|elimina\w*|confirm\w*|aproba\w*|borrar|cambiar|modificar)\b/.test(q)) return;
   if (topic==="armar") {
-    const words=q.replace(orderAction,"").replace(/\b\d{1,3} ?(?:g|grs?|gramos?)\b/g,"").trim().split(/\s+/);
+    // Respaldo si el modelo local tarda o está apagado. La parte libre nunca
+    // se copia al enlace. La variedad debe coincidir con el catálogo del socio.
+    const plain=q.replace(/(?: (?:dale|porfa|por favor|gracias))+$/,"");
+    const detail=/\b\d{1,3} ?(?:g|grs?|gramos?) de ([a-z0-9]{1,20}(?: [a-z0-9]{1,20}){0,4})$/.exec(plain);
+    if (detail && /\b(?:para|nombre|con|sin|y|dni|tel|mi|mis|su|pedido)\b/.test(detail[1])) return;
+    const stem=detail ? plain.slice(0,detail.index) : plain;
+    const words=stem.replace(orderAction,"").replace(/\b\d{1,3} ?(?:g|grs?|gramos?)\b/g,"").trim().split(/\s+/);
     if (words.every(w=>/^(?:como|hago|para|puedo|se|puede|podria|podes|podrias|quiero|quisiera|necesito|me|nuevo|pedir|un|el|mi|pedido|de|a|nombre|hoy|link|enlace|pasas|pasame)$/.test(w))) return "armar";
     return;
   }
