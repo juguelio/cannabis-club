@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowRight, Bot, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, Play, PlugZap, Plus, RefreshCw,
+  ArrowRight, Bot, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
   Search, SlidersHorizontal, Smartphone, UserRound, X,
 } from "lucide-react";
 import { cocoApi as api } from "@/lib/coco/client";
@@ -20,7 +20,7 @@ export type Controls = { config: Inbox["config"]; busy: boolean; act: Action };
 const tabs = [
   { title: "Chats", icon: MessagesSquare }, { title: "Configuración", icon: SlidersHorizontal }, { title: "Conexiones", icon: PlugZap },
 ] as const;
-const filters = ["Todos", "Sin leer", "Equipo"] as const;
+const filters = ["Todos", "Sin leer", "Con Coco", "Equipo"] as const;
 const example = "Hola, ¿cómo me asocio?";
 
 function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () => void }) {
@@ -31,7 +31,7 @@ function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () 
       <span className="cc-line">{c.preview}</span>
       <span className="cc-between">
         <span className={"cc-tag " + (c.handoff || c.failed ? "cc-attention" : "")}>
-          {c.failed ? "Revisar envío" : c.mine ? "Lo atendés vos" : c.owner || c.handoff || (c.queued ? "En espera" : c.test ? "Simulación" : "WhatsApp")}
+          {c.failed ? "Revisar envío" : c.mine ? "Lo atendés vos" : c.owner || c.handoff || (c.queued ? "En espera" : c.test ? "Simulación" : c.mode === "auto" ? "Automático" : c.mode === "draft" ? "Borradores" : "Coco en pausa")}
         </span>
         {c.unread > 0 && <span className="cc-count">{c.unread}</span>}
       </span>
@@ -41,7 +41,7 @@ function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () 
 
 export function CocoInbox({ number, operator }: { number: string; operator: boolean }) {
   const [data, setData] = useState<Inbox>();
-  const [tab, setTab] = useState<string>(operator ? "Conexiones" : "Chats");
+  const [tab, setTab] = useState<string>("Chats");
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -106,7 +106,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const cfg = data?.config;
   const chat = data?.chats.find(c => c.id === selected);
   const list = data?.chats.filter(c => normalize(c.name + " " + c.peer).includes(normalize(search)) &&
-    (filter === "Todos" || (filter === "Sin leer" ? c.unread : c.handoff || c.failed))) ?? [];
+    (filter === "Todos" || (filter === "Sin leer" ? c.unread : filter === "Con Coco" ? !c.test && c.mode !== "off" : c.handoff || c.failed))) ?? [];
   const simulate = (next = false) => { setText(next ? "" : example); setTest(next ? "again" : "new"); };
   const openTest = async () => {
     const result = await act({ action: "simulate", body: text, chatId: test === "again" ? selected : undefined });
@@ -123,13 +123,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const controls = { config: cfg, act, busy };
   const pending = data.chats.filter(c => c.unread).length;
   const connected = cfg.state === "connected";
-  const activeText = cfg.paused ? "En pausa" : cfg.options.mode === "draft" ? "Borradores" : "Automático";
-  const activate = () => {
-    if (cfg.paused && connected && cfg.options.mode === "auto" &&
-      !window.confirm("¿Activar respuestas automáticas en WhatsApp? Coco podrá enviar los textos aprobados ante nuevas consultas.")) return;
-    void act({ action: "pause", revision: cfg.revision, paused: !cfg.paused },
-      cfg.paused ? "Coco atenderá consultas nuevas" : "Coco quedó en pausa en todos los chats");
-  };
+  const activeText = cfg.paused ? "En pausa" : [cfg.automatic && `${cfg.automatic} en automático`, cfg.drafting && `${cfg.drafting} en borradores`].filter(Boolean).join(" · ");
 
   return <div className="cc">
     <header className="cc-top">
@@ -140,12 +134,13 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
           <p className="panel-sub">{cfg.demo ? "Demo local · Sin envíos" : "Atención por WhatsApp"}{number && " · +" + number}</p>
         </div>
       </div>
-      {!operator && <button className={"btn" + (!cfg.paused ? " btn-quiet" : "")} disabled={busy} onClick={activate}>
-        {cfg.paused ? <Play /> : <Pause />}{cfg.paused ? "Reanudar Coco" : "Pausar todo"}
+      {!operator && <button className="btn btn-quiet" disabled={busy || cfg.paused}
+        onClick={() => act({ action:"pause", revision:cfg.revision, paused:true }, "Coco quedó en pausa en todos los chats")}>
+        <Pause />Pausar todo
       </button>}
     </header>
     <div className="cc-bar">
-      <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || t.title === "Conexiones").map(({ title, icon: Icon }) =>
+      <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || t.title !== "Configuración").map(({ title, icon: Icon }) =>
         <button key={title} onClick={() => setTab(title)} aria-current={title === tab ? "page" : undefined}>
           <Icon />{title}{title === "Chats" && pending > 0 && <span className="cc-count">{pending}</span>}
         </button>)}</nav>
@@ -161,7 +156,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
         <aside className="cc-list" aria-label="Conversaciones">
           <div className="cc-tools">
             <div className="cc-between"><h2 className="panel-title">Conversaciones</h2>
-              <button className="cc-test" title="Nueva prueba interna" onClick={() => simulate()}><Plus />Prueba</button>
+              {!operator && <button className="cc-test" title="Nueva prueba interna" onClick={() => simulate()}><Plus />Prueba</button>}
             </div>
             <label className="cc-search"><Search /><input type="search" placeholder="Buscar nombre o número" aria-label="Buscar nombre o número"
               value={search} onChange={e => setSearch(e.target.value)} /></label>
@@ -172,22 +167,22 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
             {!list.length && <div className="cc-list-empty"><InboxIcon />
               <strong>{data.chats.length ? "Sin coincidencias" : "Todavía no hay chats"}</strong>
               {data.chats.length ? <button className="cc-link" onClick={() => { setFilter("Todos"); setSearch(""); }}>Limpiar filtros</button> :
-                <span>{connected ? "Los mensajes nuevos van a aparecer acá." : "Vinculá la línea o hacé una prueba interna."}</span>}
+                <span>{connected ? "Los mensajes nuevos van a aparecer acá." : "Vinculá la línea desde Conexiones."}</span>}
               {!data.chats.length && !connected && <button className="cc-mobile btn btn-quiet btn-sm" onClick={() => setTab("Conexiones")}>Vincular WhatsApp</button>}
             </div>}
             {data.more && <button className="btn btn-ghost btn-block" onClick={() => setPage(page + 1)}>Cargar más chats</button>}
           </div>
         </aside>
-        {chat && data.selected === chat.id ? <Conversation key={chat.id} data={data} chat={chat} {...controls}
+        {chat && data.selected === chat.id ? <Conversation key={chat.id} data={data} chat={chat} operator={operator} {...controls}
           back={() => setSelected("")} simulate={() => simulate(true)} /> :
           <div className="cc-blank">
             <div className="cc-art"><MessagesSquare strokeWidth={1.6} /><span><Smartphone /></span></div>
             <h2>{chat ? "Abriendo chat…" : data.chats.length ? "Elegí una conversación" : "Tu bandeja de WhatsApp"}</h2>
-            <p>{data.chats.length ? "Tomá un chat para pausar a Coco y contestar vos. Cuando termines, podés devolvérselo." :
-              "Leé las consultas del club, pausá a Coco en un chat y respondé desde acá con tu cuenta de administración."}</p>
+            <p>{operator ? "Pedí un borrador o tomá el chat para contestar desde el número del Club." :
+              "Los chats nuevos empiezan en pausa. Tocá el estado de Coco debajo del número para activarlo solo en esa conversación."}</p>
             {!chat && <div className="cc-row">
               {!connected && <button className="btn" onClick={() => setTab("Conexiones")}>Vincular WhatsApp <ArrowRight /></button>}
-              <button className="btn btn-quiet" onClick={() => simulate()}><FlaskConical />Probar sin enviar</button>
+              {!operator && <button className="btn btn-quiet" onClick={() => simulate()}><FlaskConical />Probar sin enviar</button>}
             </div>}
           </div>}
       </section>}
@@ -196,7 +191,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
         <p className="panel-sub">Esta prueba queda dentro del Club. Usá datos ficticios. Ningún mensaje de este chat sale a WhatsApp.</p>
         <label className="label" htmlFor="cc-text">Consulta de prueba</label>
         <textarea id="cc-text" autoFocus rows={4} className="textarea" maxLength={4000} value={text} onChange={e => setText(e.target.value)} />
-        {cfg.paused && <p className="panel-sub">Coco está en pausa. Podés practicar cómo tomar y responder el chat.</p>}
+        <p className="panel-sub">La prueba empieza en borradores y no afecta a los chats reales.</p>
       </div>
       <div className="dlg-foot"><button className="btn btn-quiet" onClick={() => setTest(null)}><X />Cancelar</button>
         <button className="btn" onClick={openTest} disabled={busy || !text.trim()}>Simular mensaje</button></div>

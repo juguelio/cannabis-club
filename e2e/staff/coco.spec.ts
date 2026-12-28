@@ -8,7 +8,11 @@ test("administración toma un chat interno y lo devuelve sin enviar a WhatsApp",
   await page.getByRole("button", { name: "Prueba", exact: true }).click();
   await page.getByLabel("Consulta de prueba").fill("¿Qué días abren?");
   await page.getByRole("button", { name: "Simular mensaje" }).click();
-  await page.getByRole("button", { name: "Tomar chat" }).click();
+  await page.getByRole("button", { name: "Coco activo · Borradores" }).click();
+  await expect(page.getByRole("button", { name: "Coco en pausa" })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Preparar borrador" }).click();
+  await expect(page.getByText("Borrador de Coco · Sin enviar")).toBeVisible({ timeout: 20000 });
+  await page.getByRole("button", { name: "Usar borrador" }).click();
   await expect(page.getByText("Lo atendés vos", { exact: true }).last()).toBeVisible();
   await page.getByLabel("Tu respuesta").fill("Hola, ¿cómo estás? Te confirmo en un rato.");
   await page.getByRole("button", { name: "Simular envío" }).click();
@@ -40,14 +44,14 @@ test("administración toma un chat interno y lo devuelve sin enviar a WhatsApp",
 
 test.describe("acceso para vincular", () => {
   test.use({ storageState: estadoPath("operador") });
-  test("el operador entra a COCO y no puede leer ni gestionar los chats", async ({ page }) => {
+  test("el operador puede revisar chats sin cambiar el modo ni la configuración", async ({ page }) => {
     await page.goto("/coco");
     await expect(page.getByRole("heading", { name: "COCO", exact: true })).toBeVisible();
-    for (const action of ["send", "pause", "configure", "simulate", "take"]) {
+    for (const action of ["chatMode", "pause", "configure", "simulate", "removeTest"]) {
       const res = await page.request.post("/api/coco", { data: { id: crypto.randomUUID(), action, envelope: "a".repeat(120) } });
       expect(res.status()).toBe(403);
     }
-    await expect(page.getByRole("button", { name: "Chats", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Chats", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Configuración", exact: true })).toHaveCount(0);
   });
 });

@@ -1,10 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { settings, handoff, onDuty } from "../src/lib/coco/rules.ts";
-import { instruction, redact, replyFor, resolve } from "./socios.mjs";
+import { settings, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { instruction, redact, replyFor, resolve, welcome } from "./socios.mjs";
 
 const iso = n => new Date(n).toISOString();
-const allowed = new Set(["inbox", "qr", "cancelQR"]);
+const allowed = new Set(operatorActions);
 class Invalid extends Error {}
 const assert = (ok, message = "Hay cambios nuevos. Actualizá el chat antes de continuar.") => {
   if (!ok) throw new Invalid(message);
@@ -36,7 +36,11 @@ export class Store {
       if (row.id === "cfg") this.cfg = data;
       else this.chats.set(row.id, data);
     }
-    this.pause();
+    // El modo global anterior nunca otorga permisos. Tampoco se reenvían trabajos pendientes al reiniciar.
+    this.cfg.options.mode = "draft";
+    for (const c of this.chats.values()) if (c.due || c.review) {
+      c.due = 0; c.review = false; this.save(c);
+    }
   }
   hash(value) {
     return createHmac("sha256", this.key).update("coco/" + value).digest("hex");
@@ -59,10 +63,42 @@ export class Store {
     this.db.prepare("INSERT OR REPLACE INTO local VALUES(?,?)").run(id, this.seal(row, id));
     if (row.id) this.chats.set(id, row);
   }
+  mode(c) {
+    if (!c || !["auto","draft"].includes(c.mode)) return "off";
+    if (c.test) return c.mode;
+    if (!this.canSend(c) || !c.device || c.device !== this.channel.device ||
+        c.id !== this.hash(c.line + "/" + c.peer) || !/^\d{7,15}@s\.whatsapp\.net$/.test(c.peer) ||
+        (c.target !== c.peer && !/^\d{5,22}@lid$/.test(c.target))) return "off";
+    return c.mode;
+  }
+  selectMode(c, mode) {
+    assert(["off","draft","auto"].includes(mode), "Modo de chat inválido.");
+    if (mode !== "off") {
+      assert(!c.ownerId, "Primero devolvé el chat a Coco.");
+      assert(c.test || (this.canSend(c) && this.channel.device &&
+        /^\d{7,15}@s\.whatsapp\.net$/.test(c.peer) && c.id === this.hash(c.line + "/" + c.peer) &&
+        (c.target === c.peer || /^\d{5,22}@lid$/.test(c.target))),
+        "Verificá la conexión y el número de este contacto.");
+    }
+    this.transaction(() => {
+      if (mode !== "off") c.preferred = mode;
+      Object.assign(c,{ mode, device: mode === "off" || c.test ? null : this.channel.device,
+        enabledAt: Date.now(), draft:null, due:0, review:false });
+      if (!c.ownerId) c.handoff = null;
+      this.save(c);
+      this.cfg.paused = !Array.from(this.chats.values()).some(x => !x.test && this.mode(x)!=="off");
+      this.save();
+    });
+  }
   pause() {
-    this.cfg.paused = true;
-    this.save();
-    for (const c of this.chats.values()) if (c.due) { c.due = 0; this.save(c); }
+    this.transaction(() => {
+      this.cfg.paused = true;
+      this.save();
+      for (const c of this.chats.values()) if (c.due || c.review || c.mode === "auto" || c.mode === "draft") {
+        Object.assign(c,{ mode:"off", device:null, due:0, review:false });
+        this.save(c);
+      }
+    });
   }
   transaction(fn) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -112,6 +148,7 @@ export class Store {
     const id = test ? testId || randomUUID() : this.hash(line + "/" + event.peer);
     const c = this.chats.get(id) || { id, line, test, peer: event.peer, name: "", unread: 0, revision: 0, at: 0 };
     if (testId) assert(c.test && this.chats.has(id), "Solo podés simular mensajes en una prueba.");
+    if (test && !testId) c.mode = "draft";
     const o = this.cfg.options;
     const old = Date.now() - event.at > 180000 || event.at < c.at - 1000;
     if (!event.echo) {
@@ -121,14 +158,17 @@ export class Store {
     c.target = event.target;
     c.draft = null;
     c.due = 0;
+    c.review = false;
     if (!c.ownerId && !event.control) {
       c.handoff = event.echo ? "Respuesta desde el celular" : event.media ? "Revisar en el teléfono" :
         handoff(event.body, o) || (old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null) ||
-        (c.handoff === "Borrador para revisar" ? "Revisión pendiente" : c.handoff);
-      if (!c.handoff && !this.cfg.paused) c.due = Date.now() + o.delay * 1000;
+        (c.handoff === "Borrador para revisar" ? null : c.handoff);
+      const mode = this.mode(c);
+      if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + o.delay * 1000;
     }
     this.transaction(() => {
-      this.record(c, { time: event.at, source: event.echo ? "phone" : "in", body: event.body }, event.echo ? "sent" : "received", remote);
+      this.record(c, { time: event.at, source: event.echo ? "phone" : "in", body: event.body,
+        media:!!event.media, control:!!event.control }, event.echo ? "sent" : "received", remote);
       if (!test) { this.cfg.lastEventAt = iso(Date.now()); this.db.prepare("UPDATE local SET data=? WHERE id=?").run(this.seal(this.cfg,"cfg"),"cfg"); }
     });
     return id;
@@ -143,7 +183,10 @@ export class Store {
       options: limited ? { mode: this.cfg.options.mode } : this.cfg.options,
       lastEventAt: this.cfg.lastEventAt, ...this.channel.view(actor),
     };
-    if (limited) return { config, chats: [], messages: [] };
+    const modes = Array.from(this.chats.values()).filter(c => !c.test).map(c => this.mode(c));
+    config.automatic = modes.filter(m => m === "auto").length;
+    config.drafting = modes.filter(m => m === "draft").length;
+    config.paused = !config.automatic && !config.drafting;
     const offset = this.db.prepare("SELECT seq FROM msg WHERE chat=? AND id=?").get(b.chat || "",b.before || "")?.seq ?? Number.MAX_SAFE_INTEGER;
     const rows = this.db.prepare("SELECT * FROM msg WHERE chat=? AND seq<? ORDER BY seq DESC LIMIT 61").all(b.chat || "",offset);
     const messages = rows.slice(0,60).reverse().map(m => {
@@ -153,16 +196,19 @@ export class Store {
     const count = Math.max(1,Math.min(500,parseInt(b.page,10) || 1)) * 80;
     const chats = Array.from(this.chats.values()).sort((a,b) => b.at-a.at).slice(0,count).map(c => {
       const peer = c.peer.endsWith("@s.whatsapp.net") ? c.peer.split("@")[0] : "";
+      const last = c.id === b.chat ? messages.at(-1) : null;
       return { id:c.id, name:c.name || peer || "Contacto de WhatsApp", peer, test:c.test, revision:c.revision, lastAt:iso(c.at),
+        mode:this.mode(c), preferred:c.preferred || "draft", canSuggest:last?.source==="in" && !last.control && last.id===c.last,
         unread:c.unread, handoff:c.handoff, owner:c.owner, mine:c.ownerId === actor.id, queued:!!c.due,
         draft:c.id === b.chat ? c.draft : null, canSend:this.canSend(c), preview:c.preview, failed:c.failed };
     });
     return { config, messages, chats, selected:b.chat, older:rows.length>60, more:this.chats.size>count };
   }
   async send(c, body, author, source, id) {
+    if (source==="coco") assert(this.mode(c)==="auto" && !c.review && !c.ownerId && !c.handoff && c.due);
     assert(this.canSend(c), "La línea no está disponible para este chat.");
     assert(!this.db.prepare("SELECT 1 FROM msg WHERE id=?").get(id), "El envío ya se registró.");
-    c.due = 0; c.draft = null; c.unread = 0;
+    c.due = 0; c.draft = null; c.review = false; c.unread = 0;
     this.transaction(() => this.record(c, { time:Date.now(), source, author, body }, c.test ? "test" : "sending", null, id));
     if (c.test) return;
     try {
@@ -178,7 +224,7 @@ export class Store {
     try {
       assert(actor.role === "ADMIN" || (actor.role === "OPERADOR" && allowed.has(b.action)), "No tenés acceso a esta operación.");
       if (b.action === "inbox") {
-        const selected = actor.role === "ADMIN" && this.chats.get(b.chat);
+        const selected = this.chats.get(b.chat);
         const member = selected && await resolve(this,selected,"cuenta").catch(() => null);
         const value = this.snapshot(b, actor);
         const row = selected && value.chats.find(chat => chat.id === b.chat);
@@ -203,19 +249,18 @@ export class Store {
         if (b.action === "configure") {
           const o = settings.safeParse(b.options);
           assert(o.success, "Revisá el horario y los datos de las respuestas.");
-          const changed = o.data.mode !== this.cfg.options.mode;
+          assert(o.data.mode === "draft", "Actualizá la página. El automático se habilita por chat.");
           this.cfg.options = o.data;
-          if (changed) this.cfg.paused = true;
           this.save();
           for (const chat of this.chats.values()) if (chat.due || chat.draft) {
-            chat.due = 0; chat.draft = null;
+            chat.due = 0; chat.review = false; chat.draft = null;
             if (!chat.ownerId) chat.handoff = "Revisión pendiente";
             this.save(chat);
           }
-        } else if (b.paused === false) {
-          assert(this.online && (this.channel.state === "connected" || !this.channel.real), "Vinculá WhatsApp y verificá el motor antes de reanudar.");
-          this.cfg.paused = false; this.save();
-        } else this.pause();
+        } else {
+          assert(b.paused === true, "Elegí el chat que querés activar.");
+          this.pause();
+        }
       } else {
         assert(c, "La conversación no está disponible.");
         if (b.action === "read") {
@@ -226,13 +271,23 @@ export class Store {
           return { value:{} };
         }
         assert(b.revision === c.revision);
-        if (b.action === "take") {
-          assert(!c.ownerId || c.ownerId === actor.id || b.transfer === true, "El chat ya está asignado.");
-          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", due:0, unread:0 });
+        if (b.action === "chatMode") {
+          assert(b.configRevision === this.cfg.revision);
+          this.selectMode(c,b.mode);
+        } else if (b.action === "suggest") {
+          assert(!c.ownerId || c.ownerId === actor.id, "El chat ya está asignado.");
+          const row = this.db.prepare("SELECT data FROM msg WHERE id=?").get(c.last);
+          const last = row && this.open(row.data,c.last);
+          assert(last?.source==="in" && !last.control, "No hay una consulta pendiente.");
+          assert(!c.due && this.canSend(c), "Esperá a que termine el procesamiento.");
+          c.draft = null; c.review = true; c.due = Date.now(); this.save(c);
+        } else if (b.action === "take") {
+          assert(!c.ownerId || c.ownerId === actor.id || (actor.role === "ADMIN" && b.transfer === true), "El chat ya está asignado.");
+          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", review:false, due:0, unread:0 });
           this.save(c);
         } else if (b.action === "release") {
           assert(c.ownerId === actor.id, "Tomá el chat primero.");
-          Object.assign(c,{ ownerId:null, owner:null, handoff:null, due:0, draft:null });
+          Object.assign(c,{ ownerId:null, owner:null, handoff:null, review:false, due:0, draft:null });
           this.save(c);
         } else if (b.action === "removeTest") {
           assert(c.test, "Solo podés borrar una prueba.");
@@ -253,26 +308,40 @@ export class Store {
     }
   }
   async generate(respond) {
-    if (this.cfg.paused || this.working || !this.online) return;
+    if (this.working) return;
     const c = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => a.due-b.due)[0];
     if (!c) return;
-    const options = this.cfg.options;
+    const review = !!c.review;
+    const mode = review ? "draft" : this.mode(c);
+    const options = { ...this.cfg.options, mode };
     const rev = c.revision;
-    const defer = reason => { c.handoff=reason; c.due=0; this.save(c); };
-    if (c.due < Date.now()-180000 || !this.canSend(c) || !onDuty(options,new Date())) return defer("Revisión pendiente");
+    const defer = reason => {
+      if (!c.ownerId) c.handoff = reason;
+      c.due = 0; c.review = false; this.save(c);
+    };
+    const eligible = () => this.canSend(c) && (review ? c.review :
+      mode !== "off" && this.mode(c) === mode && !c.ownerId && !c.handoff && onDuty(options,new Date()));
+    if (c.due < Date.now()-180000 || !eligible()) return defer("Revisión pendiente");
     const row = this.db.prepare("SELECT data FROM msg WHERE id=?").get(c.last);
     const last = this.open(row.data,c.last);
-    if (last.source !== "in" || c.ownerId || c.handoff || handoff(last.body, options)) return defer("Atención del equipo");
+    if (last.source !== "in" || last.control) return defer("Atención del equipo");
+    const media = last.media || last.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.";
+    const restricted = handoff(last.body,options);
+    if (!review && (media || restricted)) return defer("Atención del equipo");
     this.working = true;
     try {
-      const fixed = await replyFor(this,c,last.body);
+      let fixed;
+      if (media) fixed = "¡Hola! ¿Podés escribirnos tu consulta en un mensaje de texto? Así podemos orientarte mejor.";
+      else if (restricted) fixed = "Gracias por escribirnos. El equipo del Club va a revisar tu consulta.";
+      else fixed = await replyFor(this,c,last.body);
+      if (!fixed && mode === "auto" && !options.topics.length) fixed = welcome;
+      if (!fixed && !this.online) return defer("Motor sin conexión");
       const result = fixed ? null : await respond({ ...options, query:last.body });
-      if (this.cfg.paused || !this.chats.has(c.id) || c.revision !== rev || !c.due || c.ownerId || c.handoff) return;
-      if (!this.canSend(c) || !onDuty(options,new Date())) return defer("Revisión pendiente");
-      if (options.mode === "draft") {
+      if (!this.chats.has(c.id) || c.revision !== rev || !c.due) return;
+      if (!eligible()) return defer("Revisión pendiente");
+      if (mode === "draft") {
         const draft = fixed || result?.draft;
-        if (!draft || (!fixed && handoff(draft, options) === "Consulta reservada")) return defer("Necesita una respuesta del equipo");
-        c.draft = draft;
+        c.draft = !draft || (!fixed && handoff(draft, options) === "Consulta reservada") ? welcome : draft;
         return defer("Borrador para revisar");
       }
       const exact = fixed || options.topics[result?.topic]?.answer;

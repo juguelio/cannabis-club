@@ -12,7 +12,7 @@ function fixture() {
   const store = new Store(":memory:",randomBytes(32).toString("base64"));
   store.online = true;
   store.channel = {
-    state:"connected", real:true, own:line,
+    state:"connected", real:true, own:line, device:"sesion-de-prueba",
     view: () => ({state:"connected"}), begin: () => store.pause(),
     send: async () => { throw Error("Este test no usa el teléfono"); },
   };
@@ -23,25 +23,92 @@ function fixture() {
     incoming: (body, extra = {}) => store.receive({id:randomUUID(), body, target:peer, peer, at:Date.now(), ...extra},line),
   };
 }
-test("operación vincula y no puede acceder al texto, tomar chats, editar o reanudar", async () => {
+test("operación puede tomar y revisar chats pero no habilitar a Coco ni administrar", async () => {
   const {store,call,incoming} = fixture();
-  const id = incoming("Privado de prueba");
+  const id = incoming("Consulta de prueba");
   assert.equal((await call("qr",{},operador)).error,undefined);
-  assert.equal(store.cfg.paused,true);
   const snap = (await call("inbox",{chat:id},operador)).value;
-  assert.equal(snap.chats.length+snap.messages.length,0);
-  assert.equal(JSON.stringify(snap).includes("Privado de prueba"),false);
-  for (const action of ["take","send","simulate","pause","configure","read"]) {
-    assert.ok((await call(action,{ chatId:id },operador)).error);
+  assert.equal(snap.messages[0].body,"Consulta de prueba");
+  assert.deepEqual(Object.keys(snap.config.options),["mode"]);
+  for (const action of ["chatMode","simulate","pause","configure","removeTest"]) {
+    assert.ok((await call(action,{ chatId:id,mode:"auto" },operador)).error);
   }
+  const action=(name,extra={})=>call(name,{chatId:id,revision:store.chats.get(id).revision,...extra},operador);
+  assert.ok((await action("suggest")).value);
+  await store.generate();
+  const c=store.chats.get(id);
+  assert.match(c.draft,/asociarte/);
+  assert.equal(store.mode(c),"off");
+  const send={body:"Revisado",requestId:randomUUID()};
+  assert.ok((await action("send",send)).error);
+  assert.ok((await action("take")).value);
+  let sent=0;
+  store.channel.send=async(target,body)=>{assert.equal(target,peer);assert.equal(body,send.body);sent++;return randomUUID();};
+  assert.ok((await action("send",send)).value);
+  assert.ok((await action("send",send)).error);
+  assert.equal(sent,1);
+  assert.ok((await action("release")).value);
+  assert.equal(store.mode(c),"off");
+});
+test("ningún chat recibe por defecto y solo el seleccionado admite automático para mensajes futuros",async()=>{
+  const {store,call,incoming}=fixture();
+  const second="5491100000001@s.whatsapp.net";
+  const a=incoming("Hola");
+  const b=incoming("Hola",{peer:second,target:second});
+  const sent=[];
+  store.channel.send=async(target)=>{sent.push(target);return randomUUID();};
+  const set=(mode)=>call("chatMode",{mode,chatId:a,revision:store.chats.get(a).revision,configRevision:store.cfg.revision});
+  assert.ok((await call("pause",{paused:false})).error);
+  assert.ok((await set("auto")).value);
+  await store.generate();
+  assert.deepEqual(sent,[]);
+  incoming("Hola",{peer:second,target:second});
+  incoming("Hola");
+  await store.generate();
+  await store.generate();
+  assert.deepEqual(sent,[peer]);
+  assert.equal(store.mode(store.chats.get(b)),"off");
+  assert.ok((await set("off")).value);
+  incoming("Hola");
+  await store.generate();
+  assert.deepEqual(sent,[peer]);
+  assert.ok((await set("draft")).value);
+  incoming("Hola");
+  await store.generate();
+  assert.ok(store.chats.get(a).draft);
+  assert.deepEqual(sent,[peer]);
+  assert.ok((await call("pause",{paused:true})).value);
+  assert.equal(store.mode(store.chats.get(a)),"off");
+});
+test("pausar un chat durante la generación cancela el envío y cambiar de sesión invalida la selección",async()=>{
+  const {store,call,incoming}=fixture();
+  const id=incoming("Hola");
+  const c=store.chats.get(id);
+  store.cfg.options.topics=[{question:"Ingreso",answer:"Ingresá desde la web."}];
+  store.selectMode(c,"auto");
+  let sent=0;
+  store.channel.send=async()=>{sent++;return randomUUID();};
+  incoming("¿Cómo inicio el alta?");
+  await store.generate(async()=>{
+    assert.ok((await call("chatMode",{chatId:id,revision:c.revision,configRevision:store.cfg.revision,mode:"off"})).value);
+    return {topic:0};
+  });
+  assert.equal(sent,0);
+  store.selectMode(c,"auto");
+  store.channel.device="otra sesion";
+  incoming("Hola");
+  assert.equal(store.mode(c),"off");
+  assert.equal(c.due,0);
 });
 test("no duplica avisos, guarda el mensaje cifrado y pausa por respuesta desde el celular", async () => {
-  const {store,call,incoming}=fixture();
-  await call("pause",{paused:false});
+  const {store,incoming}=fixture();
   const id=incoming("Mensaje de prueba",{id:"a"});
   incoming("Mensaje de prueba",{id:"a"});
   assert.equal(store.db.prepare("SELECT count(*) AS n FROM msg").get().n,1);
   assert.ok(!Buffer.from(store.db.prepare("SELECT data FROM msg").get().data).includes("Mensaje de prueba"));
+  assert.equal(store.chats.get(id).due,0);
+  store.selectMode(store.chats.get(id),"draft");
+  incoming("Nuevo mensaje");
   assert.ok(store.chats.get(id).due);
   incoming("Contestó el club",{echo:true});
   const c=store.chats.get(id);
@@ -51,7 +118,7 @@ test("no duplica avisos, guarda el mensaje cifrado y pausa por respuesta desde e
 test("la intervención manual y la pausa general invalidan respuestas en curso",async()=>{
   for (const action of ["take","pause"]) {
     const {call,store,incoming}=fixture();
-    await call("pause",{paused:false});
+    store.selectMode(store.chats.get(incoming("Hola")),"draft");
     const chatId=incoming("¿En qué horario reciben solicitudes de alta?");
     const c=store.chats.get(chatId);
     await store.generate(async()=>{
@@ -75,11 +142,13 @@ test("solo el responsable responde y una prueba nunca llega al puente real", asy
 });
 test("los mensajes reservados quedan excluidos y en automático solo se usa el texto aprobado", async () => {
   const {call,store,incoming}=fixture();
-  await call("configure",{options:{mode:"auto",delay:0,topics:[{question:"¿Cómo inicio el alta?",answer:"Ingresá a la web del Club."}]}});
-  await call("pause",{paused:false});
+  await call("configure",{options:{mode:"draft",delay:0,topics:[{question:"¿Cómo inicio el alta?",answer:"Ingresá a la web del Club."}]}});
+  store.selectMode(store.chats.get(incoming("Hola")),"auto");
   const id=incoming("Necesito enviar mi documento");
   assert.equal(store.chats.get(id).due,0);
   const {chatId}=(await call("simulate",{body:"¿Cómo inicio el alta?"})).value;
+  store.selectMode(store.chats.get(chatId),"auto");
+  await call("simulate",{chatId,body:"¿Cómo inicio el alta?"});
   await store.generate(async()=>({topic:0,draft:"Texto alternativo"}));
   assert.equal((await call("inbox",{chat:chatId})).value.messages.at(-1).body,"Ingresá a la web del Club.");
 });
@@ -114,32 +183,33 @@ test("el mensaje de bienvenida y los avisos dependen solo del teléfono que envi
     ["MI CUENTA de otro socio",/asociarte/,"cuenta","publico"],["MIS AVISOS",/activadas/,"avisos","avisos_si"],
     ["MI CUENTA",/Reconocí tu número/,"cuenta","propia"],["MI CUENTA",/asociarte/,"cuenta","publico"],
   ]) {
-    const {store,incoming,call}=fixture();
+    const {store,incoming}=fixture();
     const actions=[];
     store.accounts={run:async(...args)=>{ actions.push(args); return answer; }};
-    await call("pause",{paused:false});
+    store.selectMode(store.chats.get(incoming("Inicial")),"draft");
     const id=incoming(query);
     await store.generate(()=>{throw Error("La respuesta de cuenta no pasa por el modelo");});
     assert.match(store.chats.get(id).draft,expected);
     assert.deepEqual(actions,[[scope,line,peer.split("@")[0]]]);
   }
 });
-test("la marca en la bandeja se vuelve a consultar y solo la puede ver ADMIN",async()=>{
+test("la marca en la bandeja se revalida para el equipo",async()=>{
   const {store,incoming,call}=fixture();
   const id=incoming("Hola");
   let checks=0;
   store.accounts={run:async()=> ++checks===1 ? "propia" : "publico"};
-  assert.equal((await call("inbox",{chat:id},operador)).value.chats.length,0);
-  assert.equal(checks,0);
+  assert.equal((await call("inbox",{chat:id},operador)).value.chats[0].recognized,true);
+  checks=0;
   assert.equal((await call("inbox",{chat:id})).value.chats[0].recognized,true);
   assert.equal((await call("inbox",{chat:id})).value.chats[0].recognized,false);
 });
 test("una prueba interna y un remitente sin teléfono nunca consultan cuentas",async()=>{
   const {store,incoming,call}=fixture();
   store.accounts={run:async()=>{throw Error("No debe consultar");}};
-  await call("pause",{paused:false});
   const {chatId}=(await call("simulate",{body:"MI CUENTA"})).value;
   const id=incoming("MIS AVISOS",{peer:"1234567@lid",target:"1234567@lid"});
+  assert.equal(store.mode(store.chats.get(id)),"off");
+  await call("suggest",{chatId:id,revision:store.chats.get(id).revision});
   await store.generate();
   await store.generate();
   for (const key of [id,chatId]) assert.match(store.chats.get(key).draft,/asociarte/);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AppError, forbidden } from "@/lib/errors";
+import { operatorActions } from "@/lib/coco/rules";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -13,9 +14,8 @@ function failure(e: unknown) {
   if (e instanceof AppError) return reply({ message: e.message }, e.status);
   return reply({ message: "La Mac de COCO no está disponible. Revisá la conexión y el estado de Docker." }, 503);
 }
-const linkActions = ["inbox", "qr", "cancelQR"];
 const command = z.object({
-  id: z.uuid(), action: z.enum(["inbox", "qr", "cancelQR", "take", "release", "send", "pause", "configure", "read", "removeTest", "simulate"]),
+  id: z.uuid(), action: z.enum(["inbox", "qr", "cancelQR", "take", "release", "send", "pause", "configure", "read", "removeTest", "simulate", "chatMode", "suggest"]),
   envelope: z.string().min(100).max(180000).regex(/^[A-Za-z0-9_.-]+$/),
 });
 
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     const parsed = command.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return reply({ message: "Solicitud de COCO inválida." }, 400);
     const { id, envelope, action } = parsed.data;
-    if (user.role === "OPERADOR" && !linkActions.includes(action)) throw forbidden();
+    if (user.role === "OPERADOR" && !operatorActions.includes(action)) throw forbidden();
     await prisma.$executeRaw`INSERT INTO coco_rele.buzon (id, actor, nombre, rol, accion, sobre)
       VALUES (${id}::uuid,${user.id},${user.name},${user.role},${action},${envelope})`;
     try {
