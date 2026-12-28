@@ -112,6 +112,17 @@ export function puedeSubirComprobante(params: {
 }
 
 /**
+ * Aprobar un comprobante que quedó en revisión sobre un pedido ya vencido tiene que recuperar el
+ * pedido: confirmar el vencido no sirve (liberó el turno y quedó fuera de estado) y el socio
+ * tampoco puede volver a subirlo mientras el comprobante está en revisión. Se recupera igual que
+ * el comprobante tardío —un pedido nuevo con `reemplazaId`—; si no se puede reservar, el
+ * comprobante queda en Aportes con el motivo en vez de aprobarse en el aire.
+ */
+export function recuperaAlAprobar(params: { pickupStatus: string; motivoSinReserva: string | null }) {
+  return params.pickupStatus === "VENCIDA" && !params.motivoSinReserva;
+}
+
+/**
  * Compara lo que el socio dice haber transferido con el aporte estimado del pedido.
  * No bloquea: una diferencia de menos es una decisión del club, no un error del sistema.
  */

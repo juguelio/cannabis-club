@@ -205,3 +205,58 @@ test("un socio no puede repetir un pedido ajeno, cancelado o entregado", async (
     expect(await db.pickupRequest.count({ where: { reemplazaId: id } })).toBe(0);
   }
 });
+
+test("aprobar un comprobante en revisión sobre un pedido vencido recupera el pedido", async ({ page, browser }) => {
+  // El caso de producción (issues #95 y #92): el socio subió a tiempo, el club no lo revisó y a los
+  // 7 días la reserva venció con el comprobante en revisión. Aprobar tiene que hacer lo mismo que el
+  // comprobante tardío —pedido nuevo con `reemplazaId`— y dejar el comprobante en el pedido nuevo.
+  const id = await crearPedido(page, 5, true);
+  expect((await page.request.post(`/api/portal/comprobante?pickupId=${id}`, carga)).status()).toBe(200);
+  await db.pickupRequest.update({ where: { id }, data: { createdAt: new Date(Date.now() - 8 * 86_400_000) } });
+  const admin = await browser.newContext({ baseURL: BASE_URL, storageState: estadoPath("admin") });
+  try {
+    const staff = await admin.newPage();
+    expect((await staff.request.post("/api/mantenimiento/pedidos")).ok()).toBe(true);
+    expect((await db.pickupRequest.findUniqueOrThrow({ where: { id } })).status).toBe("VENCIDA");
+    const proof = await db.paymentProof.findFirstOrThrow({ where: { pickupId: id, status: "EN_REVISION" } });
+    const decision = await staff.request.post(`/api/comprobantes/${proof.id}/decision`, { data: { decision: "APROBAR" } });
+    expect(decision.status()).toBe(200);
+    expect(await decision.json()).toMatchObject({ confirmado: true, recuperado: true });
+    const nuevo = await db.pickupRequest.findUniqueOrThrow({
+      where: { reemplazaId: id }, include: { paymentProofs: true, appointment: true },
+    });
+    expect(nuevo.status).toBe("CONFIRMADA");
+    expect(nuevo.paymentProofs.map((p) => [p.id, p.status])).toEqual([[proof.id, "APROBADO"]]);
+    expect(await db.paymentProof.count({ where: { pickupId: id } })).toBe(0);
+    expect(nuevo.appointment?.status).toBe("CONFIRMADO");
+    expect(await db.auditLog.count({ where: { action: "PAYMENT_PROOF_APPROVE", entityId: proof.id } })).toBe(1);
+  } finally {
+    await admin.close();
+  }
+});
+
+test("si no hay stock, aprobar el comprobante vencido lo deja en Aportes sin crear pedido", async ({ page, browser }) => {
+  const id = await crearPedido(page, 5, true);
+  expect((await page.request.post(`/api/portal/comprobante?pickupId=${id}`, carga)).status()).toBe(200);
+  await db.pickupRequest.update({ where: { id }, data: { createdAt: new Date(Date.now() - 8 * 86_400_000) } });
+  const otro = await db.member.findUniqueOrThrow({ where: { legajo: 2 } });
+  const bloqueo = await db.pickupRequest.create({ data: { memberId: otro.id, grams: 99999 } });
+  const admin = await browser.newContext({ baseURL: BASE_URL, storageState: estadoPath("admin") });
+  try {
+    const staff = await admin.newPage();
+    expect((await staff.request.post("/api/mantenimiento/pedidos")).ok()).toBe(true);
+    const proof = await db.paymentProof.findFirstOrThrow({ where: { pickupId: id, status: "EN_REVISION" } });
+    const decision = await staff.request.post(`/api/comprobantes/${proof.id}/decision`, { data: { decision: "APROBAR" } });
+    expect(decision.status()).toBe(200);
+    const cuerpo = await decision.json();
+    expect(cuerpo).toMatchObject({ confirmado: false, recuperado: false });
+    expect(cuerpo.comprobante.motivoSinReserva).toContain("suficientes gramos");
+    expect(await db.pickupRequest.count({ where: { reemplazaId: id } })).toBe(0);
+    expect((await db.pickupRequest.findUniqueOrThrow({ where: { id } })).status).toBe("VENCIDA");
+    const guardado = await db.paymentProof.findUniqueOrThrow({ where: { id: proof.id } });
+    expect([guardado.status, guardado.pickupId]).toEqual(["APROBADO", id]);
+  } finally {
+    await db.pickupRequest.update({ where: { id: bloqueo.id }, data: { status: "CANCELADA" } });
+    await admin.close();
+  }
+});

@@ -59,7 +59,7 @@ export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
     setBusy(id);
     setError(null);
     try {
-      const res = await api<{ comprobantes: ComprobanteEnCola[]; confirmado?: boolean; comprobante: { motivoSinReserva: string | null } }>(`/api/comprobantes/${id}/decision`, {
+      const res = await api<{ comprobantes: ComprobanteEnCola[]; confirmado?: boolean; recuperado?: boolean; comprobante: { motivoSinReserva: string | null } }>(`/api/comprobantes/${id}/decision`, {
         body: { decision, motivo: texto ?? null },
       });
       setItems(res.comprobantes);
@@ -70,7 +70,9 @@ export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
         decision === "APROBAR"
           ? res.comprobante.motivoSinReserva
             ? "Comprobante aprobado sin reservar stock. Coordiná con el socio cómo seguir."
-            : res.confirmado ? "Comprobante aprobado y pedido confirmado." : "Comprobante aprobado. El pedido no cambió de estado."
+            : res.recuperado
+              ? "Comprobante aprobado: el pedido vencido se recuperó con un pedido nuevo para el socio."
+              : res.confirmado ? "Comprobante aprobado y pedido confirmado." : "Comprobante aprobado. El pedido no cambió de estado."
           : "Comprobante rechazado: el socio puede subir otro.",
       );
     } catch (err) {
