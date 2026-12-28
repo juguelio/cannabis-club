@@ -62,3 +62,13 @@
   .cw-back { font-size:12px; }
   .cw { margin:10px auto 16px; }
 }
+
+.cw-rate { display:grid;gap:8px;margin-top:12px;padding-top:7px;border-top:1px solid var(--line-soft); }
+.cw-rate>div,.cw-rate button { display:flex;align-items:center;gap:5px; }
+.cw-rate span,.cw-rate small { font-size:12px;color:var(--muted); }
+.cw-rate span { margin-right:auto; }
+.cw-rate button { min-width:34px;min-height:34px;justify-content:center;border-radius:10px;border:1px solid var(--line);color:var(--leaf-text); }
+.cw-rate button:hover,.cw-rate button[aria-pressed=true],.cw-rate button.cw-try { background:var(--leaf-soft); }
+.cw-rate button.cw-try { padding:6px 10px;font-weight:600;font-size:13px; }
+.cw-rate select { min-width:0;max-width:100%;font-size:14px; }
+.cw-rate small[role=alert] {color:var(--danger)}

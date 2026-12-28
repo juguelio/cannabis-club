@@ -242,10 +242,13 @@ export async function internalAnswer(query: InternalQuery): Promise<Answer> {
         prisma.strain.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
         stockPorVariedad(prisma),
       ]);
+      const available = strains.filter(t => (free.get(t.id) ?? 0) > 0);
       return {
         title: "Stock disponible",
-        text: "Saldo libre por variedad activa según las reservas registradas. No sumes las filas para calcular el total del Club.",
-        rows: strains.map((t) => row(t.name, (free.get(t.id) ?? 0).toLocaleString("es-AR") + " g")),
+        text: available.length
+          ? "Hoy hay stock de estas variedades. Ya desconté las reservas. Los gramos indican el máximo por variedad y no se suman para calcular el total."
+          : "Por ahora no hay variedades activas con stock libre.",
+        rows: available.map((t) => row(t.name, (free.get(t.id) ?? 0).toLocaleString("es-AR") + " g")),
         links: [link("Ver stock", "/stock")],
       };
     }

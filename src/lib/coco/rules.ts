@@ -42,6 +42,11 @@ export function questionKey(value: string) {
     .replace(/ (?:porfa|por favor|gracias|coco)$/,"")
     .replace(/^y (?=(?:que|cual(?:es)?|cuando|como|donde) )/,"") || key;
   // Solo preguntas completas. «Y lo mío» necesita contexto y no se debe recortar.
+  // Preguntar por la oferta no inicia un pedido. «Cuánto puedo pedir» sigue siendo cupo.
+  const availability = plain.replace(/\b(?:par|pa|pra|praa|p)\s+(?=pedir|pedri|pedi\b|pedirr|elegir|encargar|reservar)/g,"para ")
+    .replace(/\b(?:pedri|pedi|pedirr)\b/g,"pedir").replace(/\b(?:ay|ahi)\b/g,"hay");
+  if (/^(?:hoy )?(?:que (?:hay|tenes|tienen|queda|quedo|les queda|te queda|tenemos)(?: hoy)? (?:para (?:pedir|elegir|encargar|reservar)|disponible(?:s)?|en stock)|que (?:puedo|podemos|se puede) (?:pedir|elegir|encargar|reservar)|que (?:queda|quedo|les queda|tenemos|tienen|tenes) hoy|que hay (?:hoy|ahora)|que (?:hay|queda|tienen|tenes) (?:para|pa) hoy)(?: hoy| ahora| para hoy)?$/.test(availability))
+    return "stock disponible";
   return plain
     .replace(/^(?:stock|ver stock|que hay disponible|que hay hoy|catalogo)$/,"stock disponible")
     .replace(/^que variedades tiene el club hoy$/,"que variedades tiene el club")

@@ -781,6 +781,35 @@ model AuditLog {
   @@index([createdAt])
 }
 
+/// Señal de calidad sin usuario, contenido de respuesta ni conversación. Se purga a los 60 días.
+model CocoWebEvent {
+  id        String   @id
+  scope     String
+  question  String?
+  topic     String?
+  outcome   String
+  repeated  Boolean  @default(false)
+  vote      String?
+  wanted    String?
+  revision  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([scope, question, revision])
+}
+
+/// Una variante normalizada apunta a una consulta permitida del mismo perfil.
+model CocoWebRule {
+  scope     String
+  question  String
+  topic     String?
+  state     String
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt
+
+  @@id([scope, question])
+}
+
 /// Franjas de atención del dispensario. Hora local del club (weekday 0 = domingo).
 model ScheduleRule {
   id        String   @id @default(cuid())

@@ -755,6 +755,7 @@ test("sin el puente autenticado todas las variantes remiten al portal privado",a
     "¿Qué variedad hay hoy?", "que variedades tiene el club", "Che, q onda el catálogo?",
     "Y qué variedades hay disponibles?", "¿Qué variedades hay disponibles?", "Che, y q cepas quedan en stock hoy?",
     "¿Qué variedades tenés hoy?", "¿Cuáles del catálogo tienen stock?",
+    "que hay par pedir hoy?", "Che, q hay pa pedir?", "¿Qué se puede pedir hoy?",
   ];
   for(const q of forms){incoming(q); await store.generate();}
   assert.deepEqual(sent,forms.map(()=>privateCatalog));

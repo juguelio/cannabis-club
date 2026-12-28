@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { purgarDocumentosRechazadas } from "@/lib/retention";
 import { DIAS_RETENCION_RECHAZO } from "@/lib/retention-rules";
 import { expireStale } from "@/lib/pickups";
+import { prisma } from "@/lib/db";
 
 /**
  * Purga de documentación de solicitudes rechazadas. Pensada para un cron diario
@@ -17,6 +18,7 @@ export const GET = route(async (req) => {
   const resultado = await purgarDocumentosRechazadas();
   // Las pantallas vencen reservas como mucho cada 5 minutos por instancia; el cron diario lo garantiza.
   await expireStale();
+  await prisma.cocoWebEvent.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 60 * 86400000) } } });
   return { ...resultado, dias: DIAS_RETENCION_RECHAZO, origen: "cron" };
 });
 
