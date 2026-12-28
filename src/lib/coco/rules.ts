@@ -10,7 +10,11 @@ export const phrases: Record<string,string[]> = {
   saludo:["Hola, ¿cómo andás?", "Hola", "¿Cómo va?", "¿Qué onda, Coco?", "¿Todo bien?"],
   cuenta:["¿Qué puedo consultar?", "MI CUENTA", "Menú", "¿Qué podés hacer?", "¿En qué me das una mano?"],
   pedidos:["¿Cómo van mis pedidos?", "¿Cómo va mi pedido?", "¿Qué onda con mi pedido?", "¿Qué onda mi pedido?", "¿En qué quedó mi pedido?", "¿Tengo algún pedido activo?", "¿Está listo mi pedido?", "¿Sale mi pedido?"],
-  disponibilidad:["¿Qué variedad hay hoy?", "¿Qué variedades tiene el Club?", "¿Qué variedades hay?", "¿Qué variedades hay hoy?", "¿Qué hay en el catálogo?", "¿Qué hay disponible hoy?", "¿Qué onda el catálogo?", "¿Qué hay en stock?"],
+  disponibilidad:[
+    "¿Qué variedad hay hoy?", "¿Qué variedades tiene el Club?", "¿Qué variedades hay?", "¿Qué variedades hay hoy?",
+    "¿Y qué variedades hay disponibles?", "¿Qué variedades tienen?", "¿Qué cepas hay?", "¿Cuáles del catálogo tienen stock?",
+    "¿Qué hay en el catálogo?", "¿Qué hay disponible hoy?", "¿Qué onda el catálogo?", "¿Qué hay en stock?",
+  ],
   reprocann:["¿Cuándo vence mi REPROCANN?", "¿Cómo viene mi repro?", "¿Qué onda con mi repro?", "¿Qué onda mi repro?", "¿Hasta cuándo me dura el repro?", "¿Cuándo se me vence el repro?", "¿Me queda mucho de repro?"],
   datos:["¿Cómo cambio mi domicilio o mi teléfono?", "Me mudé", "Cambié de casa", "Tengo que cambiar la dirección", "¿Dónde cambio el celu?", "Cambié el celu"],
   avisos:["¿Tengo activados los avisos?", "Mis avisos", "¿Me llegan las novedades?", "¿Me llegan los avisos?"],
@@ -26,8 +30,13 @@ export const phrases: Record<string,string[]> = {
 export function questionKey(value: string) {
   const key = normalize(value).replace(/\b(?:q|ke)\b/g,"que").replace(/\b(?:xq|pq)\b/g,"por que")
     .replace(/\bdnd\b/g,"donde").replace(/\bx favor\b/g,"por favor").replace(/\breprocan+\b/g,"repro");
-  return key.replace(/^(?:(?:che|coco|hola|buenas|buen dia|disculpa|porfa|por favor) )+/,"")
-    .replace(/ (?:porfa|por favor|gracias|coco)$/,"") || key;
+  const plain = key.replace(/^(?:(?:che|coco|hola|buenas|buen dia|disculpa|porfa|por favor) )+/,"")
+    .replace(/ (?:porfa|por favor|gracias|coco)$/,"")
+    .replace(/^y (?=(?:que|cual(?:es)?|cuando|como|donde) )/,"") || key;
+  // Solo preguntas completas. «Y lo mío» necesita contexto y no se debe recortar.
+  return plain
+    .replace(/^que (?:variedades|cepas) (?:hay|quedan|tienen|tenes) (?:disponibles?|en stock)(?: hoy)?$/,"que variedades hay disponibles")
+    .replace(/^que variedades (?:tienen|tenes)(?: hoy)?$/,"que variedades tienen");
 }
 
 const variants = z.array(z.string().trim().max(130)).max(12).transform(list=>list.filter(Boolean));
