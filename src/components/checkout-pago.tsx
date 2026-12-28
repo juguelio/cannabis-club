@@ -15,6 +15,8 @@ const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", 
 
 export type PedidoParaPagar = {
   vence: number | null;
+  /** El pedido ya venció sin comprobante: se sube igual y el club decide. */
+  tardio?: boolean;
   id: string;
   mode: ModoEntrega;
   grams: number;
@@ -116,6 +118,12 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         </p>
       </div>
 
+      {pedido.tardio ? (
+        <p className="note note-warn">
+          El pedido venció sin comprobante y se liberaron el stock y el turno. Si ya transferiste, subí el
+          comprobante igual: el club lo revisa y te escribe para rearmar el pedido con lo que haya disponible.
+        </p>
+      ) : null}
       {pedido.vence != null && (
         <p className="note note-warn">
           Subí el comprobante antes de las {new Intl.DateTimeFormat("es-AR", {
@@ -197,9 +205,11 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
       </div>
 
       <div className="checkout-pie">
-        <button type="button" className="enlace-chico" onClick={cancelar} disabled={busy}>
-          {busy ? "Cancelando…" : pedido.pesosPaquetes.length > 1 ? "Cancelar todos los paquetes" : "Cancelar el pedido"}
-        </button>
+        {pedido.tardio ? null : (
+          <button type="button" className="enlace-chico" onClick={cancelar} disabled={busy}>
+            {busy ? "Cancelando…" : pedido.pesosPaquetes.length > 1 ? "Cancelar todos los paquetes" : "Cancelar el pedido"}
+          </button>
+        )}
         <span className="cell-meta">
           Sin el comprobante el pedido no se cierra: si lo cancelás, el horario y los gramos vuelven a quedar disponibles.
           {" "}

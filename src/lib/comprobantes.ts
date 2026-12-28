@@ -59,7 +59,16 @@ export async function subirComprobante(input: {
   const resultado = await prisma.$transaction(async (tx) => {
     const titularId = origen.pagoComunId ?? input.pickupId;
     const { motivo } = await vencerReservasDelPago(tx, titularId, input.memberId);
-    if (motivo) return { vencido: true, motivo } as const;
+    // Recién vencido por falta de comprobante: el socio que ya transfirió todavía puede subirlo. La prueba
+    // entra a revisión y decide el club; el pedido sigue vencido, con su stock y su turno ya liberados.
+    if (motivo) {
+      const recien = await tx.pickupRequest.findUnique({
+        where: { id: titularId },
+        select: { status: true, paymentProofs: { select: { status: true, createdAt: true } } },
+      });
+      const tardio = recien?.status === "VENCIDA" && estadoDePago(recien.paymentProofs) === "PENDIENTE";
+      if (!tardio) return { vencido: true, motivo } as const;
+    }
     const pickup = await tx.pickupRequest.findUnique({
       where: { id: titularId },
       select: {
@@ -118,6 +127,7 @@ export async function subirComprobante(input: {
       esperado: esperado.esperado,
       aporte: esperado.aporte,
       envio: esperado.envio,
+      tardio: pickup.status === "VENCIDA",
     },
   });
 
@@ -126,7 +136,7 @@ export async function subirComprobante(input: {
     esperado: esperado.esperado,
   });
 
-  return { comprobante: proof, ...analisis, esperadoDelPedido: esperado };
+  return { comprobante: proof, ...analisis, esperadoDelPedido: esperado, tardio: pickup.status === "VENCIDA" };
 }
 
 export async function decidirComprobante(input: {

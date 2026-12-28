@@ -76,12 +76,25 @@ export function estadoDePago(comprobantes: ComprobanteMin[]): EstadoPago {
  * - Con uno en revisión tampoco: primero el club contesta, si no se apilan fotos sin resolver.
  * - Rechazado sí: el socio corrige y sube el bueno.
  * - Pedido cancelado o ya retirado: no.
+ * - Pedido **vencido sin comprobante**: sí, como comprobante tardío (`tardio: true`). El pedido sigue
+ *   vencido; la prueba entra a revisión para que el club decida qué hacer.
  */
 export function puedeSubirComprobante(params: {
   pickupStatus: "SOLICITADA" | "CONFIRMADA" | "RETIRADA" | "VENCIDA" | "CANCELADA";
   estadoPago: EstadoPago;
-}): { ok: true } | { ok: false; codigo: string; mensaje: string } {
-  if (params.pickupStatus === "CANCELADA" || params.pickupStatus === "VENCIDA" || params.pickupStatus === "RETIRADA")
+}): { ok: true; tardio?: boolean } | { ok: false; codigo: string; mensaje: string } {
+  // Vencido sin comprobante: el socio que ya transfirió tiene que poder probarlo. El pedido sigue vencido
+  // (el stock y el turno ya se liberaron), pero el comprobante entra a revisión y decide el club.
+  // Pasó el 28/12 con el legajo 13: pagó a las 11:19 y el pedido había vencido a las 11:13.
+  if (params.pickupStatus === "VENCIDA") {
+    if (params.estadoPago === "PENDIENTE") return { ok: true, tardio: true };
+    return {
+      ok: false,
+      codigo: "PEDIDO_CERRADO",
+      mensaje: "Ese pedido ya venció y tiene un comprobante: el club lo revisó y no hay otro para agregar.",
+    };
+  }
+  if (params.pickupStatus === "CANCELADA" || params.pickupStatus === "RETIRADA")
     return {
       ok: false,
       codigo: "PEDIDO_CERRADO",
