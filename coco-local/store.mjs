@@ -1,11 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { settings, normalize, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { settings, formsFor, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
-import { topicFor } from "./dialogo.mjs";
+import { registered, topicFor } from "./dialogo.mjs";
 import { conversation, publicText } from "./history.mjs";
 
-import { catalog, categoryOf, register, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
+import { catalog, categoryOf, register, privateCatalog, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
 
 // El motivo de una respuesta puntual nunca debe bloquear la conversación siguiente.
 const transient = new Set(["Consulta reservada","Revisar en el teléfono","Sin respuesta aprobada","Respuesta ya enviada",
@@ -57,7 +57,7 @@ export class Store {
         const row = this.db.prepare("SELECT data FROM msg WHERE id=? AND chat=?").get(c.last,c.id);
         const last = row && this.open(row.data,c.last);
         if (last?.source==="in" && !last.control) {
-          const reason = handoff(last.body,this.cfg.options,topicFor(last.body));
+          const reason = handoff(last.body,this.cfg.options,topicFor(last.body,null,this.cfg.options));
           c.handoff = reason && !transient.has(reason) ? reason : null;
         }
       }
@@ -184,7 +184,7 @@ export class Store {
     c.review = false;
     if (!c.ownerId && !event.control) {
       const mode = this.mode(c);
-      const reason = event.media ? "Revisar en el teléfono" : handoff(event.body,o,topicFor(event.body));
+      const reason = event.media ? "Revisar en el teléfono" : handoff(event.body,o,topicFor(event.body,null,o));
       const held = mode !== "off" && transient.has(c.handoff) ? null : c.handoff;
       const silent = old ? "Mensaje anterior" : !onDuty(o,new Date()) ? "Fuera de horario" : null;
       c.handoff = event.echo ? "Respuesta desde el celular" : held ||
@@ -354,23 +354,25 @@ export class Store {
     const last = this.open(row.data,c.last);
     if (last.source !== "in" || last.control) return defer("Atención del equipo");
     const media = last.media || last.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.";
-    const restricted = handoff(last.body,options,topicFor(last.body));
+    const restricted = handoff(last.body,options,topicFor(last.body,null,options));
     if (!review && restricted && restricted !== "Consulta reservada") return defer(restricted);
     const active = () => this.chats.has(c.id) && c.revision === rev && !!c.due;
     const disabled = key => options.disabled.includes(key);
     const plan = async () => {
       if (media) return {answer:attachment,category:"adjunto"};
+      const route = registered(last.body,options);
+      if (route === "disponibilidad") return {answer:disabled(route) ? declined : privateCatalog,category:route};
       if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
-      const intent = topicFor(last.body,history.topic);
-      const topics = [...options.topics,...publicTopics];
-      const exact = topics.find(t=>normalize(t.question)===normalize(query));
+      const intent = topicFor(last.body,history.topic,options);
+      const topics = [...options.topics,...publicTopics.map(t=>({...t,variants:formsFor(t.id,options).slice(1)}))];
+      const exact = typeof route === "number" ? options.topics[route] : route && topics.find(t=>t.id===route);
       const off = t => t.enabled===false || disabled(t.id);
       if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
       if (intent && disabled(intent)) return {answer:declined,category:intent};
       if (exact && off(exact)) return {answer:declined,category:categoryOf(exact)};
-      const fixed = await replyFor(this,c,last.body,history);
+      const fixed = exact ? null : await replyFor(this,c,last.body,history);
       if (!active()) return;
       if (fixed?.text) {
         const category = fixed.topic || "orientacion";
@@ -395,7 +397,7 @@ export class Store {
       if (match && off(match)) return {answer:declined,category:categoryOf(match)};
       const answer = match?.answer || (mode==="draft" ? draft : null);
       if (!answer) return {answer:unknown,category:"desconocida"};
-      if (handoff(answer,options)==="Consulta reservada") return {answer:declined,category:"reservada"};
+      if (handoff(answer,options,null,true)==="Consulta reservada") return {answer:declined,category:"reservada"};
       if (history.repeats(answer,!!exact)) return {answer:repeated,category:"repetida"};
       return {answer,category:match ? categoryOf(match) : "borrador"};
     };

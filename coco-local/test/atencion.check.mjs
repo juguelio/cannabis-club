@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store.mjs";
 import { topicFor, summary } from "../dialogo.mjs";
-import { declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
+import { privateCatalog, declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
 import { parseEvent } from "../channel.mjs";
 
 const admin = { id:"admin1", role:"ADMIN", name:"Administración" };
@@ -293,7 +293,7 @@ test("una consulta reservada recibe una respuesta de cortesía y el chat sigue d
   await store.generate(async()=>{calls++;});
   assert.equal(calls,0);
   assert.deepEqual(lookups,[]);
-  assert.deepEqual(sent,[declined]);
+  assert.deepEqual(sent,[privateCatalog]);
   assert.equal(c.handoff,null);
   incoming("¿Tengo algún pedido activo?");
   await store.generate();
@@ -645,4 +645,82 @@ test("al actualizar solo se retiran avisos antiguos, sin procesar mensajes previ
   assert.equal(store.chats.get(d).ownerId,"operador");
   assert.equal(store.chats.get(d).handoff,"Atención manual");
   assert.equal(store.db.prepare("select count(*) AS n from msg").get().n,4);
+});
+
+test("el lunfardo y los mensajes abreviados llevan al mismo tema sin elegir un socio desde el texto",async()=>{
+  const {store,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],lookups=[];
+  store.channel.send=async(_,text)=>{sent.push(text);return randomUUID();};
+  store.accounts={run:async (...args)=>{lookups.push(args);return {confirmados:1,pendientes:0};}};
+  for(const q of ["Che, ¿en qué quedó lo mío?","Che, q onda con mi pedido?","Y lo mío?","Hola Coco, ¿está listo mi pedido?"]){
+    incoming(q);
+    await store.generate();
+    assert.equal(c.handoff,null);
+  }
+  assert.match(sent[0],/contás un poco más/);
+  assert.equal(lookups.length,3);
+  assert.ok(lookups.every(([action,src,who])=>action==="pedidos"&&src===line&&who===peer.split("@")[0]));
+  assert.ok(sent.slice(1).every(t=>t.includes("un pedido activo")));
+  const count=store.snapshot({catalog:"1"},admin).config.catalog.base.find(t=>t.id==="pedidos").count;
+  assert.equal(count,3);
+});
+
+test("una pregunta por revisar se vincula, hereda el texto, suma usos y se desactiva junto a su respuesta",async()=>{
+  const {store,call,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  const ask=async body=>{incoming(body);await store.generate(async()=>({topic:-1}));return sent.at(-1);};
+  const catalog=()=>store.snapshot({catalog:"1"},admin).config.catalog;
+  const topic={question:"¿Cuáles son los horarios?",answer:"Atendemos por la mañana.",variants:["¿Laburan el finde?","¿Cuándo abren?"]};
+  assert.equal(await ask("¿Laburan el finde?"),unknown);
+  assert.equal(catalog().pending.length,1);
+  assert.ok((await call("configure",{options:{...store.cfg.options,topics:[topic]}})).value);
+  assert.equal(catalog().pending.length,0);
+  assert.equal(await ask("Che, laburan el finde porfa?"),topic.answer);
+  assert.equal(catalog().custom[0].count,2);
+  assert.ok((await call("configure",{options:{...store.cfg.options,topics:[{...topic,enabled:false}]}})).value);
+  for(const q of ["Cuando abren?", "¿LABURAN EL FINDE?", topic.question]) assert.equal(await ask(q),declined);
+  assert.equal(c.handoff,null);
+  const conflict={question:"¿Qué días vienen?",answer:"Martes.",variants:["CHE, CUANDO ABREN?"]};
+  assert.ok((await call("configure",{options:{...store.cfg.options,topics:[topic,conflict]}})).error);
+  assert.ok((await call("configure",{options:{...store.cfg.options,topics:[{...topic,variants:["DESVINCULAR"]}]}})).error);
+});
+
+test("las variantes del catálogo de disponibilidad comparten una salida privada sin buscar inventario por WhatsApp",async()=>{
+  const {store,call,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  const forms=["¿Qué variedad hay hoy?", "que variedades tiene el club", "Che, q onda el catálogo?"];
+  for(const q of forms){incoming(q); await store.generate();}
+  assert.deepEqual(sent,forms.map(()=>privateCatalog));
+  const catalog=store.snapshot({catalog:"1"},admin).config.catalog;
+  assert.equal(catalog.base.find(t=>t.id==="disponibilidad").count,forms.length);
+  assert.equal(catalog.pending.length,0);
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["disponibilidad"]}})).value);
+  incoming(forms[1]); await store.generate();
+  assert.equal(sent.at(-1),declined);
+  assert.equal(c.handoff,null);
+});
+
+test("una variante agregada a la cuenta consulta en el momento y no se salta una desactivación",async()=>{
+  const {store,call,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],requests=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async action=>{requests.push(action);return {pendientes:0,confirmados:2};}};
+  const variants={pedidos:["¿Qué onda el trámite de pedidos?"]};
+  assert.ok((await call("configure",{options:{...store.cfg.options,variants}})).value);
+  incoming("Che, q onda el tramite de pedidos?");await store.generate();
+  assert.match(sent[0],/2 pedidos/);
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["pedidos"]}})).value);
+  incoming("q onda el tramite de pedidos");await store.generate();
+  assert.equal(sent[1],declined);
+  assert.deepEqual(requests,["pedidos"]);
 });

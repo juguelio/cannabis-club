@@ -196,3 +196,7 @@
   .cc .cc-bar nav button svg { display:none; }
   .cc-catalog .cc-save { flex-wrap:wrap; gap:8px; }
 }
+
+.cc-variants summary { cursor:pointer; font-weight:600; color:var(--leaf-text); padding:4px 0; }
+.cc-variants[open] .hint { display:block; margin:5px 0 10px; }
+.cc-variants textarea { resize:vertical; line-height:1.6; }

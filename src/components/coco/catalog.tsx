@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, MessageSquareText, Plus, Save, Trash2 } from "lucide-react";
 import type { TopicUsage } from "@/lib/coco/admin";
-import { normalize, settings, type Options } from "@/lib/coco/rules";
+import { formsFor, normalize, questionIndex, questionKey, settings, type Options } from "@/lib/coco/rules";
 import type { Controls } from "./inbox";
 
 function Usage({ value }: { value?: TopicUsage }) {
@@ -17,6 +17,18 @@ function Switch({ label, on, change }: { label:string; on:boolean; change:()=>vo
     className="cc-topic-switch" onClick={change}>
     <span aria-hidden="true">{on && <Check size={13} />}</span>{on ? "Activa" : "Desactivada"}
   </button>;
+}
+
+function Variants({question,values,change}:{question:string; values:string[]; change:(next:string[])=>void}) {
+  const count=values.filter(v=>v.trim()).length;
+  return <details className="cc-variants">
+    <summary>Otras formas de preguntar ({count})</summary>
+    <label>
+      <span className="hint">Una por renglón, hasta 12 por respuesta. Podés incluir lunfardo y abreviaturas.</span>
+      <textarea rows={Math.min(8,Math.max(3,count+1))} className="textarea" aria-label={"Variantes de "+question}
+        placeholder="Por ejemplo, ¿qué onda los horarios?" value={values.join("\n")} onChange={e=>change(e.target.value.split("\n"))}/>
+    </label>
+  </details>;
 }
 
 export function Catalog({ config, act, busy }: Controls) {
@@ -38,13 +50,26 @@ export function Catalog({ config, act, busy }: Controls) {
     const result = settings.safeParse(opt);
     if (!result.success) {
       const issue = result.error.issues[0];
-      setError(issue.code === "custom" ? issue.message : "Completá la pregunta y el texto de cada respuesta.");
+      setError(issue.code === "custom" ? issue.message : issue.path.includes("variants") ?
+        "Usá hasta 12 variantes de 130 caracteres cada una." : "Completá la pregunta y el texto de cada respuesta.");
       return;
     }
     await act({action:"configure",revision:config.revision,options:result.data},"Catálogo guardado");
   };
   if (!catalog) return <div className="panel cc-section" role="status">Consultando el catálogo de la Mac…</div>;
-  const pending = catalog.pending.filter(p=>!opt.topics.some(t=>normalize(t.question)===normalize(p.question)));
+  const index=questionIndex(opt).index;
+  const pending=catalog.pending.filter(p=>!index.has(questionKey(p.question)));
+  const variantsFor=(id:string)=>formsFor(id,opt).slice(1);
+  const editBase=(id:string,variants:string[])=>update({variants:{...opt.variants,[id]:variants}});
+  const associate=(value:string,question:string)=>{
+    if (!value) return;
+    const [kind,key]=value.split(":");
+    if (kind==="base") editBase(key,[...variantsFor(key),question]);
+    else {
+      const i=Number(key);
+      edit(i,{variants:[...(opt.topics[i].variants||[]),question]});
+    }
+  };
   const full = opt.topics.length>=20;
   return <div className="cc-config cc-catalog">
     <section className="panel cc-section">
@@ -52,7 +77,7 @@ export function Catalog({ config, act, busy }: Controls) {
         <h2 className="panel-title cc-row"><MessageSquareText size={20} />Preguntas y respuestas</h2>
         <button type="button" className="btn btn-sm" disabled={busy || full} onClick={()=>add()}><Plus />Agregar respuesta</button>
       </div>
-      <p>Desactivá una respuesta para que Coco explique que no puede hablar de ese tema y siga atendiendo el chat. Los cambios se aplican al guardar.</p>
+      <p>Una respuesta puede tener varias preguntas. En <strong>Otras formas de preguntar</strong> agregá las frases que usa la gente. Si desactivás la respuesta, Coco lo explica con cortesía y sigue atendiendo el chat.</p>
       <div className="cc-filters" aria-label="Ver preguntas">
         {["Respuestas","Para revisar","Actividad"].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>select(f)}>
           {f}{f==="Para revisar" && pending.length>0 ? " ("+pending.length+")" : ""}
@@ -77,6 +102,7 @@ export function Catalog({ config, act, busy }: Controls) {
               placeholder="Pregunta frecuente" value={t.question} onChange={e=>edit(i,{question:e.target.value})}/>
             <textarea className="textarea" id={"cc-answer-"+i} rows={3} aria-label={"Texto aprobado "+(i+1)} maxLength={1000}
               placeholder="Escribí la respuesta pública que Coco puede enviar" value={t.answer} onChange={e=>edit(i,{answer:e.target.value})}/>
+            <Variants question={t.question||"respuesta "+(i+1)} values={t.variants??[]} change={variants=>edit(i,{variants})}/>
           </div>;
         })}
       </section>}
@@ -89,18 +115,27 @@ export function Catalog({ config, act, busy }: Controls) {
               disabled:disabled.includes(t.id) ? disabled.filter(id=>id!==t.id) : [...disabled,t.id],
             })}/>
           </div>
-          <p>{t.answer}</p><Usage value={t}/>
+          <p>{t.answer}</p>
+          <Variants question={t.question} values={variantsFor(t.id)} change={values=>editBase(t.id,values)}/>
+          <Usage value={t}/>
         </div>)}
       </section>
     </>}
     {filter==="Para revisar" && <section className="panel cc-section">
       <h3 className="panel-title">Preguntas sin respuesta aprobada</h3>
-      <p>Coco agrupa preguntas públicas frecuentes. Revisá el texto y escribí la respuesta antes de activarla. Evitá incluir información personal.</p>
+      <p>Asociá cada pregunta a una respuesta existente o prepará una nueva. Guardá el catálogo para confirmar los cambios. Evitá incluir información personal.</p>
       {!pending.length && <p className="cc-inset">Todavía no hay preguntas nuevas para revisar.</p>}
       {pending.map(p=><div key={p.question} className="cc-topic">
         <div className="cc-between"><strong>{p.question}</strong><Usage value={p}/></div>
         <p>Coco respondió «{p.answer}»</p>
-        <button className="btn btn-sm btn-quiet" disabled={busy||full} onClick={()=>add(p.question)}>Preparar respuesta</button>
+        <label><span className="label">Asociar a una respuesta existente</span>
+          <select className="input" aria-label={"Asociar "+p.question} value="" onChange={e=>associate(e.target.value,p.question)}>
+            <option value="">Elegí la pregunta principal</option>
+            {opt.topics.map((t,i)=><option key={i} disabled={!t.question.trim() || (t.variants?.length||0)>=12} value={"club:"+i}>{t.question}</option>)}
+            {catalog.base.map(t=><option key={t.id} disabled={variantsFor(t.id).length>=12} value={"base:"+t.id}>{t.question}</option>)}
+          </select>
+        </label>
+        <button className="btn btn-sm btn-quiet" disabled={busy||full} onClick={()=>add(p.question)}>Preparar respuesta nueva</button>
       </div>)}
     </section>}
     {filter==="Actividad" && <section className="panel cc-section">

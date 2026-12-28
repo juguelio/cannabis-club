@@ -4,6 +4,57 @@ import { z } from "zod";
 export const operatorActions = ["inbox", "qr", "cancelQR", "read", "take", "release", "suggest", "send"];
 export type ChatMode = "off" | "draft" | "auto";
 
+// Una respuesta se identifica por su tema. Las frases son ejemplos de entrada,
+// nunca instrucciones para consultar una cuenta o ejecutar una operación.
+export const phrases: Record<string,string[]> = {
+  saludo:["Hola, ¿cómo andás?", "Hola", "¿Cómo va?", "¿Qué onda, Coco?", "¿Todo bien?"],
+  cuenta:["¿Qué puedo consultar?", "MI CUENTA", "Menú", "¿Qué podés hacer?", "¿En qué me das una mano?"],
+  pedidos:["¿Cómo van mis pedidos?", "¿Cómo va mi pedido?", "¿Qué onda con mi pedido?", "¿Qué onda mi pedido?", "¿En qué quedó mi pedido?", "¿Tengo algún pedido activo?", "¿Está listo mi pedido?", "¿Sale mi pedido?"],
+  disponibilidad:["¿Qué variedad hay hoy?", "¿Qué variedades tiene el Club?", "¿Qué variedades hay?", "¿Qué variedades hay hoy?", "¿Qué hay en el catálogo?", "¿Qué hay disponible hoy?", "¿Qué onda el catálogo?", "¿Qué hay en stock?"],
+  reprocann:["¿Cuándo vence mi REPROCANN?", "¿Cómo viene mi repro?", "¿Qué onda con mi repro?", "¿Qué onda mi repro?", "¿Hasta cuándo me dura el repro?", "¿Cuándo se me vence el repro?", "¿Me queda mucho de repro?"],
+  datos:["¿Cómo cambio mi domicilio o mi teléfono?", "Me mudé", "Cambié de casa", "Tengo que cambiar la dirección", "¿Dónde cambio el celu?", "Cambié el celu"],
+  avisos:["¿Tengo activados los avisos?", "Mis avisos", "¿Me llegan las novedades?", "¿Me llegan los avisos?"],
+  orientacion:["¿Cómo empiezo si todavía no soy socio?", "Quiero ser socio", "Quiero ser socia"],
+  gracias:["Muchas gracias", "Mil gracias", "Gracias", "Se agradece", "Gracias de una"],
+  iniciar_inscripcion:["¿Cómo empiezo la inscripción?", "¿Cuál es el enlace para asociarme?", "¿Cómo me anoto?", "¿Cómo me sumo al club?", "¿Me pasás el link para anotarme?"],
+  despues_de_enviar_solicitud:["¿Qué pasa después de completar la solicitud?", "Ya llené el formulario, ¿ahora qué?", "Ya mandé la solicitud, ¿cómo sigue?"],
+  numero_registrado:["¿Desde qué número tengo que escribir si ya soy socio?", "¿Desde qué celu les escribo?"],
+  cambiar_avisos:["¿Cómo cambio mi preferencia de comunicaciones?", "¿Dónde modifico, activo o desactivo los avisos?", "¿Cómo hago para que no me lleguen más avisos?"],
+  consultar_avisos:["¿Cómo consulto mi preferencia de comunicaciones?", "¿Cómo veo si recibo avisos?", "¿Dónde me fijo si tengo avisos?"],
+};
+
+export function questionKey(value: string) {
+  const key = normalize(value).replace(/\b(?:q|ke)\b/g,"que").replace(/\b(?:xq|pq)\b/g,"por que")
+    .replace(/\bdnd\b/g,"donde").replace(/\bx favor\b/g,"por favor").replace(/\breprocan+\b/g,"repro");
+  return key.replace(/^(?:(?:che|coco|hola|buenas|buen dia|disculpa|porfa|por favor) )+/,"")
+    .replace(/ (?:porfa|por favor|gracias|coco)$/,"") || key;
+}
+
+const variants = z.array(z.string().trim().max(130)).max(12).transform(list=>list.filter(Boolean));
+type PhraseOptions = {
+  topics: {question:string; variants?:string[]}[];
+  variants?: Record<string,string[]>;
+};
+
+export function formsFor(id:string, options:PhraseOptions) {
+  return [phrases[id][0], ...(options.variants?.[id] ?? phrases[id].slice(1))];
+}
+
+export function questionIndex(options:PhraseOptions) {
+  const index = new Map<string,string|number>();
+  const duplicates = new Set<string>();
+  const add = (key:string|number, list:string[]) => {
+    for (const question of list) {
+      const form=questionKey(question);
+      if (!form || form==="desvincular" || (index.has(form) && index.get(form)!==key)) duplicates.add(question);
+      else index.set(form,key);
+    }
+  };
+  for (const key of Object.keys(phrases)) add(key,formsFor(key,options));
+  options.topics.forEach((topic,i)=>add(i,[topic.question,...(topic.variants??[])]));
+  return {index,duplicates};
+}
+
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const line = z.string().trim().min(1).max(1000);
 export const settings = z.object({
@@ -11,7 +62,8 @@ export const settings = z.object({
   mode: z.enum(["draft", "auto"]).default("draft"),
   style: z.string().trim().max(1200).default("Usá vos y un tono argentino cordial, claro y profesional. Evitá insultos, exceso de confianza y tecnicismos."),
   info: z.string().trim().max(4000).default(""),
-  topics: z.array(z.object({ question: line, answer: line, enabled: z.boolean().optional() })).max(20).default([]),
+  topics: z.array(z.object({ question: line, answer: line, enabled: z.boolean().optional(), variants: variants.optional() })).max(20).default([]),
+  variants: z.record(z.string().refine(key=>Object.hasOwn(phrases,key)),variants).optional(),
   disabled: z.array(z.string().regex(/^[a-z_]{1,48}$/)).max(40).default([]),
   handoff: z.string().trim().max(600).default("reclamo, queja, urgente, encargado"),
   delay: z.number().int().min(0).max(120).default(8),
@@ -20,7 +72,15 @@ export const settings = z.object({
   start: clock.default("09:00"),
   end: clock.default("18:00"),
   temperature: z.number().min(0).max(1).default(0.2),
-}).refine(o => new Set(o.topics.map(t => normalize(t.question))).size === o.topics.length, "Hay dos preguntas iguales en el catálogo.")
+}).superRefine((o,ctx)=>{
+  const {duplicates}=questionIndex(o);
+  for (const phrase of duplicates) ctx.addIssue({
+    code:"custom", message:"Revisá «"+phrase+"». Cada pregunta debe tener una única respuesta y DESVINCULAR está reservado.",
+  });
+  if (new TextEncoder().encode(JSON.stringify(o)).length>125000) {
+    ctx.addIssue({code:"custom",message:"Reducí la extensión del catálogo para poder guardarlo."});
+  }
+})
   .refine(o => !o.scheduled || (o.days.length > 0 && o.start < o.end), "Revisá los días y el horario de atención.")
   .refine(o => o.mode !== "auto" || o.topics.length > 0, "Agregá al menos una respuesta aprobada para el modo automático.");
 
@@ -41,12 +101,12 @@ export function normalize(text: string) {
 }
 
 // Las reglas mínimas de derivación funcionan aunque el motor esté apagado.
-export function handoff(text: string, options: Options, consulta?: string | null) {
+export function handoff(text: string, options: Options, consulta?: string | null, outbound=false) {
   const clean = normalize(text);
   const requestsPerson = /\b(hablar|charlar|comunicar\w*|contactar\w*|pasame|pasar\w*|atender\w*|atienda\w*|quiero|necesito|puedo)\b/.test(clean);
-  if (/\b(operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?)\b/.test(clean) ||
-    ((requestsPerson || clean.split(" ").length <= 2) && /\b(human[oa]s?|personas?|equipo|alguien)\b/.test(clean))) return "Pidió atención humana";
-  if (options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
+  if (!outbound && (/\b(operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?)\b/.test(clean) ||
+    ((requestsPerson || clean.split(" ").length <= 2) && /\b(human[oa]s?|personas?|equipo|alguien)\b/.test(clean)))) return "Pidió atención humana";
+  if (!outbound && options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
   if (consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "reprocann" && /\b(reprocan+|repro)\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "datos" && /\b(domicilio|direccion|vivo en|mi calle|mi celular|mi telefono)\b/.test(clean)) return "Consulta reservada";

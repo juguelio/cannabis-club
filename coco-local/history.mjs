@@ -37,7 +37,7 @@ export function conversation(store, chat, query, options) {
       if (answers.length > 4) answers.shift();
     }
     const prior = topic;
-    topic = incoming ? topicFor(msg.body,prior) : msg.topic || (msg.source !== "coco" ? prior : null);
+    topic = incoming ? topicFor(msg.body,prior,options) : msg.topic || (msg.source !== "coco" ? prior : null);
     const privateTurn = isPrivate(topic) || (!incoming && ["cuenta","saludo"].includes(topic));
     const account = !incoming && (accountContext(msg.body) || (topic==="avisos" && "Se respondió la consulta sobre avisos."));
     const text = privateTurn ? "[consulta privada de la cuenta]" :

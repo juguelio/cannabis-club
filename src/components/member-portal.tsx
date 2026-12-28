@@ -1,14 +1,14 @@
 "use client";
 
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CalendarCheck2, CircleAlert, Leaf, MapPinned, PackageCheck, Truck } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import { memberDocumentStatus } from "@/lib/member-document-status";
 import { Chip } from "./ui";
-import type { Variedad } from "@/lib/variedad-rules";
+import { resumenDisponibilidad, type Variedad } from "@/lib/variedad-rules";
 import { disponibleCarrito, fijarItem, gramosDe, moverItem, PASO_G, quitarItem, totalCarrito } from "@/lib/carrito";
 import { faltaParaMinimo, type Cobertura } from "@/lib/envios";
 import { explicarTope } from "@/lib/tope-rules";
@@ -119,6 +119,7 @@ export function MemberPortal({
   // de qué cepas quiere y el total sale de ahí.
   const { items: carrito, setItems: setCarrito } = useCarrito(data.tope);
   const router = useRouter();
+  const [refrescando, actualizarCatalogo] = useTransition();
   const [filtroPedidos, setFiltroPedidos] = useState<"TODOS" | "ACTIVOS" | "CERRADOS">("TODOS");
   const [filtroCatalogo, setFiltroCatalogo] = useState<"TODAS" | "INDICA" | "SATIVA" | "CBD">("TODAS");
   const [drawerAbierto, setDrawerAbierto] = useState(false);
@@ -341,6 +342,19 @@ export function MemberPortal({
               </p>
             </div></div>
             <div className="panel-body" style={{ display: "grid", gap: 14 }}>
+              {data.member.status === "ACTIVO" && data.member.reprocannOk && (
+                <aside className="note note-mute" aria-label="Resumen de Coco">
+                  <Leaf aria-hidden />
+                  <div>
+                    <b>Coco · Disponibilidad del Club</b>
+                    <p aria-live="polite">{resumenDisponibilidad(variedades)}</p>
+                    <button type="button" className="btn btn-quiet btn-sm" disabled={refrescando}
+                      onClick={() => actualizarCatalogo(() => router.refresh())}>
+                      {refrescando ? "Actualizando…" : "Actualizar disponibilidad"}
+                    </button>
+                  </div>
+                </aside>
+              )}
               {/* El stock por variedad es real, pero si todo está reservado el socio no puede sumar nada:
                   se explica arriba de la grilla para que las tarjetas no se lean como «podés pedir». */}
               {topeTexto.porStock && topeTexto.bloqueado ? (
