@@ -2,6 +2,7 @@ import { etiquetaPreparacion } from "./producto-etiqueta";
 import { prisma } from "./db";
 import { estadoDePago, type EstadoPago } from "./comprobante-rules";
 import { dayKeyOf, labelOf } from "./appointments";
+import { permiteRepetir, plazoComprobante } from "./pedido-vencimiento";
 import type { ModoEntrega } from "./entrega";
 
 /**
@@ -12,6 +13,7 @@ import type { ModoEntrega } from "./entrega";
  * pedido sigue ahí con lo que efectivamente se reservó.
  */
 export type PedidoSocio = {
+  ahoraServidor: number;
   id: string;
   status: string;
   mode: ModoEntrega;
@@ -28,6 +30,10 @@ export type PedidoSocio = {
   pago: EstadoPago;
   pagoMotivo: string | null;
   enTraslado: boolean;
+  vence: number | null;
+  puedeRepetir: boolean;
+  repetido: boolean;
+  motivoSinReserva: string | null;
   createdAt: string;
 };
 
@@ -51,11 +57,13 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
         shipmentItem: { select: { id: true } }, grams: true, aporteEstimado: true, deliveryCostoArs: true, items: { select: { strainName: true, grams: true } },
       } },
       createdAt: true,
+      reemplazaId: true,
+      reemplazo: { select: { id: true } },
       shipmentItem: { select: { id: true } },
       appointment: { select: { scheduledAt: true } },
       items: { select: { strainName: true, grams: true } },
       productos: true,
-      paymentProofs: { select: { status: true, createdAt: true, motivo: true }, orderBy: { createdAt: "asc" } },
+      paymentProofs: { select: { status: true, createdAt: true, reviewedAt: true, motivo: true, motivoSinReserva: true }, orderBy: { createdAt: "asc" } },
     },
   });
   if (!p) return null;
@@ -69,9 +77,12 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
     for (const item of fila.items) variedades.set(item.strainName, (variedades.get(item.strainName) ?? 0) + Number(item.grams));
   }
   const ultimo = p.paymentProofs[p.paymentProofs.length - 1];
+  const pago = estadoDePago(p.paymentProofs);
+  const enTraslado = filas.some((fila) => !!fila.shipmentItem);
   const appt = p.appointment?.scheduledAt ?? null;
 
   return {
+    ahoraServidor: Date.now(),
     id: p.id,
     status: p.status,
     mode: p.deliveryMode as ModoEntrega,
@@ -91,9 +102,13 @@ export async function pedidoDelSocio(id: string, memberId: string): Promise<Pedi
       monto: porGramo == null ? null : Math.round(porGramo * gramos * 100) / 100,
     })),
     preparaciones: p.productos.map(l => ({ id: l.id, etiqueta: etiquetaPreparacion(l), monto: Math.round(Number(l.cantidad) * Number(l.aporte) * 100) / 100 })),
-    pago: estadoDePago(p.paymentProofs),
+    pago,
     pagoMotivo: ultimo?.motivo ?? null,
-    enTraslado: filas.some((fila) => !!fila.shipmentItem),
+    enTraslado,
+    vence: plazoComprobante(p.createdAt, ultimo, enTraslado),
+    puedeRepetir: !enTraslado && permiteRepetir(p.status, pago, !!p.reemplazo),
+    repetido: !!p.reemplazaId,
+    motivoSinReserva: ultimo?.motivoSinReserva ?? null,
     createdAt: p.createdAt.toISOString(),
   };
 }

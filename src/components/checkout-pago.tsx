@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
@@ -8,15 +8,19 @@ import { api, errMsg } from "@/lib/client";
 import { formatearCbu } from "@/lib/cbu";
 import { ComprobantePago, type CobroClub } from "@/components/comprobante-pago";
 import { PasosPedido } from "@/components/checkout-pasos";
+import { CuentaRegresiva, useActualizarAlVencer } from "./cuenta-regresiva";
+import type { EstadoPago } from "@/lib/comprobante-rules";
 import type { ModoEntrega } from "@/lib/entrega";
 
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
 
 export type PedidoParaPagar = {
+  ahoraServidor: number;
+  vencido: boolean;
+  pago: EstadoPago;
+  pagoMotivo: string | null;
   vence: number | null;
-  /** El pedido ya venció sin comprobante: se sube igual y el club decide. */
-  tardio?: boolean;
   id: string;
   mode: ModoEntrega;
   grams: number;
@@ -41,11 +45,7 @@ export type PedidoParaPagar = {
  */
 export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro: CobroClub }) {
   const router = useRouter();
-  useEffect(() => {
-    if (pedido.vence == null) return;
-    const timer = window.setTimeout(() => router.refresh(), Math.max(0, pedido.vence - Date.now()) + 250);
-    return () => window.clearTimeout(timer);
-  }, [pedido.vence, router]);
+  const reloj = useActualizarAlVencer(pedido.vence, pedido.ahoraServidor);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
@@ -110,7 +110,7 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
       <PasosPedido actual={2} />
 
       <div className="checkout-head">
-        <h1 className="checkout-title">La cuenta</h1>
+        <h1 className="checkout-title">{pedido.vencido ? "La reserva venció" : "La cuenta"}</h1>
         <p className="checkout-sub">
           {pedido.cuando ? `${pedido.cuando} · ` : ""}
           {pedido.grams > 0 ? g(pedido.grams) : "Pedido de preparaciones"}
@@ -118,21 +118,11 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         </p>
       </div>
 
-      {pedido.tardio ? (
-        <p className="note note-warn">
-          El pedido venció sin comprobante y se liberaron el stock y el turno. Si ya transferiste, subí el
-          comprobante igual: el club lo revisa y te escribe para rearmar el pedido con lo que haya disponible.
-        </p>
-      ) : null}
       {pedido.vence != null && (
-        <p className="note note-warn">
-          Subí el comprobante antes de las {new Intl.DateTimeFormat("es-AR", {
-            hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "America/Argentina/Buenos_Aires",
-          }).format(pedido.vence)} (hora argentina). Al cumplirse los 15 minutos se liberan el stock y el turno si todavía falta el comprobante.
-        </p>
+        <CuentaRegresiva vence={pedido.vence} reloj={reloj} />
       )}
       <div className="cuenta-total-grande">
-        <small>Transferí</small>
+        <small>{pedido.vencido || pedido.pago === "RECHAZADO" ? "Importe original" : "Transferí"}</small>
         <b className="tnum">{MONEY.format(pedido.total)}</b>
         <ul className="cuenta">
           {pedido.preparaciones.map(l => <li key={l.id}><span>{l.etiqueta}</span><span>{MONEY.format(l.monto)}</span></li>)}
@@ -151,7 +141,7 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
         </ul>
       </div>
 
-      {hayCobro ? (
+      {pedido.vencido ? null : hayCobro ? (
         <div className="cobro-caja">
           {cobro.alias ? (
             <div className="cobro-principal">
@@ -196,26 +186,27 @@ export function CheckoutPago({ pedido, cobro }: { pedido: PedidoParaPagar; cobro
           aporteEstimado={pedido.aporte}
           envioArs={pedido.envio > 0 ? pedido.envio : null}
           modo={pedido.mode}
-          pago="PENDIENTE"
-          pagoMotivo={null}
+          pago={pedido.pago}
+          pagoMotivo={pedido.pagoMotivo}
+          vencido={pedido.vencido}
           cobro={cobro}
-          onSubido={() => router.push(`/portal/pedido/listo/${pedido.id}`)}
+          onSubido={(id) => router.push(`/portal/pedido/listo/${id}`)}
           repetirCobro={false}
         />
       </div>
 
-      <div className="checkout-pie">
-        {pedido.tardio ? null : (
-          <button type="button" className="enlace-chico" onClick={cancelar} disabled={busy}>
-            {busy ? "Cancelando…" : pedido.pesosPaquetes.length > 1 ? "Cancelar todos los paquetes" : "Cancelar el pedido"}
-          </button>
-        )}
+      {pedido.vencido ? (
+        <Link href="/portal#mis-pedidos" className="enlace-chico">Volver a Mis pedidos</Link>
+      ) : <div className="checkout-pie">
+        <button type="button" className="enlace-chico" onClick={cancelar} disabled={busy}>
+          {busy ? "Cancelando…" : pedido.pesosPaquetes.length > 1 ? "Cancelar todos los paquetes" : "Cancelar el pedido"}
+        </button>
         <span className="cell-meta">
-          Sin el comprobante el pedido no se cierra: si lo cancelás, el horario y los gramos vuelven a quedar disponibles.
+          Si cancelás, se libera la reserva.
           {" "}
           <Link href="/portal" className="enlace-chico">Volver al catálogo</Link>
         </span>
-      </div>
+      </div>}
     </div>
   );
 }

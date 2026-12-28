@@ -153,7 +153,7 @@ export async function elegirSocioEnMostrador(page: Page, texto = "Gómez", legaj
  * comprobante, aprobarlo). La grilla puede ofrecer un horario que ya tiene un pedido sin aprobar: se
  * recorre hasta encontrar uno que el club acepte, que es lo que haría el socio.
  */
-export async function crearPedido(page: Page, gramos = 5): Promise<string> {
+export async function crearPedido(page: Page, gramos = 5, desdeManana = false): Promise<string> {
   // Los pedidos abiertos ocupan turnos: se cancelan los que dejaron otros tests para que este tenga
   // lugar. El club los libera al cancelarlos, igual que cuando el socio se arrepiente.
   const abiertos = await (await page.request.get("/api/portal/overview")).json();
@@ -167,7 +167,9 @@ export async function crearPedido(page: Page, gramos = 5): Promise<string> {
   const dias = (grilla.days as Array<{ key: string; estado?: string }>).filter((d) => (d.estado ?? "abierto") === "abierto");
 
   for (const dia of dias) {
+    if (desdeManana && dia.key === grilla.day) continue;
     const delDia = await (await page.request.get(`/api/portal/slots?date=${dia.key}`)).json();
+    if (desdeManana && delDia.alreadyBookedToday) continue;
     const libres = (delDia.slots as Array<{ startMin: number; past: boolean; full: boolean }>).filter((s) => !s.past && !s.full);
 
     for (const libre of libres) {

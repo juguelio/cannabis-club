@@ -1213,6 +1213,9 @@ details.card > div { min-width: 0; max-width: 100%; }
 .comprobante-archivo-datos { display: grid; gap: 1px; min-width: 0; flex: 1; }
 .comprobante-archivo-datos b { font-size: 13px; overflow-wrap: anywhere; }
 .comprobante-archivo-datos small { font-size: 11.5px; color: var(--muted); }
+.comprobante .btn-block, .pago-vencido .btn {
+  white-space: normal; text-wrap: balance; line-height: 1.25; padding: 8px 12px;
+}
 
 /* ── Pago: total grande y alias principal ────────────────────────────────────── */
 .cuenta-total-grande {
@@ -1349,3 +1352,15 @@ select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(-
 .fecha-alta-dias button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: -2px; }
 .fecha-alta-dias button[aria-disabled="true"] { color: var(--muted); background: var(--paper-2); text-decoration: line-through; cursor: not-allowed; }
 .fecha-alta-motivo { margin-top: 6px; padding: 6px 8px; background: var(--ink); color: var(--paper); border-radius: 4px; font-size: .875rem; }
+
+/* El reloj se lee también en un celular angosto, sin cambiar el ancho al contar. */
+.plazo-comprobante {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 8px;
+  background: var(--warn-soft); color: #643f04; border-radius: 10px;
+  margin: 10px 0; padding: 12px; font-size: 13px; line-height: 1.4;
+}
+.plazo-comprobante small { grid-column: 1 / -1; font-size: 12px; }
+.plazo-comprobante strong { font-size: 20px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.plazo-comprobante[data-urgente="true"] { background: #fff1ec; color: #962e19; }
+.pago-vencido { display: grid; gap: 8px; margin-top: 10px; }
+.pago-vencido .note { margin: 0; }

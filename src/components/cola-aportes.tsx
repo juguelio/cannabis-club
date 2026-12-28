@@ -3,6 +3,8 @@
 import { ValidatedForm, Input } from "./validated-form";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, ExternalLink, X } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import { detalleEsperado } from "@/lib/comprobante-rules";
@@ -16,6 +18,7 @@ export type ComprobanteEnCola = {
   pickupId: string;
   montoArs: number | null;
   referencia: string | null;
+  motivoSinReserva: string | null;
   mime: string;
   size: number;
   status: string;
@@ -44,6 +47,7 @@ const fecha = (iso: string) =>
  * Aprobar confirma el pedido; rechazar pide el motivo porque el socio lo va a leer.
  */
 export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
+  const router = useRouter();
   const [items, setItems] = useState(inicial);
   const [busy, setBusy] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
@@ -55,17 +59,18 @@ export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
     setBusy(id);
     setError(null);
     try {
-      const res = await api<{ comprobantes: ComprobanteEnCola[]; confirmado?: boolean }>(`/api/comprobantes/${id}/decision`, {
+      const res = await api<{ comprobantes: ComprobanteEnCola[]; confirmado?: boolean; comprobante: { motivoSinReserva: string | null } }>(`/api/comprobantes/${id}/decision`, {
         body: { decision, motivo: texto ?? null },
       });
       setItems(res.comprobantes);
+      router.refresh();
       setAbierto(null);
       setMotivo("");
       setAviso(
         decision === "APROBAR"
-          ? res.confirmado === false
-            ? "Comprobante aprobado. El pedido ya estaba confirmado: no se tocó."
-            : "Comprobante aprobado y pedido confirmado."
+          ? res.comprobante.motivoSinReserva
+            ? "Comprobante aprobado sin reservar stock. Coordiná con el socio cómo seguir."
+            : res.confirmado ? "Comprobante aprobado y pedido confirmado." : "Comprobante aprobado. El pedido no cambió de estado."
           : "Comprobante rechazado: el socio puede subir otro.",
       );
     } catch (err) {
@@ -78,6 +83,7 @@ export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
   if (!items.length)
     return (
       <div className="empty">
+        {aviso && <p role="status" className="note note-ok">{aviso}</p>}
         No hay comprobantes esperando revisión. Cuando un socio transfiera y suba el suyo, aparece acá.
       </div>
     );
@@ -87,13 +93,22 @@ export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
       {aviso ? <p className="note note-ok">{aviso}</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
       <ul className="rows">
-        {items.map((c) => {
+        {items.toSorted((a, b) => Number(!!b.motivoSinReserva) - Number(!!a.motivoSinReserva)).map((c, indice) => {
           const socio = `${c.pickup.member.firstName} ${c.pickup.member.lastName}`;
           const falta = c.analisis.diferencia != null && c.analisis.diferencia < -0.5;
           const esperado = c.esperado?.esperado ?? null;
           const detalle = detalleEsperado(c.esperado, (n) => MONEY.format(n));
           return (
-            <li key={c.id} style={{ display: "block" }}>
+            <li key={c.id} id={indice === 0 && c.motivoSinReserva ? "sin-reserva" : undefined} style={{ display: "block" }}>
+              {c.motivoSinReserva && (
+                <div className="note note-warn">
+                  <div>
+                    <b>Transferencia informada sin reserva</b> · {c.motivoSinReserva}{" "}
+                    Verificá la acreditación y coordiná con el socio. Aprobar no crea un pedido ni reserva stock.{" "}
+                    <Link className="enlace-chico" href={`/socios/${c.pickup.member.id}`}>Ver legajo y contacto</Link>
+                  </div>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="grow">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -132,7 +147,7 @@ export function ColaAportes({ inicial }: { inicial: ComprobanteEnCola[] }) {
                     <ExternalLink size={14} /> {abierto === c.id ? "Ocultar" : "Ver comprobante"}
                   </button>
                   <button className="btn btn-sm" type="button" disabled={busy === c.id} onClick={() => decidir(c.id, "APROBAR")}>
-                    <Check size={14} /> Aprobar
+                    <Check size={14} /> {c.motivoSinReserva ? "Aprobar solo el comprobante" : "Aprobar"}
                   </button>
                   <button
                     className="btn btn-sm btn-ghost"

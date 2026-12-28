@@ -32,8 +32,13 @@ test("el comprobante protege ambos paquetes y un pago tardío libera los dos", a
 
     const tarde = await crearGrupo(15);
     const respuesta = await subir(tarde.segundo);
-    expect(respuesta.status()).toBe(409);
-    expect((await respuesta.json()).error).toBe("PEDIDO_VENCIDO");
+    // Un cliente anterior puede enviar el comprobante sin pedir volver a reservar.
+    expect(respuesta.status()).toBe(200);
+    expect(await respuesta.json()).toMatchObject({
+      tardio: true,
+      comprobante: { pickupId: tarde.id, status: "EN_REVISION", motivoSinReserva: expect.any(String) },
+    });
+    expect(await db.pickupRequest.count({ where: { reemplazaId: tarde.id } })).toBe(0);
     const sinPago = await crearGrupo(16);
     expect((await page.request.get("/api/portal/overview")).ok()).toBe(true);
     for (const id of [tarde.id, sinPago.id]) {
