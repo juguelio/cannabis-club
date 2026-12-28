@@ -121,7 +121,8 @@ export function handoff(text: string, options: Options, consulta?: string | null
   if (consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "reprocann" && /\b(reprocan+|repro)\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "datos" && /\b(domicilio|direccion|vivo en|mi calle|mi celular|mi telefono)\b/.test(clean)) return "Consulta reservada";
-  const resto = consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") : clean;
+  const resto = consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") :
+    !outbound && consulta === "disponibilidad" ? clean.replace(/\b(stock|variedad(?:es)?|cepas?)\b/g, "") : clean;
   if (/\b(pagar|pagos?|comprobantes?|transferencias?|cbu|cvu|alias|compr\w*|vend\w*|venta|precio\w*|stock|envios?|retiros?|gramos?|flores|variedad(?:es)?|cepas?|geneticas?|cannabis|marihuana|thc|cbd|dosis|receta\w*|salud|medic\w*|tratamient\w*|diagnostic\w*|dni|document\w*|legajos?|credencial\w*|clave\w*)\b/.test(resto) || /\d{6,}/.test(text.replace(/[ .-]/g, ""))) return "Consulta reservada";
   return null;
 }

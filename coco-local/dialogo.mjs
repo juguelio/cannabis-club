@@ -15,7 +15,7 @@ const intro = /^(?:hola |buen dia |buenas(?: tardes| noches)? )?(?:coco )?(?:com
 const ask = /^(?:(?:me (?:decis|contas|dirias|mostras)|(?:me )?podes (?:decir|decirme|contar|ver|mostrar|revisar)|(?:quiero|quisiera|necesito|puedo|podria) (?:saber|consultar|ver|revisar)|consulta(?:r)?|ver) )?(?:si )?/;
 const order = /\bpedidos?\b/;
 const permit = /\b(?:reprocan+|repro)\b/;
-const privateTopics = new Set(["reprocann","pedidos","datos","aclarar"]);
+const privateTopics = new Set(["reprocann","pedidos","datos","aclarar","disponibilidad"]);
 export const isPrivate = topic => privateTopics.has(topic);
 
 // Sólo se admiten palabras de consulta. Cualquier nombre, identificador,
@@ -50,7 +50,7 @@ function followUp(q, previous) {
 
 // El texto sólo elige la consulta. Nunca se usa como identidad del remitente.
 const indexes = new WeakMap();
-const privateRoutes = new Set(["saludo","cuenta","avisos","datos","pedidos","reprocann","orientacion","gracias"]);
+const privateRoutes = new Set(["saludo","cuenta","avisos","datos","pedidos","reprocann","disponibilidad","orientacion","gracias"]);
 export function registered(text, options) {
   if (!options || !text || text.length>260) return;
   let index = indexes.get(options);

@@ -52,9 +52,13 @@ export function armarCatalogo(
     .sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.nombre.localeCompare(b.nombre, "es"));
 }
 
-/** Mismo catálogo de la sesión, sin consultar ni replicar el inventario en el chat. */
+/** El portal y Coco comparten el texto. El puente solo recibe los nombres autorizados. */
 export function resumenDisponibilidad(variedades: Variedad[]) {
-  const nombres = [...new Set(variedades.filter(v => v.disponible && v.stockG > 0).map(v => v.nombre))];
+  return resumenNombresDisponibles(variedades.filter(v => v.disponible && v.stockG > 0).map(v => v.nombre));
+}
+
+export function resumenNombresDisponibles(disponibles: string[]) {
+  const nombres = [...new Set(disponibles)].sort((a,b) => a.localeCompare(b,"es"));
   if (!nombres.length) return "Por ahora no hay variedades con stock disponible.";
   const lista = new Intl.ListFormat("es-AR", { type:"conjunction" }).format(nombres);
   return nombres.length === 1 ? `Hoy figura disponible ${lista}.` : `Hoy figuran disponibles ${lista}.`;

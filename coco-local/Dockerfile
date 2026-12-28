@@ -8,6 +8,7 @@ COPY coco-local/package.json coco-local/package-lock.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit
 FROM dependencias
 COPY src/lib/coco/rules.ts /srv/src/lib/coco/rules.ts
+COPY src/lib/variedad-rules.ts /srv/src/lib/variedad-rules.ts
 RUN ln -s /srv/coco/node_modules /srv/src/node_modules
 COPY coco-local/*.mjs ./
 ENTRYPOINT ["/usr/local/bin/node","/srv/coco/main.mjs"]

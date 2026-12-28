@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store.mjs";
+import { Accounts } from "../socios.mjs";
 import { topicFor, summary } from "../dialogo.mjs";
 import { privateCatalog, declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
 import { parseEvent } from "../channel.mjs";
@@ -279,12 +280,12 @@ test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los com
   assert.equal(sent[4],sent[3]);
 });
 
-test("una consulta reservada recibe una respuesta de cortesía y el chat sigue disponible",async()=>{
+test("sin acceso al catálogo se remite al portal y el chat sigue disponible",async()=>{
   const {store,incoming}=fixture();
   const c=store.chats.get(incoming("Inicio"));
   store.selectMode(c,"auto");
   const lookups=[];
-  store.accounts={run:async action=>{lookups.push(action);return {pendientes:1,confirmados:0};}};
+  store.accounts={run:async action=>{lookups.push(action);return action==="disponibilidad" ? null : {pendientes:1,confirmados:0};}};
   const sent=[];
   store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
   incoming("¿Qué variedades hay?");
@@ -292,13 +293,13 @@ test("una consulta reservada recibe una respuesta de cortesía y el chat sigue d
   let calls=0;
   await store.generate(async()=>{calls++;});
   assert.equal(calls,0);
-  assert.deepEqual(lookups,[]);
+  assert.deepEqual(lookups,["disponibilidad"]);
   assert.deepEqual(sent,[privateCatalog]);
   assert.equal(c.handoff,null);
   incoming("¿Tengo algún pedido activo?");
   await store.generate();
   assert.match(sent[1],/un pedido activo/);
-  assert.deepEqual(lookups,["pedidos"]);
+  assert.deepEqual(lookups,["disponibilidad","pedidos"]);
   assert.equal(store.mode(c),"auto");
 });
 
@@ -690,7 +691,7 @@ test("una pregunta por revisar se vincula, hereda el texto, suma usos y se desac
   assert.ok((await call("configure",{options:{...store.cfg.options,topics:[{...topic,variants:["DESVINCULAR"]}]}})).error);
 });
 
-test("las variantes del catálogo de disponibilidad comparten una salida privada sin buscar inventario por WhatsApp",async()=>{
+test("sin el puente autenticado todas las variantes remiten al portal privado",async()=>{
   const {store,call,incoming}=fixture();
   const c=store.chats.get(incoming("Inicio"));
   store.selectMode(c,"auto");
@@ -713,6 +714,59 @@ test("las variantes del catálogo de disponibilidad comparten una salida privada
   const dupe={question:"¿Qué variedades tenés disponibles hoy?",answer:"Otra respuesta."};
   assert.ok((await call("configure",{options:{...store.cfg.options,topics:[dupe]}})).error);
   assert.equal(topicFor("¿Y lo mío?","pedidos",store.cfg.options),"pedidos");
+});
+
+test("disponibilidad usa la línea y el remitente del puente, sin enviar nombres al modelo",async()=>{
+  const {store,incoming,call}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],queries=[],jobs=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  const answers=[["Ejemplo B","Ejemplo A","Ejemplo A"],["Ejemplo B"],[],null,["Dato\ninválido"],{name:"No mostrar"}];
+  store.accounts=new Accounts();
+  store.accounts.db={query:async (sql,args)=>{
+    queries.push([sql,args]);
+    if (!answers.length) throw Error("Conexión interrumpida");
+    return {rows:[{resultado:answers.shift()}]};
+  }};
+  const ask=async text=>{
+    incoming(text);
+    await store.generate(async job=>{jobs.push(job);return {topic:-1};});
+  };
+  for (let n=0;n<7;n++) await ask("Che, ¿qué variedades hay hoy?");
+  assert.deepEqual(sent,["Hoy figuran disponibles Ejemplo A y Ejemplo B.","Hoy figura disponible Ejemplo B.",
+    "Por ahora no hay variedades con stock disponible.",privateCatalog,privateCatalog,privateCatalog,privateCatalog]);
+  assert.equal(queries.length,7);
+  for (const [sql,args] of queries) {
+    assert.equal(sql,"SELECT coco_rele.disponibilidad($1,$2) AS resultado");
+    assert.deepEqual(args,[line,peer.split("@")[0]]);
+  }
+  assert.equal(jobs.length,0);
+  await ask("¿Atienden el sábado?");
+  assert.equal(jobs.length,1);
+  assert.doesNotMatch(JSON.stringify(jobs),/Ejemplo [AB]|5491100000000/);
+  assert.ok((await call("configure",{options:{...store.cfg.options,disabled:["disponibilidad"]}})).value);
+  await ask("¿Qué variedades hay?");
+  assert.equal(sent.at(-1),declined);
+  assert.equal(queries.length,7);
+});
+
+test("la disponibilidad del borrador sigue siendo privada y se cancela si el equipo toma el chat",async()=>{
+  const {store,call,incoming}=fixture();
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"draft");
+  store.accounts={run:async ()=>["Ejemplo A"]};
+  incoming("¿Qué cepas hay?");
+  await store.generate();
+  assert.equal(c.draft,"Hoy figura disponible Ejemplo A.");
+  incoming("¿Qué variedades hay?");
+  store.accounts.run=async ()=>{
+    await call("take",{chatId:c.id,revision:c.revision});
+    return ["Ejemplo B"];
+  };
+  await store.generate();
+  assert.equal(c.ownerId,admin.id);
+  assert.equal(c.draft,null);
 });
 
 test("una variante agregada a la cuenta consulta en el momento y no se salta una desactivación",async()=>{

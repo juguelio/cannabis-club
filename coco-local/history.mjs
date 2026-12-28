@@ -94,7 +94,7 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
   const name=key=>key?.startsWith("¿") ? key : label(key);
   const memory={focus:focus ? name(focus) : null,covered:[...covered].map(name),pending:[...pending].map(name),
     human:!!(chat.ownerId || (chat.handoff && chat.handoff!=="Borrador para revisar"))};
-  const publicName=key=>isPrivate(key) || ["avisos","cuenta","reservada","disponibilidad"].includes(key) ? "Consulta privada" : name(key);
+  const publicName=key=>isPrivate(key) || ["avisos","cuenta","reservada"].includes(key) ? "Consulta privada" : name(key);
   if (Date.now()-lastTime>86400000) topic=null;
   return {
     memory,

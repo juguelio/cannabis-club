@@ -63,6 +63,10 @@ export class Accounts {
     if (!this.db) throw Error("Servicio de cuenta sin conexión");
     // Si acaba de conectarse, encolar el latido antes de la primera consulta.
     this.refresh?.();
+    if (action === "disponibilidad") {
+      const { rows } = await this.db.query("SELECT coco_rele.disponibilidad($1,$2) AS resultado",[line,sender]);
+      return rows[0]?.resultado;
+    }
     const sql = ["saludo","pedidos","reprocann"].includes(action) ?
       "SELECT coco_rele.consulta_socio($1,$2,$3) AS resultado" : "SELECT coco_rele.por_numero($1,$2,$3) AS resultado";
     const { rows } = await this.db.query(sql,[action, line, sender]);

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, formsFor, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { registered, topicFor } from "./dialogo.mjs";
 import { conversation, publicText } from "./history.mjs";
@@ -410,31 +411,12 @@ export class Store {
       if (media) return {answer:attachment,category:"adjunto"};
       const route = registered(last.body,options);
       if (route === "disponibilidad") {
-        // Mostrar información sobre variedades disponibles intentando consultar el catálogo
-        try {
-          // Intentar obtener variedades activas desde la API del club
-          const apiRes = await fetch("http://127.0.0.1:3000/api/strains?active=true", {
-            method: "GET",
-            headers: { "Accept": "application/json" }
-          });
-          if (apiRes.ok) {
-            const data = await apiRes.json();
-            const strains = data.strains || data;
-            // Filtrar variedades activas
-            const activos = ( strains || [] ).filter((s) => s.active);
-            if (activos.length > 0) {
-              const nombres = activos.map((s) => s.name);
-              const únicos = [...new Set(nombres)];
-              const lista = únicos.length === 1 ? únicos[0] : únicos.join(", ");
-              return { answer: `Hoy figuran disponibles ${lista}.`, category: "disponibilidad" };
-            }
-          }
-        } catch (e) {
-          // Si falla la API, continuar con el mensaje mejorado
-          console.warn("No se pudo verificar stock de variedades:", e);
-        }
-        // Respuesta mejorada: indicar que las variedades varían y guiar al portal
-        return { answer: "Las variedades disponibles cambian diariamente según el stock. Podés consultar el catálogo actual en tu portal privado o preguntame nuevamente más tarde.", category: "disponibilidad" };
+        if (disabled(route)) return {answer:declined,category:route};
+        const names = await resolve(this,c,route).catch(()=>null);
+        // Solo una lista vacía confirmada significa que no hay stock.
+        const valid = Array.isArray(names) && names.every(n=>typeof n==="string" && n.trim() && !/[\r\n]/.test(n));
+        const answer = valid ? resumenNombresDisponibles(names) : privateCatalog;
+        return {answer:answer.length<=4000 ? answer : privateCatalog,category:route,topic:route};
       }
       if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
       const query = publicText(last.body);

@@ -12,7 +12,7 @@ const base = [
   ["saludo",phrases.saludo[0],"Saluda por el nombre de pila si el número corresponde a un socio verificado."],
   ["cuenta",phrases.cuenta[0],"Explica las opciones de consulta del socio."],
   ["pedidos",phrases.pedidos[0],"Resume la cantidad de pedidos activos, confirmados y pendientes de la cuenta."],
-  ["disponibilidad",phrases.disponibilidad[0],privateCatalog],
+  ["disponibilidad",phrases.disponibilidad[0],"Informa solo los nombres de las variedades con stock libre a socios habilitados. Si no se puede verificar el acceso, remite al portal privado."],
   ["reprocann",phrases.reprocann[0],"Informa el estado, la fecha y los días que quedan según la ficha del Club."],
   ["datos",phrases.datos[0],"Guía a Mis datos para que el socio confirme el cambio con su sesión."],
   ["avisos",phrases.avisos[0],"Consulta la preferencia de comunicaciones del socio."],
