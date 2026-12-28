@@ -8,6 +8,7 @@ import {
   leerCobro,
   normalizarCobro,
   puedeSubirComprobante,
+  recuperaAlAprobar,
 } from "@/lib/comprobante-rules";
 
 /**
@@ -193,6 +194,20 @@ describe("detalleEsperado", () => {
 
   it("sin aporte estimado no hay desglose", () => {
     expect(detalleEsperado(esperadoDelPedido({ aporte: null, envio: 25, modo: "ENVIO" }), fmt)).toBeNull();
+  });
+});
+
+describe("recuperaAlAprobar", () => {
+  it("un comprobante en revisión sobre un pedido vencido se recupera al aprobar", () => {
+    expect(recuperaAlAprobar({ pickupStatus: "VENCIDA", motivoSinReserva: null })).toBe(true);
+  });
+
+  it("uno que ya quedó en Aportes sin reserva no se vuelve a reservar solo", () => {
+    expect(recuperaAlAprobar({ pickupStatus: "VENCIDA", motivoSinReserva: "Ya no quedan suficientes gramos." })).toBe(false);
+  });
+
+  it("un pedido abierto se confirma como siempre", () => {
+    expect(recuperaAlAprobar({ pickupStatus: "SOLICITADA", motivoSinReserva: null })).toBe(false);
   });
 });
 

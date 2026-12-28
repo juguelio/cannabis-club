@@ -8,6 +8,7 @@ import {
   analizarMonto,
   estadoDePago,
   puedeSubirComprobante,
+  recuperaAlAprobar,
   type EstadoPago,
 } from "./comprobante-rules";
 import { confirmarEnTransaccion, expireStale, vencerReservasDelPago } from "./pickups";
@@ -147,6 +148,34 @@ export async function decidirComprobante(input: {
   motivo?: string | null;
   ip?: string | null;
 }) {
+  // Repetir el pedido puede fallar por stock, cupo o turno: ahí se reintenta la transacción entera
+  // con el motivo, para que no quede en el camino la reserva que alcanzó a crear `repetirPedido`.
+  let sinReserva: string | null = null;
+  for (let intento = 0; ; intento++) {
+    try {
+      return await decidirEnTransaccion(input, sinReserva);
+    } catch (error) {
+      if (error instanceof SinReserva && !sinReserva) {
+        sinReserva = error.message;
+        continue;
+      }
+      if (error instanceof Prisma.PrismaClientKnownRequestError &&
+          (error.code === "P2034" || error.code === "P2002" || (error.code === "P2010" && error.meta?.code === "40001"))) {
+        if (intento < 3) continue;
+        throw conflict("ESTADO_CAMBIO", "El estado del pedido cambió. Revisá Mis pedidos antes de volver a intentarlo.");
+      }
+      throw error;
+    }
+  }
+}
+
+async function decidirEnTransaccion(input: {
+  id: string;
+  actorId: string;
+  decision: "APROBAR" | "RECHAZAR";
+  motivo?: string | null;
+  ip?: string | null;
+}, sinReserva: string | null) {
   return prisma.$transaction(async (tx) => {
     const proof = await tx.paymentProof.findUnique({
       where: { id: input.id },
@@ -156,7 +185,7 @@ export async function decidirComprobante(input: {
         pickupId: true,
         montoArs: true,
         motivoSinReserva: true,
-        pickup: { select: { id: true, status: true, pagoComunId: true } },
+        pickup: { select: { id: true, status: true, pagoComunId: true, memberId: true } },
       },
     });
     if (!proof) throw notFound("Comprobante inexistente");
@@ -168,10 +197,27 @@ export async function decidirComprobante(input: {
     if (input.decision === "RECHAZAR" && (!motivo || motivo.length < 5))
       throw badRequest("MOTIVO_REQUERIDO", "Contá por qué se rechaza: el socio lo va a leer.");
 
+    // Un comprobante en revisión sobre un pedido ya vencido no lo confirma nadie: el pedido está
+    // fuera de estado y el socio no tiene botón para recuperarlo. Aprobar hace lo mismo que el
+    // comprobante tardío (pedido nuevo con `reemplazaId`) y, si no se puede reservar, deja el
+    // motivo en Aportes en vez de aprobar en el aire.
+    let destinoId = proof.pickupId;
+    let motivoSinReserva = proof.motivoSinReserva;
+    let recuperado = false;
+    if (input.decision === "APROBAR" && recuperaAlAprobar({ pickupStatus: proof.pickup.status, motivoSinReserva })) {
+      if (sinReserva) motivoSinReserva = sinReserva;
+      else {
+        destinoId = await repetirPedido(tx, proof.pickup.pagoComunId ?? proof.pickupId, proof.pickup.memberId);
+        recuperado = true;
+      }
+    }
+
     const actualizado = await tx.paymentProof.update({
       where: { id: proof.id, status: "EN_REVISION" },
       data: {
         status: input.decision === "APROBAR" ? "APROBADO" : "RECHAZADO",
+        pickupId: destinoId,
+        motivoSinReserva,
         reviewedById: input.actorId,
         reviewedAt: new Date(),
         motivo: input.decision === "RECHAZAR" ? motivo : null,
@@ -185,18 +231,29 @@ export async function decidirComprobante(input: {
       entity: "PaymentProof",
       entityId: proof.id,
       ip: input.ip ?? null,
-      payload: { pickupId: proof.pickupId, monto: proof.montoArs ? Number(proof.montoArs) : null, motivo },
+      payload: {
+        pickupId: destinoId,
+        monto: proof.montoArs ? Number(proof.montoArs) : null,
+        motivo,
+        ...(recuperado ? { pedidoVencido: proof.pickupId, recuperado: true } : {}),
+        ...(motivoSinReserva && motivoSinReserva !== proof.motivoSinReserva ? { motivoSinReserva } : {}),
+      },
     } });
     let confirmado = false;
-    if (input.decision === "APROBAR" && !proof.motivoSinReserva) {
+    if (input.decision === "APROBAR" && !motivoSinReserva) {
       const pendientes = await tx.pickupRequest.findMany({
-        where: { ...(proof.pickup.pagoComunId ? { pagoComunId: proof.pickupId } : { id: proof.pickupId }), status: "SOLICITADA" },
+        where: {
+          ...(recuperado
+            ? { OR: [{ id: destinoId }, { pagoComunId: destinoId }] }
+            : proof.pickup.pagoComunId ? { pagoComunId: proof.pickupId } : { id: proof.pickupId }),
+          status: "SOLICITADA",
+        },
         select: { id: true },
       });
       for (const p of pendientes) await confirmarEnTransaccion(tx, { id: p.id, actorId: input.actorId });
       confirmado = pendientes.length > 0;
     }
-    return { comprobante: actualizado, confirmado };
+    return { comprobante: actualizado, confirmado, recuperado };
   }, { isolationLevel: "Serializable", timeout: 15000 });
 }
 
