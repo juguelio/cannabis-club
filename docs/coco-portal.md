@@ -1,5 +1,15 @@
 # Coco en la web y pedidos en el portal
 
+## La mascota flotante
+
+Después de iniciar sesión, tocá a Coco abajo a la derecha para hacer una consulta desde la pantalla actual. Si sos ADMIN, se abre el asistente de consultas internas. Si sos operador, el acceso te lleva a la bandeja de WhatsApp. Los socios activos con verificación pendiente ven la guía del trámite. En las páginas de consultas y del borrador, Coco aparece en el encabezado.
+
+Podés ampliar la ventana, minimizarla con el botón de la barra o apretar Escape. Al volver a abrirla en la misma pantalla se conservan la conversación y lo que estabas escribiendo. **Limpiar** descarta el contenido. Al ir a otra página se cierra la ventana.
+
+Coco reacciona al saludo, a la escritura, a las consultas y a los cambios del borrador. Los gestos son ilustrativos. El estado de un pedido se consulta en **Mis pedidos**. Si activaste la reducción de movimiento en tu dispositivo, vas a ver el dibujo y sus objetos sin animación.
+
+## Consultas y pedidos
+
 **Socio activo y verificado**. En [Abrir Coco](https://republicacannabis.com.ar/portal/coco) podés preguntar «¿Cuánto cupo me queda?», «¿Cómo va mi pedido?», «¿Cuándo vence mi REPROCANN?» o «¿Tengo saldo pendiente?». También podés revisar tus turnos, comprobantes, cobertura y datos de contacto. El catálogo y la preparación requieren un permiso vigente según la ficha del Club.
 
 1. Tocá **Armar un pedido**. El borrador queda en esta pantalla, separado del carrito habitual. Salir o recargar descarta la selección.

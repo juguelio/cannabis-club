@@ -1,0 +1,69 @@
+/* Movimiento por partes, sin imágenes externas ni GIFs. */
+svg.coco-mascot, .cw svg.coco-mascot { flex:none; display:block; width:var(--coco-size,86px); height:auto; overflow:visible; pointer-events:none; }
+.cw .coco-mascot .co-token svg, .coco-mascot .co-token svg { width:27px; height:27px; }
+.coco-mascot .co-move { transform-origin:72px 144px; }
+.co-breathe, .co-bud { transform-origin:72px 104px; }
+.co-crown { transform-origin:71px 46px; }
+.co-arm-l { transform-origin:39px 96px; }
+.co-arm-r { transform-origin:100px 97px; }
+.co-glasses { transform-origin:72px 70px; }
+.co-eye, .co-smile, .co-stars, .co-token { transform-box:fill-box; transform-origin:center; }
+.co-foot { transform-origin:54px 108px; }
+
+@media (prefers-reduced-motion:no-preference) {
+  .cp-launch:is(:hover,:focus-visible) .co-left {animation:co-step .48s ease-out 2}
+  .co-breathe {animation:co-bob 3.3s ease-in-out infinite}
+  .co-crown {animation:co-leaves 3.3s ease-in-out infinite}
+  .co-eye {animation:co-blink 4.7s linear infinite}
+  .co-stars {animation:co-shine 3.3s ease-in-out infinite}
+  .co-token {animation:co-reveal .38s cubic-bezier(.2,.7,.3,1.44)}
+  .co-heart {animation:co-kiss 1.45s ease-out 3;transform-origin:center;transform-box:fill-box}
+  .co-heart-b {animation-delay:.35s}
+  .coco-mascot:not([data-pose="idle"],[data-pose="shrug"],[data-pose="read"],[data-pose="seek"]) .co-smile {animation:co-talk .31s ease-in-out 5}
+  .cp-launch:is(:hover,:focus-visible) .co-arm-l, [data-pose="wave"] .co-arm-l {animation:co-wave .45s ease-in-out 4}
+  .cp-launch:is(:hover,:focus-visible) .co-bud, [data-pose="wave"] .co-bud {animation:co-tilt 1.4s ease-in-out}
+  [data-pose="read"] .co-glasses {animation:co-scan 1.9s ease-in-out infinite}
+  [data-pose="read"] .co-bud {animation:co-read .8s ease-in-out 2}
+  [data-pose="seek"] .co-token {animation:co-search .83s ease-in-out infinite}
+  [data-pose="seek"] .co-bud {animation:co-think 1.66s ease-in-out infinite}
+  [data-pose="shrug"] .co-bud {animation:co-tilt 1.65s ease-in-out 2}
+  [data-pose="shrug"] :is(.co-arm-l,.co-arm-r) {animation:co-shrug .88s ease-in-out 2}
+  [data-pose="jump"] .co-move {animation:co-jump .76s ease-in-out 2}
+  [data-pose="dance"] .co-move {animation:co-dance .82s ease-in-out 3}
+  [data-pose="dance"] .co-arm-l {animation:co-wave .41s ease-in-out 6}
+  [data-pose="dance"] .co-foot, [data-pose="step"] .co-foot {animation:co-step .5s ease-in-out 5}
+  [data-pose="dance"] .co-right, [data-pose="step"] .co-right {animation-delay:.25s}
+  [data-pose="step"] .co-move {animation:co-run .82s ease-in-out 3}
+  [data-pose="show"] .co-arm-r {animation:co-raise 1.04s ease-in-out 2}
+  [data-pose="show"] .co-bud {animation:co-tilt 1.04s ease-in-out 2}
+  [data-pose="carry"] .co-arm-r {animation:co-hold .83s ease-in-out 2}
+  [data-pose="carry"] .co-breathe {animation:co-lift .83s ease-in-out 2}
+  [data-pose="nod"] .co-bud {animation:co-read .56s ease-in-out 3}
+  [data-pose="tick"] .co-move {animation:co-tick .98s ease-in-out 2}
+  [data-pose="tick"] .co-arm-l {animation:co-wave .49s ease-in-out 4}
+  [data-pose="count"] .co-token {animation:co-toss .72s ease-in-out 3}
+  [data-pose="count"] .co-glasses {animation:co-read .72s ease-in-out 3}
+}
+@keyframes co-bob {50%{transform:translateY(-2px) scaleY(1.015)}}
+@keyframes co-leaves {50%{transform:rotate(4deg) translateY(-1px)}}
+@keyframes co-blink {0%,44%,48%,90%,94%,100%{transform:scaleY(1)}46%,92%{transform:scaleY(.07)}}
+@keyframes co-shine {0%,100%{opacity:.5}50%{opacity:1;transform:scale(1.04)}}
+@keyframes co-reveal {from{opacity:0;transform:translateY(13px) scale(.2)}}
+@keyframes co-kiss {0%{opacity:.2;transform:translateY(14px) scale(.2)}50%{opacity:1;transform:translateY(-4px) scale(1.2)}100%{opacity:.4;transform:translateY(-13px) scale(.82)}}
+@keyframes co-talk {50%{transform:scale(.78,.5)}}
+@keyframes co-wave {25%{transform:rotate(27deg)}75%{transform:rotate(-14deg)}}
+@keyframes co-tilt {35%,65%{transform:rotate(-8deg)}}
+@keyframes co-scan {25%{transform:translate(-3px,4px)}70%{transform:translate(3px,4px)}}
+@keyframes co-read {50%{transform:translateY(5px) scaleY(.96)}}
+@keyframes co-search {25%{transform:translate(-7px,-8px)}50%{transform:translate(2px,-16px)}75%{transform:translate(7px,-6px)}}
+@keyframes co-think {25%{transform:rotate(-4deg)}75%{transform:rotate(4deg)}}
+@keyframes co-shrug {45%,68%{transform:translateY(-10px)}}
+@keyframes co-jump {15%{transform:scale(1.05,.91)}45%{transform:translateY(-12px) rotate(-4deg)}76%{transform:scale(1.04,.96)}}
+@keyframes co-dance {25%{transform:rotate(-6deg) translateY(-4px)}75%{transform:rotate(6deg) translateY(-4px)}}
+@keyframes co-step {50%{transform:rotate(22deg) translateY(-4px)}}
+@keyframes co-run {50%{transform:translate(6px,-4px) rotate(3deg)}}
+@keyframes co-raise {42%,62%{transform:translateY(-3px) scaleY(1.13) rotate(-6deg)}}
+@keyframes co-hold {50%{transform:translate(-3px,-9px) rotate(8deg)}}
+@keyframes co-lift {22%{transform:scaleY(.94)}52%{transform:translateY(-4px)}}
+@keyframes co-tick {25%{transform:rotate(6deg)}75%{transform:rotate(-6deg)}}
+@keyframes co-toss {45%{transform:translateY(-18px) rotate(12deg)}80%{transform:translateY(4px)}}

@@ -1,0 +1,107 @@
+.cp-pet {
+  --cp-edge:22px; --cp-floor:0px; --coco-size:92px;
+  position:fixed; z-index:35; right:calc(var(--cp-edge) + env(safe-area-inset-right));
+  bottom:calc(var(--cp-floor) + var(--cp-edge) + env(safe-area-inset-bottom));
+  pointer-events:none;
+}
+.cp-launch {
+  pointer-events:auto; position:relative; display:flex; flex-direction:column; align-items:center; isolation:isolate;
+  cursor:pointer; color:white; font:700 14px/1.1 var(--font-display); text-decoration:none;
+  border:0; background:none; padding:0; user-select:none; border-radius:40%; -webkit-tap-highlight-color:transparent;
+  filter:drop-shadow(0 2px 1px #15351f36) drop-shadow(0 6px 9px #1434251c);
+}
+.cp-launch .coco-mascot {filter:drop-shadow(0 1.4px 0 #fffdf4) drop-shadow(0 -1px 0 #fffdf4) drop-shadow(1.5px 0 0 #fffdf4) drop-shadow(-1.5px 0 0 #fffdf4)}
+.cp-launch span {
+  margin-top:-5px; z-index:-1; background:#173e30; border:2px solid #fffef2; border-radius:100px;
+  padding:4px 14px 3px; color:#fffef2; letter-spacing:.01em;
+}
+.cp-launch:hover span {background:#246944}
+.cp-launch:focus-visible {outline:3px solid var(--violet);outline-offset:4px}
+.cp-launch:active {transform:scale(.96)}
+.cp-launch[aria-expanded="true"] {opacity:0;pointer-events:none}
+.cp-window {
+  --cp-space:18px;
+  position:fixed; inset:auto max(var(--cp-space),env(safe-area-inset-right)) calc(max(var(--cp-space),env(safe-area-inset-bottom)) + var(--cp-keyboard,0px)) auto;
+  width:min(404px,100vw - 2 * var(--cp-space));
+  height:min(594px,min(100dvh,var(--cp-available,100dvh)) - 2 * var(--cp-space) - env(safe-area-inset-bottom));
+  margin:0; max-width:none; max-height:none; border:none; overflow:hidden; pointer-events:auto;
+  border-radius:24px; padding:0; background:var(--paper); color:var(--ink); box-shadow:0 2px 8px #0e2d2614,0 24px 74px #0e2d2638;
+}
+.cp-window::backdrop {background:#0e211922}
+.cp-window[data-expanded="true"] {
+  width:min(670px,100vw - 2 * var(--cp-space)); height:min(810px,min(100dvh,var(--cp-available,100dvh)) - 2 * var(--cp-space) - env(safe-area-inset-bottom));
+}
+.cp-window:has(.cp-guide) {height:auto;max-height:calc(min(100dvh,var(--cp-available,100dvh)) - 2 * var(--cp-space));overflow:auto}
+.cp-inner {display:flex;flex-direction:column;height:100%;min-height:0}
+.cp-head {
+  display:flex;align-items:center;gap:6px;flex:none;padding:10px 14px 10px 12px;color:#fff;
+  background:radial-gradient(ellipse at 0 100%,#347055,transparent 72%),linear-gradient(115deg,#204f3b,#102d26); --coco-size:94px;
+}
+.cp-head>div {margin:0 auto 0 12px;display:grid;gap:3px}
+.cp-head strong {font:700 26px/1.05 var(--font-display);letter-spacing:-.04em}
+.cp-head span {color:#d3eadc;font-size:13px;line-height:1.25}
+.cp-head button {height:36px;width:36px;flex:none;display:grid;place-items:center;border-radius:50%;background:#ffffff14;color:#fff;cursor:pointer}
+.cp-head button:hover {background:#ffffff29}
+.cp-head button:focus-visible {outline:2px solid white}
+.cp-head button svg {width:18px;height:18px}
+.cp-loading, .cp-guide {padding:24px}
+.cp-guide {display:grid;gap:12px;font-size:15px;line-height:1.5}
+.cp-guide strong {font:650 20px var(--font-display)}
+.cp-window .cw, .cp-window .cw-frame, .cp-window .cw-main {
+  display:flex; flex-direction:column;flex:1;min-height:0;margin:0;border:0;padding:0;border-radius:0;box-shadow:none;
+}
+.cp-window .cw-thread {min-height:0;height:auto;flex:1;overflow:auto;background:var(--paper-2);padding:18px}
+.cp-window .cw-message {padding:12px 15px;max-width:100%;line-height:1.45;border:1px solid var(--line-soft)}
+.cp-window .cw-message strong {color:var(--pine);font-size:16px}
+.cp-window .cw-message p {color:var(--ink-2)}
+.cp-window .cw-links {margin-top:10px}
+.cp-window .cw-composer {gap:8px;padding:12px;flex:none}
+.cp-window .cw-composer .input {min-width:0;height:46px;font-size:16px}
+.cp-window .cw-composer .btn {flex:none;min-width:46px;padding:0;height:46px;border-radius:13px}
+.cp-window .cw-composer .btn svg {width:19px;height:19px}
+.cp-window .cw-thread :is(.cw-links a,.cw-lookup) {min-height:28px}
+.cp-topics {margin-top:17px}
+.cp-topics h2 {font:650 14px var(--font-display);margin:0 0 9px 2px;color:var(--ink-2)}
+.cp-topics>div {display:flex;flex-wrap:wrap;gap:7px}
+.cp-topics button {
+  display:flex; align-items:center; gap:6px; padding:8px 12px; border:1px solid var(--line); border-radius:16px;
+  background:var(--paper); color:var(--leaf-text); font-size:13.5px; line-height:1.2; font-weight:600; min-height:36px;
+}
+.cp-topics button.cw-first {color:var(--leaf-ink);background:var(--leaf);border-color:transparent}
+.cp-topics button:hover {box-shadow:0 0 0 1px var(--leaf)}
+.cp-tools {display:flex;justify-content:space-between;gap:12px;padding:0 14px;background:var(--paper);border-top:1px solid var(--line-soft)}
+.cp-tools button {font-size:13px;display:flex;align-items:center;gap:6px;font-weight:550;color:var(--leaf-text);min-height:38px}
+.cp-tools button:last-child {color:var(--muted)}
+.cp-tools button:hover {text-decoration:underline}
+body:has(.cp-window[open]) {overflow:hidden}
+:is(.page,.member-main):has(.cp-pet) {padding-bottom:142px}
+.cp-pet[data-inbox="true"] {--cp-floor:100px}
+
+@media (max-width:900px) {
+  .cp-pet {--cp-edge:12px;--coco-size:72px}
+  .cp-pet[data-team="true"] {--cp-floor:70px}
+  .cp-pet[data-inbox="true"] {--cp-floor:158px}
+  .cp-launch span {font-size:12px;padding:4px 11px 3px}
+  .page:has(.cp-pet) {padding-bottom:calc(192px + env(safe-area-inset-bottom))}
+}
+@media (max-width:640px) {
+  .member-main:has(.cartbar) .cp-pet {--cp-floor:70px}
+  .member-main:has(.cp-pet):has(.cartbar) {padding-bottom:calc(192px + env(safe-area-inset-bottom))}
+  .cp-window {--cp-space:9px;border-radius:20px}
+  .cp-head {--coco-size:80px;padding:8px 10px}
+  .cp-head strong {font-size:23px}
+  .cp-window .cw-thread {padding:13px}
+}
+@media (max-width:370px),(max-height:590px) {
+  .cp-head {--coco-size:62px;gap:3px;padding:6px 8px}
+  .cp-head strong {font-size:20px}
+  .cp-head span {font-size:12px}
+  .cp-window .cw-composer {padding:8px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .cp-window[open] {animation:cp-open .19s ease-out}
+  .cp-launch {transition:transform .15s}
+  .cp-launch:hover {transform:translateY(-3px)}
+}
+@keyframes cp-open {from{opacity:0;transform:translateY(6px)}}
+@media print { .cp-pet,.coco-mascot {display:none!important} }

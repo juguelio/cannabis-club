@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
-  Bot,
+  ListFilter,
+  Trash2,
   ClipboardList,
   HelpCircle,
   MessageCircle,
@@ -14,52 +16,96 @@ import {
   X,
 } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
+import { normalize } from "@/lib/coco/rules";
 import { adminExamples, interpret, memberExamples, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
+import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
 import "./web.css";
 
 type Turn = { question: string; answer: Answer; topic?: string; time: string };
-type Props = { admin: true; memberId?: never } | { admin?: false; memberId: string };
+type Props = (
+  { admin: true; memberId?: never; initialOrder?: never } | { admin?: false; memberId: string; initialOrder?: Answer }
+) & { floating?: boolean; onMotion?: (action: CocoAction) => void };
 const time = new Intl.DateTimeFormat("es-AR", {
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
   timeZone: "America/Argentina/Buenos_Aires",
 });
-export function WebAssistant({ admin = false, memberId }: Props) {
+export function WebAssistant({ admin = false, memberId, floating = false, initialOrder, onMotion }: Props) {
+  const router = useRouter();
+  const [motion, play] = useCocoMotion(initialOrder && !initialOrder.draft ? "ayuda" : "saludo");
+  const animate = onMotion ?? play;
   const [text, setText] = useState("");
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>(
+    initialOrder && !initialOrder.draft ? [{ question: "Armar un pedido", answer: initialOrder, time: "" }] : [],
+  );
+  const [showTopics, setShowTopics] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft | undefined>(initialOrder?.draft);
   const box = useRef<HTMLDivElement>(null);
   const prompts = admin ? adminExamples : memberExamples;
   const last = turns.at(-1);
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [draft]);
+    if (!floating) window.scrollTo(0, 0);
+  }, [draft, floating]);
   useEffect(() => {
-    if (box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [last, busy, draft]);
+    const log = box.current;
+    if (!log) return;
+    const turn = log.lastElementChild;
+    if (turn && floating && last && !busy && turn.clientHeight > log.clientHeight - 24) {
+      log.scrollTop += turn.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
+    } else log.scrollTop = !last && !busy ? 0 : log.scrollHeight;
+  }, [last, busy, draft, showTopics, floating]);
+
+  function clear() {
+    animate("limpiar");
+    setTurns([]);
+    setText("");
+    setShowTopics(true);
+  }
 
   async function ask(raw: string) {
     const question = raw.trim();
     if (!question || busy) return;
+    const query = interpret(question, admin, last?.topic);
+    if (floating && !admin && query?.topic === "armar") {
+      animate("armar");
+      router.push("/portal/coco?preparar=1");
+      return;
+    }
+    const phrase = normalize(question)
+      .replace(/\bcoco\b/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const thanks = /^(?:(?:muchas |mil )?gracias|se agradece|gracias por la ayuda|sos un genio)$/.test(phrase);
+    const greeting =
+      /^(?:hola |buenas )?(?:hola|buenas|buen dia|buenas tardes|buenas noches|como andas|que onda|como va|como estas|todo bien)$/.test(
+        phrase,
+      );
+    if (query) animate("busca");
     setBusy(true);
     setText("");
-    const query = interpret(question, admin, last?.topic);
+    setShowTopics(false);
     let answer: Answer;
     try {
       answer = query
         ? await api<Answer>(admin ? "/api/coco/interno" : "/api/portal/coco", {
             body: admin ? query : { ...query, expectedAccount: memberId },
           })
-        : {
-            title: "¿Me das un poco más de detalle?",
-            text: admin
-              ? "Podés elegir una consulta de la lista, escribir «legajo» y su número o «pedido» y el código completo. Desde acá solo puedo hacer consultas."
-              : "Puedo ayudarte con tu propia cuenta y a preparar un pedido. Probá con una de las opciones o escribime, por ejemplo, «¿Cuánto cupo me queda?».",
-          };
+        : thanks
+          ? { title: "¡De nada!", text: "Cuando necesites una mano, acá estoy." }
+          : greeting
+            ? { title: "¡Hola! Soy Coco.", text: "¿Qué querés consultar hoy?" }
+            : {
+                title: "¿Me das un poco más de detalle?",
+                text: admin
+                  ? "Podés elegir una consulta de la lista, escribir «legajo» y su número o «pedido» y el código completo. Desde acá solo puedo hacer consultas."
+                  : "Puedo ayudarte con tu propia cuenta y a preparar un pedido. Probá con una de las opciones o escribime, por ejemplo, «¿Cuánto cupo me queda?».",
+              };
+      animate(query?.topic ?? (thanks ? "gracias" : greeting ? "saludo" : "ayuda"));
     } catch (error) {
+      animate("ayuda");
       answer = { title: "No pude consultar la web", text: errMsg(error) };
     } finally {
       setBusy(false);
@@ -74,42 +120,50 @@ export function WebAssistant({ admin = false, memberId }: Props) {
     setTurns((t) => [...t.slice(-15), turn]);
   }
   if (draft && memberId) return <AssistedOrder initial={draft} memberId={memberId} close={() => setDraft(undefined)} />;
+  const topics = prompts.map((example, i) => (
+    <button
+      type="button"
+      key={example}
+      className={i === 0 ? "cw-first" : ""}
+      onClick={() => ask(example)}
+      disabled={busy}
+    >
+      {i === 0 && <ClipboardList />}
+      {example}
+      {!floating && <ArrowRight />}
+    </button>
+  ));
   return (
     <div className="cw">
-      <div className="cw-back">
-        <Link href={admin ? "/coco" : "/portal"}>
-          <ArrowLeft />
-          {admin ? "Volver a COCO" : "Volver al portal"}
-        </Link>
-        <span>
-          <ShieldCheck />
-          {admin ? "Solo ADMIN · Lectura" : "Sesión privada"}
-        </span>
-      </div>
+      {!floating && (
+        <div className="cw-back">
+          <Link href={admin ? "/coco" : "/portal"}>
+            <ArrowLeft />
+            {admin ? "Volver a COCO" : "Volver al portal"}
+          </Link>
+          <span>
+            <ShieldCheck />
+            {admin ? "Solo ADMIN · Lectura" : "Sesión privada"}
+          </span>
+        </div>
+      )}
       <section className="panel cw-frame">
         <div className="cw-main">
-          <div className="cw-heading">
-            <span className="cw-mark">
-              <Bot />
-            </span>
-            <div>
-              <h1>{admin ? "Coco · Consultas internas" : "Coco · Mi portal"}</h1>
-              <p>{admin ? "Información del Club" : "Asistente del socio"}</p>
+          {!floating && (
+            <div className="cw-heading">
+              <CocoMascot {...motion} />
+              <div>
+                <h1>{admin ? "Coco · Consultas internas" : "Coco · Mi portal"}</h1>
+                <p>{admin ? "Información del Club" : "Asistente del socio"}</p>
+              </div>
+              {!!turns.length && (
+                <button className="btn btn-quiet btn-sm" disabled={busy} onClick={clear}>
+                  <X />
+                  Limpiar
+                </button>
+              )}
             </div>
-            {!!turns.length && (
-              <button
-                className="btn btn-quiet btn-sm"
-                disabled={busy}
-                onClick={() => {
-                  setTurns([]);
-                  setText("");
-                }}
-              >
-                <X />
-                Limpiar
-              </button>
-            )}
-          </div>
+          )}
           <div className="cw-thread" ref={box} role="log" aria-label="Consultas a Coco">
             <div className="cw-message">
               <strong>{admin ? "¿Qué querés revisar?" : "¡Hola! ¿En qué te doy una mano?"}</strong>
@@ -155,7 +209,7 @@ export function WebAssistant({ admin = false, memberId }: Props) {
                         <ArrowRight />
                       </Link>
                     ))}
-                    <time>{time}</time>
+                    {time && <time>{time}</time>}
                   </div>
                 </div>
               </div>
@@ -165,7 +219,32 @@ export function WebAssistant({ admin = false, memberId }: Props) {
                 Consultando la web del Club…
               </div>
             )}
+            {floating && showTopics && (
+              <div className="cp-topics">
+                <h2>Consultas rápidas</h2>
+                <div>{topics}</div>
+              </div>
+            )}
           </div>
+          {floating && !!turns.length && (
+            <div className="cp-tools">
+              <button
+                type="button"
+                aria-expanded={showTopics}
+                onClick={() => {
+                  setShowTopics((v) => !v);
+                  animate(showTopics ? "reposo" : "saludo");
+                }}
+              >
+                <ListFilter />
+                Consultas rápidas
+              </button>
+              <button type="button" onClick={clear} disabled={busy}>
+                <Trash2 />
+                Limpiar
+              </button>
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -176,7 +255,11 @@ export function WebAssistant({ admin = false, memberId }: Props) {
             <input
               className="input"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (!text || !value) animate(value ? "lee" : "reposo");
+                setText(value);
+              }}
               maxLength={260}
               autoComplete="off"
               aria-label="Pregunta para Coco"
@@ -187,25 +270,19 @@ export function WebAssistant({ admin = false, memberId }: Props) {
             </button>
           </form>
         </div>
-        <aside className="cw-topics">
-          <h2>
-            <MessageCircle />
-            Consultas rápidas
-          </h2>
-          <div>
-            {prompts.map((example, i) => (
-              <button key={example} className={i === 0 ? "cw-first" : ""} onClick={() => ask(example)} disabled={busy}>
-                {i === 0 && <ClipboardList />}
-                {example}
-                <ArrowRight />
-              </button>
-            ))}
-          </div>
-          <small>
-            <HelpCircle />
-            El historial de esta pantalla se borra al salir. No se envía a WhatsApp.
-          </small>
-        </aside>
+        {!floating && (
+          <aside className="cw-topics">
+            <h2>
+              <MessageCircle />
+              Consultas rápidas
+            </h2>
+            <div>{topics}</div>
+            <small>
+              <HelpCircle />
+              El historial de esta pantalla se borra al salir. No se envía a WhatsApp.
+            </small>
+          </aside>
+        )}
       </section>
     </div>
   );

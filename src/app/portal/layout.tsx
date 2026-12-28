@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { portalOverview } from "@/lib/pickups";
 import { PortalHeader } from "@/components/portal-header";
 import { getBrandView } from "@/lib/brand-db";
+import { CocoPet } from "@/components/coco/pet";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,14 @@ export default async function PortalLayout({ children }: { children: React.React
   const [member, overview, brand] = await Promise.all([
     prisma.member.findUnique({
       where: { id: session.memberId },
-      select: { firstName: true, locality: true, province: true, postalCode: true },
+      select: {
+        firstName: true,
+        locality: true,
+        province: true,
+        postalCode: true,
+        status: true,
+        verificationStatus: true,
+      },
     }),
     portalOverview(session.memberId).catch(() => null),
     getBrandView().catch(() => null),
@@ -38,6 +46,13 @@ export default async function PortalLayout({ children }: { children: React.React
         activos={overview?.pickupTotals?.activos ?? 0}
       />
       {children}
+      {!session.mustChangePassword &&
+        member?.status === "ACTIVO" &&
+        (member.verificationStatus === "VERIFICADO" ? (
+          <CocoPet key={session.memberId} mode="member" memberId={session.memberId} />
+        ) : (
+          <CocoPet key={session.memberId} mode="guide" />
+        ))}
     </>
   );
 }
