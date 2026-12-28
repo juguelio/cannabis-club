@@ -1,4 +1,4 @@
-import { normalize } from "../src/lib/coco/rules.ts";
+import { normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
 
 const portal = "https://republicacannabis.com.ar/portal";
 function menu(disabled) {
@@ -49,7 +49,24 @@ function followUp(q, previous) {
 }
 
 // El texto sólo elige la consulta. Nunca se usa como identidad del remitente.
-export function topicFor(text, previous) {
+const indexes = new WeakMap();
+const privateRoutes = new Set(["saludo","cuenta","avisos","datos","pedidos","reprocann","orientacion","gracias"]);
+export function registered(text, options) {
+  if (!options || !text || text.length>260) return;
+  let index = indexes.get(options);
+  if (!index) {
+    index=questionIndex(options).index;
+    indexes.set(options,index);
+  }
+  return index.get(questionKey(text));
+}
+export function topicFor(text, previous, options) {
+  const route=registered(text,options);
+  if (privateRoutes.has(route)) return route;
+  if (route!==undefined) return null;
+  if (/^(?:que onda (?:con )?|en que quedo |como (?:va|viene) |ya esta |y )lo mio$/.test(questionKey(text))) {
+    return ["pedidos","reprocann"].includes(previous) ? previous : "tema";
+  }
   const raw = normalize(text);
   if (/^(?:(?:muchas|buenisimo|genial|dale|perfecto|listo) )?gracias(?: coco)?$/.test(raw)) return "gracias";
   const clean = raw.replace(/ (?:por favor|porfa|gracias|coco)$/,"");

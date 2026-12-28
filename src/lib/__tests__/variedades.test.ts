@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { armarCatalogo } from "../variedad-rules";
+import { armarCatalogo, resumenDisponibilidad } from "../variedad-rules";
 
 const cepa = (
   id: string,
@@ -72,4 +72,14 @@ describe("catálogo de variedades del socio", () => {
     const [v] = armarCatalogo([cepa("abc", "Alfa", { fotoVersion: 3 })], new Map());
     expect(v.foto).toBe("/api/variedades/abc/foto?v=3");
   });
+});
+
+it("el resumen privado usa solo variedades activas con saldo positivo y se actualiza con el catálogo",()=>{
+  const variedades=[cepa("1","Ejemplo A"),cepa("2","Ejemplo B"),cepa("3","Ejemplo C",{active:false})];
+  const saldo = new Map([["1",10],["2",0],["3",10]]);
+  expect(resumenDisponibilidad(armarCatalogo(variedades,saldo))).toBe("Hoy figura disponible Ejemplo A.");
+  saldo.set("2",2);
+  expect(resumenDisponibilidad(armarCatalogo(variedades,saldo))).toBe("Hoy figuran disponibles Ejemplo A y Ejemplo B.");
+  saldo.set("1",0);saldo.set("2",-1);
+  expect(resumenDisponibilidad(armarCatalogo(variedades,saldo))).toContain("no hay variedades");
 });

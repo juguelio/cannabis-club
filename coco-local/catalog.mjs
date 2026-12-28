@@ -1,6 +1,7 @@
-import { normalize } from "../src/lib/coco/rules.ts";
+import { formsFor, normalize, phrases, questionKey } from "../src/lib/coco/rules.ts";
 import { publicTopics } from "./socios.mjs";
 
+export const privateCatalog = "Disculpá, por WhatsApp no comparto ese listado. Si ya sos socio, podés consultarlo en tu portal privado.";
 export const declined = "Disculpá, de ese tema no puedo hablar por acá. Si querés, podés preguntarme por otra cosa.";
 export const unknown = "Por ahora no tengo información confirmada sobre eso. Si querés, podés hacerme otra pregunta o pedirme hablar con el equipo.";
 export const attachment = "Por acá solo puedo leer mensajes de texto. ¿Me escribís tu consulta, por favor?";
@@ -8,21 +9,22 @@ export const unavailable = "En este momento no puedo verificar eso. ¿Me lo volv
 export const repeated = "Eso es todo lo que tengo confirmado sobre ese tema. Si necesitás más detalles, podés pedirme hablar con el equipo.";
 
 const base = [
-  ["saludo","Hola, ¿cómo andás?","Saluda por el nombre de pila si el número corresponde a un socio verificado."],
-  ["cuenta","¿Qué puedo consultar?","Explica las opciones de consulta del socio."],
-  ["pedidos","¿Cómo van mis pedidos?","Resume la cantidad de pedidos activos, confirmados y pendientes de la cuenta."],
-  ["reprocann","¿Cuándo vence mi REPROCANN?","Informa el estado, la fecha y los días que quedan según la ficha del Club."],
-  ["datos","¿Cómo cambio mi domicilio o mi teléfono?","Guía a Mis datos para que el socio confirme el cambio con su sesión."],
-  ["avisos","¿Tengo activados los avisos?","Consulta la preferencia de comunicaciones del socio."],
-  ["orientacion","¿Cómo empiezo si todavía no soy socio?","Orienta sobre la inscripción en la web y el teléfono registrado."],
-  ["gracias","Muchas gracias","¡De nada! Si necesitás algo más, acá estoy."],
+  ["saludo",phrases.saludo[0],"Saluda por el nombre de pila si el número corresponde a un socio verificado."],
+  ["cuenta",phrases.cuenta[0],"Explica las opciones de consulta del socio."],
+  ["pedidos",phrases.pedidos[0],"Resume la cantidad de pedidos activos, confirmados y pendientes de la cuenta."],
+  ["disponibilidad",phrases.disponibilidad[0],privateCatalog],
+  ["reprocann",phrases.reprocann[0],"Informa el estado, la fecha y los días que quedan según la ficha del Club."],
+  ["datos",phrases.datos[0],"Guía a Mis datos para que el socio confirme el cambio con su sesión."],
+  ["avisos",phrases.avisos[0],"Consulta la preferencia de comunicaciones del socio."],
+  ["orientacion",phrases.orientacion[0],"Orienta sobre la inscripción en la web y el teléfono registrado."],
+  ["gracias",phrases.gracias[0],"¡De nada! Si necesitás algo más, acá estoy."],
   ...publicTopics.map(t=>[t.id,t.question,t.answer]),
 ];
 const builtins = new Set(base.map(([key])=>key));
 
 // Para preguntas nuevas solo se conservan frases públicas con vocabulario
 // acotado. Si contienen algo más, se cuenta el caso sin copiar el mensaje.
-const words = new Set(("a al que cuando como cual cuales cuantos donde en desde hasta de del para por con sin es son hay el la los las un una y se puedo puede pueden podrian me quiero saber necesito quisiera consultar informacion sobre tienen tiene aceptan atienden abren cierran abre cierra dias dia horarios horario hora horas sabados domingos lunes martes miercoles jueves viernes feriados fin semana hoy manana tarde noche todos club asociacion atencion presencial secretaria oficina sede sucursal queda direccion llegar estacionamiento contacto correo mail email comunicar comunicarme telefono turnos turno previo sacar pedir solicitar hace falta alta tramite inscripcion asociarme inscribirme socio socia socios socias requisitos edad minima solicitud completar demora tarda tiempo revision formulario estado registro registrarme pagina web portal entrar ingreso acceder acceso iniciar sesion ayuda problemas google novedad novedades actividades eventos talleres reuniones gracias hola buen buenas tardes buenos").split(" "));
+const words = new Set(("a al que cuando como cual cuales cuantos donde en desde hasta de del para por con sin es son hay el la los las un una y se puedo puede pueden podrian me quiero saber necesito quisiera consultar informacion sobre tienen tiene aceptan atienden abren cierran abre cierra dias dia horarios horario hora horas sabados domingos lunes martes miercoles jueves viernes feriados fin semana hoy manana tarde noche todos club asociacion atencion presencial secretaria oficina sede sucursal queda direccion llegar estacionamiento contacto correo mail email comunicar comunicarme telefono turnos turno previo sacar pedir solicitar hace falta alta tramite inscripcion asociarme inscribirme socio socia socios socias requisitos edad minima solicitud completar demora tarda tiempo revision formulario estado registro registrarme pagina web portal entrar ingreso acceder acceso iniciar sesion ayuda problemas google novedad novedades actividades eventos talleres reuniones gracias hola buen buenas tardes buenos che onda laburan labura laburando andan abren arrancan arranca arrancar finde abierto abierta abiertos abiertas estan ta tan hay anotarse anoto sumo sumarme se hacer paso pasa papeles piden hace tardan celu celu numero anotarme tengo dale porfa coco q ke x favor dnd xq pq").split(" "));
 
 export function safeQuestion(input) {
   if (input.length>120 || !/^[\p{L}\s¿?¡!.,]+$/u.test(input)) return "";
@@ -40,6 +42,7 @@ const fallback = [
   ["desconocida","Otras consultas sin respuesta",unknown],
   ["repetida","Preguntas ya respondidas",repeated],
   ["temporal","Información temporalmente no disponible",unavailable],
+  ["tema","Preguntas ambiguas","Pide más contexto para entender la pregunta."],
   ["aclarar","Consultas que requieren aclaración","Pide más contexto antes de consultar la cuenta."],
 ];
 
@@ -61,16 +64,23 @@ export function catalog(store) {
   const known=new Set();
   const rows=store.db.prepare("SELECT * FROM catalog ORDER BY updated DESC").all();
   const counts=new Map(rows.map(r=>[r.id,store.open(r.data,r.id)]));
-  const usage=key=>{
-    const id=store.hash("catalog/"+key);
-    known.add(id);
-    const stat=counts.get(id);
-    return {count:stat?.count||0,at:stat?.at||null};
+  const usage=(key,forms=[])=>{
+    const keys=new Set([key,...forms.map(customKey)]);
+    const normalized=new Set(forms.map(questionKey));
+    for (const row of counts.values()) if (row.question && normalized.has(questionKey(row.question))) keys.add(customKey(row.question));
+    let count=0, at=0;
+    for (const value of keys) {
+      const id=store.hash("catalog/"+value);
+      known.add(id);
+      const stat=counts.get(id);
+      if (stat) {count+=stat.count; at=Math.max(at,stat.at);}
+    }
+    return {count,at:at||null};
   };
   return {
-    base:base.map(([id,question,answer])=>({id,question,answer,...usage(id)})),
+    base:base.map(([id,question,answer])=>({id,question,answer,...usage(id,formsFor(id,options))})),
     system:fallback.map(([id,question,answer])=>({id,question,answer,...usage(id)})).filter(t=>t.count),
-    custom:options.topics.map(t=>usage(customKey(t.question))),
+    custom:options.topics.map(t=>usage(customKey(t.question),[t.question,...(t.variants||[])])),
     pending:[...counts].flatMap(([id,item])=>item.question&&!known.has(id)?[{...item,answer:unknown}]:[]),
   };
 }

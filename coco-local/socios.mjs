@@ -1,5 +1,5 @@
 import { greeting, summary, topicFor } from "./dialogo.mjs";
-import { normalize } from "../src/lib/coco/rules.ts";
+import { normalize, phrases } from "../src/lib/coco/rules.ts";
 
 const signup = "Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club.";
 const phone = "Si ya sos socio, escribí desde el número que registraste en Mis datos.";
@@ -13,11 +13,11 @@ const answers = {
 // Fragmentos públicos de la bienvenida y el menú. El modelo puede elegir el
 // tema de una repregunta, pero nunca consultar la cuenta ni conocer su estado.
 export const publicTopics = [
-  { id:"iniciar_inscripcion", question:"¿Cómo empiezo la inscripción? ¿Cuál es el enlace para asociarme?", answer:signup },
-  { id:"despues_de_enviar_solicitud", question:"¿Qué pasa después de completar la solicitud?", answer:"Una vez que completás la solicitud, esperá la revisión del Club." },
-  { id:"numero_registrado", question:"¿Desde qué número tengo que escribir si ya soy socio?", answer:phone },
-  { id:"cambiar_avisos", question:"¿Cómo cambio mi preferencia de comunicaciones? ¿Dónde modifico, activo o desactivo los avisos?", answer:preferences },
-  { id:"consultar_avisos", question:"¿Cómo consulto mi preferencia de comunicaciones? ¿Cómo veo si recibo avisos?", answer:"Escribí MIS AVISOS para consultar tu preferencia de comunicaciones." },
+  { id:"iniciar_inscripcion", question:phrases.iniciar_inscripcion[0], answer:signup },
+  { id:"despues_de_enviar_solicitud", question:phrases.despues_de_enviar_solicitud[0], answer:"Una vez que completás la solicitud, esperá la revisión del Club." },
+  { id:"numero_registrado", question:phrases.numero_registrado[0], answer:phone },
+  { id:"cambiar_avisos", question:phrases.cambiar_avisos[0], answer:preferences },
+  { id:"consultar_avisos", question:phrases.consultar_avisos[0], answer:"Escribí MIS AVISOS para consultar tu preferencia de comunicaciones." },
 ];
 
 export function accountContext(body) {
@@ -83,7 +83,9 @@ export async function replyFor(store, c, message, history) {
   if (/^(mi cuenta|mis avisos|desvincular)\b.*\b(otr[oa]|ajena|de)\b/.test(clean)) {
     return {text:"Solo puedo ayudarte con tu propia cuenta. ¿Qué necesitás consultar?"};
   }
-  const topic = topicFor(message,history.topic) || command(message);
+  const topic = topicFor(message,history.topic,store.cfg.options) || command(message);
+  if (topic === "orientacion") return {text:welcome,topic};
+  if (topic === "tema") return {text:"¿Me contás un poco más? Así sé qué querés consultar.",topic};
   if (topic === "gracias") return {text:"¡De nada! Si necesitás algo más, acá estoy.",topic};
   if (topic === "aclarar") return {text:"¿Te referís al vencimiento de tu REPROCANN o a otra cosa?",topic};
   if (topic) {
