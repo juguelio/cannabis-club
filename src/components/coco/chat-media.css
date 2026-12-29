@@ -1,0 +1,26 @@
+.cm-attachment {display:grid;grid-template-columns:minmax(0,1fr);width:295px;max-width:100%;gap:8px;margin:7px 0}
+.cc-bubble:has(.cm-attachment) {width:min(325px,90%);min-width:0}
+.cm-title,.cm-listen,.cm-note,.cm-actions {display:flex;align-items:center;gap:8px}
+.cm-title {font-size:14px;font-weight:620}
+.cm-title small {margin-left:auto}
+.cm-attachment small {font-size:11.5px;line-height:1.4;opacity:.8;font-weight:470}
+.cm-listen,.cm-note,.cm-preview {border-radius:12px;color:inherit;border:1px solid color-mix(in srgb,currentColor 13%,transparent);background:color-mix(in srgb,currentColor 5%,transparent)}
+.cm-note {align-items:flex-start;font-size:13px;padding:10px}
+.cm-note svg,.cm-title svg {flex:none}
+.cm-listen {padding:7px 11px 7px 7px;gap:11px;font-size:14px;font-weight:600}
+.cm-listen span,.cm-expand,.cm-actions button {display:grid;place-items:center;width:38px;height:38px;border-radius:99px;background:var(--leaf-soft);color:var(--leaf-text)}
+.cm-attachment audio {display:block;width:100%;max-width:100%;height:46px}
+.cm-preview,.cm-photo {display:block;width:100%;position:relative;cursor:zoom-in}
+.cm-preview {aspect-ratio:1.32;overflow:hidden;display:grid;place-items:center}
+.cm-preview img {width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+.cm-preview>span:first-child {display:flex;align-items:center;gap:7px}
+.cm-preview .cm-expand {position:absolute;bottom:9px;right:9px;background:#142721c9;color:white;width:33px;height:33px}
+.cm-view {border:0;padding:0;max-width:none;max-height:none;margin:auto;width:96vw;height:94dvh;background:transparent;color:white;overflow:hidden}
+.cm-view::backdrop {background:#07100dee}
+.cm-actions {height:54px;justify-content:flex-end}
+.cm-actions button {width:43px;height:43px;background:#ffffff25;color:#fff}
+.cc-bubble .cm-actions svg {width:20px;height:20px}
+.cm-frame {width:100%;height:calc(100% - 54px);overflow:auto;text-align:center;overscroll-behavior:contain}
+.cm-frame img {display:block;object-fit:contain;width:100%;height:100%;cursor:zoom-in;margin:auto}
+.cm-frame[data-zoom=true] img {width:max(150%, 880px);height:auto;max-width:none;cursor:zoom-out}
+.cm-attachment button:focus-visible {outline:3px solid currentColor;outline-offset:2px}

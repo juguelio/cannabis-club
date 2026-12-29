@@ -9,11 +9,12 @@ import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
+import { MediaStore } from "./media-store.mjs";
 
 import { catalog, categoryOf, register, privateCatalog, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
 
 // El motivo de una respuesta puntual nunca debe bloquear la conversación siguiente.
-const transient = new Set(["Consulta reservada","Revisar en el teléfono","Sin respuesta aprobada","Respuesta ya enviada",
+const transient = new Set(["Consulta reservada","Revisar en el teléfono","Revisar adjunto","Sin respuesta aprobada","Respuesta ya enviada",
   "Borrador para revisar","Mensaje anterior","Fuera de horario","Verificar el motor local","Motor sin conexión"]);
 const iso = n => new Date(n).toISOString();
 const allowed = new Set(operatorActions);
@@ -43,6 +44,7 @@ export class Store {
       UPDATE msg SET status='unknown' WHERE status='sending';
     `);
     initLearning(this);
+    this.media = new MediaStore(this);
     const saved = this.db.prepare("SELECT * FROM local").all();
     this.cfg = { revision: 0, options: settings.parse({}), paused: true };
     for (const row of saved) {
@@ -193,7 +195,8 @@ export class Store {
     c.draft = null;
     c.due = 0;
     c.review = false;
-    const reason = event.media ? "Revisar en el teléfono" : handoff(event.body,o,topicFor(event.body,null,o));
+    const reason = event.media ? (event.attachment?.state==="pending" ? "Revisar adjunto" : "Revisar en el teléfono")
+      : handoff(event.body,o,topicFor(event.body,null,o));
     if (!c.ownerId && !event.control) {
       const mode = this.mode(c);
       const held = mode !== "off" && transient.has(c.handoff) ? null : c.handoff;
@@ -204,8 +207,11 @@ export class Store {
       if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + (c.test ? 0 : o.delay * 1000);
     }
     this.transaction(() => {
-      this.record(c, { time: event.at, source: event.echo ? "phone" : "in", body: event.body,
+      const file = !test && event.media ? event.attachment : undefined;
+      const messageId=this.record(c, { time: event.at, source: event.echo ? "phone" : "in", body: event.body,
+        fileKind:file?.kind, privateMedia:file?.state==="private"||undefined,
         media:!!event.media, control:!!event.control }, event.echo ? "sent" : "received", remote);
+      if(file)this.media.add(messageId,event.at,file);
       if (!test) { this.cfg.lastEventAt = iso(Date.now()); this.db.prepare("UPDATE local SET data=? WHERE id=?").run(this.seal(this.cfg,"cfg"),"cfg"); }
     });
     if (!test && !event.echo && !event.control && !old && this.mode(c)!=="off" &&
@@ -237,6 +243,7 @@ export class Store {
       const reviewable=!this.chats.get(b.chat)?.test && ["sent","delivered","read"].includes(m.status) &&
         (d.source==="coco" || (d.source==="admin" && !!d.draftId));
       return { ...d, id: m.id, status: m.status, at: iso(d.time),reviewable,
+        attachment:this.media.info(m.id,d.fileKind,d.privateMedia),
         feedback:reviewable ? feedbackView(this,d.draftId || m.id) : undefined };
     });
     const count = Math.max(1,Math.min(500,parseInt(b.page,10) || 1)) * 80;
@@ -289,6 +296,12 @@ export class Store {
   async execute(id, b, actor) {
     try {
       assert(actor.role === "ADMIN" || (actor.role === "OPERADOR" && allowed.has(b.action)), "No tenés acceso a esta operación.");
+      if (b.action==="media") {
+        const value=this.media.get(b);
+        assert(value,"El archivo venció o ya no está disponible.");
+        if(b.part===0)this.db.prepare("INSERT INTO audit VALUES(?,?,?,?,?)").run(id,Date.now(),b.action,actor.id,b.chatId);
+        return {value};
+      }
       if (b.action === "inbox") {
         const selected = this.chats.get(b.chat);
         const member = selected && await resolve(this,selected,"cuenta").catch(() => null);

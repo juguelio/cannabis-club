@@ -34,6 +34,14 @@ export type CatalogData = {
   pending: Question[];
   system: (Question & { id: string })[];
 };
+export type ChatAttachment = {
+  kind: "voice" | "audio" | "image";
+  state: "pending" | "ready" | "expired" | "private" | "failed" | "large";
+  size?: number;
+  parts?: number;
+  expires?: number;
+  caption?: string;
+};
 export type Inbox = {
   config: {
     revision: number; paused: boolean; options: Options; online: boolean; modelName?: string;
@@ -42,5 +50,5 @@ export type Inbox = {
     error?: string; qr?: string; phone?: string; demo: boolean; lastEventAt?: string;
   };
   selected?: string; chats: Chat[]; more: boolean; older: boolean;
-  messages: { id: string; body: string; author: string | null; source: string; status: string; at: string; reviewable?:boolean; feedback?:Feedback }[];
+  messages: { id: string; body: string; author: string | null; source: string; status: string; at: string; attachment?: ChatAttachment; reviewable?:boolean; feedback?:Feedback }[];
 };

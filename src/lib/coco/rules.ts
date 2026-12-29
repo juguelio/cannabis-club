@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Se comprueba tanto en la web como en la Mac, después de descifrar la solicitud.
-export const operatorActions = ["inbox", "qr", "cancelQR", "read", "take", "release", "suggest", "send", "feedback"];
+export const operatorActions = ["inbox", "media", "qr", "cancelQR", "read", "take", "release", "suggest", "send", "feedback"];
 export const publicAnswers = ["iniciar_inscripcion","despues_de_enviar_solicitud","numero_registrado","cambiar_avisos","consultar_avisos"] as const;
 export type ChatMode = "off" | "draft" | "auto";
 
