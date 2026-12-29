@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpRight, Maximize2, Minimize2, Minus } from "lucide-react";
-import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
+import { CocoMascot, type CocoAction } from "./mascot";
+import { useCocoMotion } from "./use-coco-motion";
 import "./pet.css";
 
 // El asistente y sus consultas se cargan recién al tocar a Coco.
@@ -136,7 +137,7 @@ function PetWindow({ access, path }: { access: Access; path: string }) {
           >
             <div className="cp-inner">
               <header className="cp-head">
-                <CocoMascot {...motion} />
+                {open && <CocoMascot {...motion} />}
                 <div>
                   <strong>Coco</strong>
                   <span>

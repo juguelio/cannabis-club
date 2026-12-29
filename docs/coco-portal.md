@@ -1,5 +1,7 @@
 # Coco en la web y pedidos en el portal
 
+En la [portada del club](https://republicacannabis.com.ar/sitio), tocá a Coco para ir a las preguntas frecuentes. El saludo es público. Las consultas personales requieren iniciar sesión.
+
 ## La mascota flotante
 
 Después de iniciar sesión, tocá a Coco abajo a la derecha para hacer una consulta desde la pantalla actual. Si sos ADMIN, se abre el asistente de consultas internas. Si sos operador, el acceso te lleva a la bandeja de WhatsApp. Los socios activos con verificación pendiente ven la guía del trámite. En las páginas de consultas y del borrador, Coco aparece en el encabezado.

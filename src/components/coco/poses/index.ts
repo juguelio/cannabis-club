@@ -1,0 +1,14 @@
+export { default as carry } from "./carry.webp";
+export { default as count } from "./count.webp";
+export { default as dance } from "./dance.webp";
+export { default as hello } from "./hello.webp";
+export { default as idle } from "./idle.webp";
+export { default as jump } from "./jump.webp";
+export { default as nod } from "./nod.webp";
+export { default as read } from "./read.webp";
+export { default as seek } from "./seek.webp";
+export { default as show } from "./show.webp";
+export { default as shrug } from "./shrug.webp";
+export { default as step } from "./step.webp";
+export { default as tick } from "./tick.webp";
+export { default as wave } from "./wave.webp";

@@ -2,10 +2,9 @@
 .cc :is(.cc-row,.cc-between,.cc-top,.cc-bar,.cc-bar nav,.cc-filters,.cc-state,.cc-copy,.cc-save,.cc-days) { display:flex; align-items:center; gap:10px; min-width:0; }
 .cc .cc-between, .cc-top, .cc-bar, .cc-save { justify-content:space-between; }
 .cc :is(.cc-row,.cc-between) > div { min-width:0; }
-.cc :is(.cc-logo,.cc-avatar,.cc-count,.cc-art,.cc-art span,.cc-icon) { display:grid; place-items:center; flex:none; }
+.cc :is(.cc-avatar,.cc-count,.cc-art,.cc-art span,.cc-icon) { display:grid; place-items:center; flex:none; }
 .cc .cc-top > .cc-row { gap:15px; }
-.cc-logo { width:56px; height:56px; color:var(--leaf-ink); background:var(--leaf); border-radius:17px; }
-.cc-logo svg { width:32px; height:32px; stroke-width:1.7; }
+.cc-top { --coco-size:70px; }
 .cc-top .page-title { font-size:31px; letter-spacing:-.04em; }
 .cc-bar { border-bottom:1px solid var(--line-strong); }
 .cc .cc-bar nav { gap:24px; }
@@ -142,7 +141,7 @@
   .cc .cc-top > .cc-row { gap:8px; }
   .cc-top .page-title { font-size:25px; }
   .cc-top .chip { font-size:11.5px; padding:3px 7px; }
-  .cc .cc-top .cc-logo { display:none; }
+  .cc-top { --coco-size:52px; }
   .cc-top .panel-sub { font-size:12px; }
   .cc-top .btn { padding:0 10px; min-height:37px; font-size:12px; }
   .cc .cc-bar nav { gap:10px; width:100%; justify-content:space-between; }

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Minus, Plus, ShoppingBasket } from "lucide-react";
-import { CocoMascot, useCocoMotion } from "./mascot";
+import { CocoMascot } from "./mascot";
+import { useCocoMotion } from "./use-coco-motion";
 import { api, errMsg } from "@/lib/client";
 import { gramosDe, moverItem, PASO_G, quitarItem, totalCarrito, type ItemCarrito } from "@/lib/carrito";
 import { type Draft, type Answer, draftError, suggestedItems } from "@/lib/coco/web";

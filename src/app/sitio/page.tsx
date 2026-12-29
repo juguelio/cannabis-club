@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Check, Clock, HeartHandshake, Mail, MapPin, QrCode, ShieldCheck, Stethoscope, UserPlus } from "lucide-react";
+import { ArrowDown, Check, Clock, HeartHandshake, Mail, MapPin, QrCode, ShieldCheck, Stethoscope, UserPlus } from "lucide-react";
 import { getAnySession } from "@/lib/auth";
 import { getBrandView } from "@/lib/brand-db";
 import { prisma } from "@/lib/db";
@@ -11,6 +11,7 @@ import { whatsappHref } from "@/lib/brand";
 import { catalogoDelClub } from "@/lib/variedades";
 import { VariedadCard } from "@/components/variedad-card";
 import { BrandMark } from "@/components/brand-mark";
+import { CocoMascot } from "@/components/coco/mascot";
 import { SiteJoinFloat } from "@/components/site-join-float";
 import "@fontsource/spectral/latin-600.css";
 import "./sitio.css";
@@ -239,12 +240,19 @@ export default async function SitioPage() {
             <div className="s-visual">
               {view.img.portada ? (
                 <div className="s-frame"><img src={view.img.portada} alt={`Foto de ${view.nombre}`} fetchPriority="high" decoding="async" /></div>
-              ) : (
+              ) : view.img.logo || brand.sigla || view.img.emblema ? (
                 <div className="s-frame s-frame--mark" aria-hidden>
                   {view.img.logo ? <img src={view.img.logo} alt="" /> : <span className="s-sigla">{view.sigla}</span>}
                 </div>
-              )}
+              ) : null}
               {view.img.emblema ? <img className="s-sticker" src={view.img.emblema} alt="" /> : null}
+              <a className="s-coco" href="#preguntas">
+                <span>
+                  <strong>¡Hola, soy Coco!</strong>
+                  <span>Preguntas frecuentes <ArrowDown aria-hidden size={15} /></span>
+                </span>
+                <CocoMascot action="saludo" />
+              </a>
             </div>
           </div>
         </section>

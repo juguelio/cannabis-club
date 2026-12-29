@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowRight, BookOpen, Bot, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
+  ArrowRight, BookOpen, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
   Search, SlidersHorizontal, Smartphone, UserRound, X,
 } from "lucide-react";
 import { cocoApi as api } from "@/lib/coco/client";
@@ -14,6 +14,7 @@ import { Dialog } from "../dialog";
 import { useToast } from "../toast";
 import { Conversation, stamp } from "./conversation";
 import { LearningCenter } from "./learning";
+import { CocoMascot } from "./mascot";
 import { Connections, Preferences } from "./settings";
 
 type Result = { chatId?: string; feedback?:Feedback };
@@ -130,7 +131,14 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const errorNote = error && <div role="alert" className="note note-danger cc-between">{error}
     <button className="btn btn-quiet btn-sm" onClick={refresh}><RefreshCw />Reintentar</button></div>;
   const internal=!operator && <Link href="/coco/consultas" className="btn btn-quiet btn-sm"><Search/>Consultas internas</Link>;
-  if (!data || !cfg) return <div className="cc"><h1 className="page-title">COCO</h1>{errorNote || <p className="page-sub">Abriendo la bandeja…</p>}
+  if (!data || !cfg) return <div className="cc">
+    <header className="cc-top">
+      <div className="cc-row">
+        <CocoMascot action={error ? "ayuda" : "busca"} />
+        <div><h1 className="page-title">COCO</h1>{!error && <p className="panel-sub">Abriendo la bandeja…</p>}</div>
+      </div>
+    </header>
+    {errorNote}
     <div className="cc-row">{internal}{!operator && <Link className="btn btn-sm" href="/coco/aprendizaje"><BookOpen/>Centro de aprendizaje</Link>}</div></div>;
   const controls = { config: cfg, act, busy };
   const pending = data.chats.filter(c => c.unread).length;
@@ -141,7 +149,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   return <div className="cc">
     <header className="cc-top">
       <div className="cc-row">
-        <span className="cc-logo"><Bot aria-hidden /></span>
+        <CocoMascot action={cfg.paused ? "reposo" : "saludo"} />
         <div>
           <div className="cc-row"><h1 className="page-title">COCO</h1><span className={"chip " + (cfg.paused ? "chip-warn" : "chip-ok")}>{activeText}</span></div>
           <p className="panel-sub">{cfg.demo ? "Demo local · Sin envíos" : "Atención por WhatsApp"}{number && " · +" + number}</p>

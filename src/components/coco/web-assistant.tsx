@@ -24,7 +24,8 @@ import { normalize } from "@/lib/coco/rules";
 import { memberHome, memberPrompt, mentionedVariety, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
 import { adminExamples, interpret, memberExamples, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
-import { CocoMascot, useCocoMotion, type CocoAction } from "./mascot";
+import { CocoMascot, type CocoAction } from "./mascot";
+import { useCocoMotion } from "./use-coco-motion";
 import "./web.css";
 
 type Turn = {

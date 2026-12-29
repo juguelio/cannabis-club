@@ -74,8 +74,12 @@ test("mascota en administración y acceso de operador, sin exposición pública"
   await anon.close();
   const op = await browser.newPage({ storageState: estadoPath("operador") });
   await op.goto("/socios");
-  await expect(op.getByRole("link", { name: "Abrir la bandeja de Coco" })).toHaveAttribute("href", "/coco");
+  const inbox = op.getByRole("link", { name: "Abrir la bandeja de Coco" });
+  await expect(inbox).toHaveAttribute("href", "/coco");
   await expect(op.getByRole("button", { name: "Hablar con Coco" })).toHaveCount(0);
+  await inbox.click();
+  await expect(op.locator(".cc-top .coco-mascot")).toBeVisible();
+  await expect(op.locator(".cp-pet")).toHaveCount(0);
   await op.close();
   const admin = await browser.newPage({
     storageState: estadoPath("admin"),
