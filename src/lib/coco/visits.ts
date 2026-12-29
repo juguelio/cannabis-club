@@ -22,7 +22,7 @@ const clean = (raw: string) =>
 export const visitHour = (m: number) =>
   String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 export const visitDate = (date: string) => date.slice(8) + "/" + date.slice(5, 7);
-export function visitDay(raw: string, days: VisitDay[]) {
+export function visitDay(raw: string, days: Pick<VisitDay, "date">[]) {
   const text = clean(raw).replace(/\b(?:por|a|de) la manana\b/g, "");
   if (/\bpasado manana\b/.test(text)) return days[2]?.date;
   if (/\bmanana\b/.test(text)) return days[1]?.date;
@@ -49,6 +49,35 @@ export function visitTime(raw: string) {
   let hour = Number(h[1]);
   if (hour < 12 && /\b(tarde|noche)\b/.test(q)) hour += 12;
   return hour * 60 + Number(h[2] ?? 0);
+}
+
+// En un pedido puede haber gramos, un nombre con números y una hora.
+// A diferencia de una selección de turno, un número solo nunca es una hora.
+const timeMarker = /\b(?:(?:a las?|las|tipo|para las?) \d{1,2}(?::\d\d)?(?: ?(?:hs?|horas?))?|\d{1,2}:\d\d|\d{1,2} ?(?:hs?|horas?))\b/g;
+
+export function withoutPickupTime(raw: string) {
+  return clean(raw).replace(timeMarker, " ").replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{4})?\b/g, " ")
+    .replace(/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo) \d{1,2}\b/g, " ");
+}
+
+export function pickupPreference(raw: string, now = Date.now()) {
+  const q = clean(raw);
+  if (/\b(?:no|o|entre|envio|enviar|mandar|domicilio)\b/.test(q)) return {};
+  const markers = [...q.matchAll(timeMarker)];
+  const at = markers.length === 1 ? visitTime(markers[0][0].replace(/^(?:las?|a las?|tipo|para las?) /, "") +
+    (/\b(?:tarde|noche)\b/.test(q) ? " de la tarde" : "")) : undefined;
+  const hora = at === undefined ? undefined : visitHour(at);
+  // El mismo horizonte de siete días del selector de retiro, en horario argentino.
+  const week = Array.from({ length: 7 }, (_, i) => ({
+    date: new Date(now - 3 * 3600000 + i * 86400000).toISOString().slice(0, 10),
+  }));
+  const date = visitDay(q, week);
+  if (date === "outside") return {};
+  return { ...(date && { fecha: date }), ...(hora && { hora }) };
+}
+
+export function pickupLabel({ fecha, hora }: { fecha?: string; hora?: string }) {
+  return [fecha && "el " + visitDate(fecha), hora && "a las " + hora].filter(Boolean).join(" ");
 }
 export function visitPreference(raw: string, days: VisitDay[], previous?: string) {
   const requested = visitDay(raw, days);

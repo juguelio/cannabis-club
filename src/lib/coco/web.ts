@@ -5,7 +5,7 @@ import { PASO_G, totalCarrito } from "@/lib/carrito";
 import { clubTopics, isClubTopic, questionIndex, questionKey } from "./rules";
 import { clubIntent } from "./knowledge";
 import { visitFollowUp, type VisitWeek } from "./visits";
-import { memberIntent, memberPrompt, memberTopics as portalTopics, varietyKey } from "./portal";
+import { memberIntent, memberPrompt, memberTopics as portalTopics, varietyKey, questionPair, type PickupPreference } from "./portal";
 
 export const memberTopics = [...portalTopics, ...clubTopics] as const;
 export const adminTopics = [
@@ -30,6 +30,7 @@ export const memberQuery = z.strictObject({ topic: z.enum(memberTopics), expecte
 export type InternalQuery = z.infer<typeof adminQuery>;
 export type MemberQuery = { topic: (typeof memberTopics)[number] };
 export type Draft = {
+  pickup?: PickupPreference;
   requestedGrams?: number;
   requestedVariety?: string;
   delivery: CheckoutData;
@@ -109,6 +110,17 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
   )
     return { topic: "club" };
   return null;
+}
+
+export function memberPair(raw: string, previous?: string) {
+  const parts = questionPair(raw);
+  if (!parts) return;
+  const first = interpret(parts[0], false, previous);
+  const second = interpret(parts[1], false, first?.topic);
+  const readable = (q: InternalQuery | MemberQuery | null): q is MemberQuery =>
+    !!q && (isClubTopic(q.topic) || ["stock", "pedidos", "historial", "pagos", "cuenta", "cupo", "permiso"].includes(q.topic));
+  if (readable(first) && readable(second) && first.topic !== second.topic)
+    return [{ question: parts[0], topic: first.topic }, { question: parts[1], topic: second.topic }];
 }
 
 export function suggestedItems(draft: Draft): ItemCarrito[] {

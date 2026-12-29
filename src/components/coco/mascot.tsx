@@ -62,6 +62,7 @@ const reactions: Record<Exclude<CocoAction, ClubTopic>, Reaction> = {
   limpiar: { pose: "wave", item: Sprout },
   club: { pose: "wave", item: HandHeart },
   pedidos: { pose: "carry", item: Package, ink: "#8b4621", paper: "#ffe2a4" },
+  historial: { pose: "read", item: Package, ink: "#8b4621", paper: "#ffe2a4" },
   pedido: { pose: "show", item: PackageOpen, ink: "#8b4621", paper: "#ffe2a4" },
   armar: { pose: "jump", item: Box, ink: "#8b4621", paper: "#ffe2a4" },
   cupo: { pose: "count", item: Scale },

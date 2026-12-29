@@ -37,9 +37,10 @@ export const phrases: Record<string,string[]> = {
   saludo:["Hola, ¿cómo andás?", "Hola", "¿Cómo va?", "¿Qué onda, Coco?", "¿Todo bien?"],
   cuenta:["¿Qué puedo consultar?", "MI CUENTA", "Menú", "¿Qué podés hacer?", "¿En qué me das una mano?"],
   armar:["Armar un pedido", "Quiero hacer un pedido", "Pedido nuevo", "¿Me pasás el link para pedir?"],
-  cupo:["¿Cuánto cupo me queda?", "Mi cupo", "¿Cuánto puedo pedir?", "¿Cuántos gramos me quedan?"],
+  historial:["Historial de pedidos", "¿Puedo ver mi historial de pedidos?", "Mis pedidos anteriores", "Mi último pedido"],
+  cupo:["¿Cuánto cupo me queda?", "Mi cupo", "¿Cuánto puedo pedir?", "¿Cuántos gramos me quedan?", "¿Cuánto cupo tengo?"],
   pagos:["Mis comprobantes", "Mis pagos", "¿Cómo subo el comprobante?", "¿Cómo hago para pagar?"],
-  saldo:["Mi saldo", "¿Cuánto debo?", "Mis aportes"],
+  saldo:["Mi saldo", "¿Cuánto debo?", "Mis aportes", "¿Cuánto saldo tengo?", "¿Cuál es mi saldo?"],
   turnos:["Mis turnos", "¿Cuándo es mi próximo turno?", "¿Tengo turnos pendientes?"],
   envios:["Envíos", "Mis envíos", "¿Mi zona tiene cobertura?"],
   contacto:["Horarios y contacto", "Contacto del club", "Horarios del club", "Horarios", "Contacto"],
@@ -167,11 +168,11 @@ export function handoff(text: string, options: Options, consulta?: string | null
   if (!outbound && (/\b(operador(?:a|es)?|admin(?:istrador(?:a|es)?)?|asesor(?:a|es)?)\b/.test(clean) ||
     ((requestsPerson || clean.split(" ").length <= 2) && /\b(human[oa]s?|personas?|equipo|alguien)\b/.test(clean)))) return "Pidió atención humana";
   if (!outbound && options.handoff.split(",").map(normalize).some(s => s && (" " + clean + " ").includes(" " + s + " "))) return "Derivación configurada";
-  const orderLink = !outbound && consulta === "armar";
+  const orderLink = !outbound && (consulta === "armar" || consulta === "historial");
   if (!orderLink && consulta !== "pedidos" && /\bpedidos?\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "reprocann" && /\b(reprocan+|repro)\b/.test(clean)) return "Consulta reservada";
   if (consulta !== "datos" && /\b(domicilio|direccion|vivo en|mi calle|mi celular|mi telefono)\b/.test(clean)) return "Consulta reservada";
-  const resto = orderLink || (!outbound && consulta === "cupo") ? clean.replace(/\bgramos?\b/g, "") :
+  const resto = !outbound && (consulta === "armar" || consulta === "cupo") ? clean.replace(/\bgramos?\b/g, "") :
     !outbound && consulta === "pagos" ? clean.replace(/\b(pagar|pagos?|comprobantes?|transferencias?)\b/g, "") :
     !outbound && consulta === "envios" ? clean.replace(/\benvios?\b/g, "") :
     consulta === "datos" ? clean.replace(/direccion de envio$/, "direccion") :

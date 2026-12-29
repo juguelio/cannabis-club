@@ -19,6 +19,7 @@
 .cw-message, .cw-question { width:fit-content; max-width:min(570px,96%); border-radius:16px 16px 16px 3px; padding:16px; background:var(--paper); box-shadow:0 1px 3px #15261913; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
 .cw-message h2, .cw-review h2, .cw-topics h2 { font-size:16px; font-weight:650; }
 .cw-message p { white-space:pre-line; margin-top:4px; }
+.cw-turn + .cw-turn > .cw-message:first-child { margin-top:12px; }
 .cw-question { margin:16px 0 12px auto; border-radius:16px 16px 3px 16px; color:var(--leaf-ink); background:var(--leaf); padding:10px 14px; }
 .cw-message dl { margin-top:12px; display:grid; }
 .cw-message dl div { display:flex; gap:6px 18px; justify-content:space-between; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--line-soft); }

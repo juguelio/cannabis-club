@@ -1,11 +1,61 @@
 import { describe, expect, it, vi } from "vitest";
-import { memberHome, mentionedVariety, portalTarget, requestedGrams } from "../coco/portal";
+import { contextTopic, memberHome, mentionedVariety, portalTarget, requestedGrams } from "../coco/portal";
+import { pickupPreference } from "../coco/visits";
+import { questionKey } from "../coco/rules";
 import { openState, sealState } from "../google";
-import { adminExamples, adminQuery, draftError, interpret, memberExamples, memberQuery, suggestedItems, type Draft } from "../coco/web";
+import { adminExamples, adminQuery, draftError, interpret, memberExamples, memberPair, memberQuery, suggestedItems, type Draft } from "../coco/web";
 
 vi.mock("server-only", () => ({}));
 
 describe("Coco en la web", () => {
+  it("retoma temas concretos sin aplicar una pregunta ambigua a una consulta vieja", () => {
+    const topics = ["cuenta", "envio_caba", "membresia_pais", "pedidos"];
+    const ask = (q: string) => interpret(q, false, contextTopic(questionKey(q), topics))?.topic;
+    expect(ask("¿Y los anteriores?")).toBe("historial");
+    expect(ask("¿Y al interior?")).toBe("envio_interior");
+    expect(ask("¿Y el máximo?")).toBe("limites_retiro");
+    expect(ask("¿Cuánto cuesta?")).toBeUndefined();
+    expect(ask("¿Puedo ver mi historial de pedidos?")).toBe("historial");
+    expect(ask("Mi saldo")).toBe("cuenta");
+    expect(interpret("¿Y los activos?", false, "historial")?.topic).toBe("pedidos");
+    expect(interpret("¿Y los anteriores?", false)).toBeNull();
+    expect(interpret("El historial", false, "aclarar_pedido")?.topic).toBe("historial");
+    expect(interpret("Uno nuevo", false, "aclarar_pedido")?.topic).toBe("armar");
+    expect(interpret("¿Cuánto cupo tengo?", false, "permiso")?.topic).toBe("cupo");
+    expect(interpret("Historial de pedidos de otro socio", false)).toBeNull();
+    expect(adminQuery.safeParse({ topic: "historial" }).success).toBe(false);
+  });
+
+  it("combina hasta dos lecturas, sin dividir acciones ni consultar otras cuentas", () => {
+    const pair = (q: string) => memberPair(q)?.map(({ topic }) => topic);
+    expect(pair("¿Cuánto cupo me queda y cómo van mis pedidos?")).toEqual(["cupo", "pedidos"]);
+    expect(pair("¿Cuánto sale la membresía y cuánto cuesta el envío a CABA?")).toEqual(["membresia_pais", "envio_caba"]);
+    expect(pair("¿Qué variedades hay? ¿Cuánto cupo me queda?")).toEqual(["stock", "cupo"]);
+    expect(pair("¿Hacen envíos a CABA y al interior?")).toEqual(["envio_caba", "envio_interior"]);
+    for (const q of ["Mi saldo y el de otro socio", "Armame un pedido y reservame un turno", "Mi cupo y mi cupo",
+      "Mi saldo y mi cupo y mis pedidos", "¿Cuánto cupo me queda y me cancelás mi pedido?"]) expect(pair(q)).toBeUndefined();
+  });
+
+  it("conserva el horario argentino de retiro y distingue números, fechas y opciones ambiguas", () => {
+    const at = Date.parse("2027-01-01T02:45:00Z");
+    const pickup = (q: string) => pickupPreference(q, at);
+    const q = "Armame un pedido de 20 g de 24K para retirar mañana a las 16:30";
+    expect(interpret(q, false, "turnos")?.topic).toBe("armar");
+    expect(pickup(q)).toEqual({ fecha: "2027-01-01", hora: "16:30" });
+    expect(pickup("hoy a las 4 de la tarde")).toEqual({ fecha: "2026-12-31", hora: "16:00" });
+    expect(pickup("20 g de 24K, mejor 15")).toEqual({});
+    expect(pickup("a las 16 o a las 17")).toEqual({});
+    expect(pickup("para enviar a domicilio mañana")).toEqual({});
+    expect(pickup("a las 26")).toEqual({});
+    expect(pickup("para el 2/1 a las 15")).toEqual({ fecha: "2027-01-02", hora: "15:00" });
+    const search = new URLSearchParams("tema=armar&fecha=2027-01-01&hora=16:30&confirmed=true");
+    expect(memberHome(portalTarget(search))).toBe("/portal/coco?tema=armar&fecha=2027-01-01&hora=16%3A30");
+    search.append("fecha", "2027-01-02");
+    expect(portalTarget(search)).toEqual({ tema: "armar" });
+    expect(portalTarget({ tema: "armar", fecha: "2027-02-30", hora: "16:00" })).toEqual({ tema: "armar" });
+    expect(portalTarget({ tema: "armar", hora: "24:00" })).toEqual({ tema: "armar" });
+    expect(portalTarget({ tema: "pedidos", ...pickup(q) })).toEqual({ tema: "pedidos" });
+  });
   it("los enlaces solo conservan un tema del portal y una cantidad explícita en un pedido", () => {
     const url = new URLSearchParams("tema=armar&gramos=40&memberId=otro&confirmed=true&next=https://example.org");
     expect(memberHome(portalTarget(url))).toBe("/portal/coco?tema=armar&gramos=40");
@@ -60,8 +110,8 @@ describe("Coco en la web", () => {
   it("la vuelta de Google conserva el destino del socio en el estado firmado", async () => {
     vi.stubEnv("AUTH_SECRET", "solo-para-esta-prueba-de-retorno");
     try {
-      const target = portalTarget({ tema: "armar", gramos: "20", variedad: "24k" });
-      expect(memberHome(target)).toBe("/portal/coco?tema=armar&gramos=20&variedad=24k");
+      const target = portalTarget({ tema: "armar", gramos: "20", variedad: "24k", fecha: "2027-01-01", hora: "16:30" });
+      expect(memberHome(target)).toBe("/portal/coco?tema=armar&gramos=20&variedad=24k&fecha=2027-01-01&hora=16%3A30");
       const state = await openState(await sealState("n", "v", target));
       expect(state).toEqual({ nonce: "n", verifier: "v", target });
       expect(memberHome((await openState(await sealState("n", "v")))?.target)).toBe("/portal");
@@ -74,6 +124,7 @@ describe("Coco en la web", () => {
     expect(memberExamples.map((q) => interpret(q, false)?.topic)).toEqual([
       "armar",
       "pedidos",
+      "historial",
       "cupo",
       "stock",
       "permiso",

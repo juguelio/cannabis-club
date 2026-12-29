@@ -93,6 +93,18 @@ export async function memberAnswer(memberId: string, topic: MemberQuery["topic"]
         draft: { options, delivery, pending },
       };
     }
+    case "historial":
+      return {
+        title: "Historial de pedidos",
+        text: o.pickups.length
+          ? "Tus pedidos más recientes, incluidos los que ya terminaron. Primero aparece el último que hiciste."
+          : "Todavía no tenés pedidos registrados.",
+        rows: o.pickups.map((p) =>
+          row(when(new Date(p.createdAt)) + " · " + tituloEntrega(p.deliveryMode),
+            estadoPedido(p.status, p.deliveryMode, p.pago).label),
+        ),
+        links: [orders],
+      };
     case "pedidos":
     case "pagos": {
       const active = o.pickups.filter((p) => esActivo(p.status));

@@ -1,4 +1,5 @@
-import { handoff, normalize } from "../src/lib/coco/rules.ts";
+import { handoff, normalize, questionKey } from "../src/lib/coco/rules.ts";
+import { contextLifetime, contextTopic } from "../src/lib/coco/portal.ts";
 import { accountContext, instruction, redact } from "./socios.mjs";
 import { isPrivate, registered, topicFor } from "./dialogo.mjs";
 import { label } from "./learning.mjs";
@@ -23,6 +24,9 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
   ).iterate(chat.id,chat.id,chat.last);
   const turns = [], older = [], answers = [];
   const recentInputs = [];
+  const recentTopics = [];
+  const since = Math.max(chat.enabledAt || 0, Date.now()-contextLifetime);
+  let previousQuestion, fragmentTopic;
   const terms = words(query);
   let size = 0, order = 0, replied = false;
   let topic = null;
@@ -32,7 +36,20 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
   for (const row of rows) {
     const msg = store.message(row);
     const incoming = msg.source === "in";
-    if (!sources[msg.source] || (incoming ? row.status !== "received" : !sent.has(row.status))) continue;
+    const valid = sources[msg.source] && (incoming ? row.status === "received" : sent.has(row.status));
+    const barrier = !valid || msg.media || msg.control || instruction(msg.body) || (!incoming && msg.source!=="coco");
+    fragmentTopic=undefined;
+    if (barrier) {
+      recentTopics.length=0;
+      previousQuestion=undefined;
+    } else if (msg.time >= since) {
+      if (incoming) previousQuestion=questionKey(msg.body);
+      else if (msg.topic && !["saludo","gracias"].includes(msg.topic)) {
+        recentTopics.unshift(msg.topic, ...(msg.firstTopic ? [msg.firstTopic] : []));
+        recentTopics.length=Math.min(6,recentTopics.length);
+      }
+    }
+    if (!valid) continue;
     if (msg.time-lastTime>86400000) {
       topic=null; focus=null; lastIntent=null; covered.clear(); pending.clear();
     }
@@ -55,6 +72,8 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
     const prior = topic;
     const current = incoming ? topicFor(msg.body,prior,options) : msg.topic || (msg.source !== "coco" ? prior : null);
     const social=["saludo","gracias"].includes(current);
+    // También puede haber dos mensajes seguidos todavía sin respuesta.
+    if (incoming && !social && Date.now()-msg.time<90000) fragmentTopic=topicFor(msg.body,null,options);
     topic=social ? prior : current;
     if (incoming && !social) {
       const route=registered(msg.body,options);
@@ -107,10 +126,11 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
   const memory={focus:focus ? name(focus) : null,covered:[...covered].map(name),pending:[...pending].map(name),
     human:!!(chat.ownerId || (chat.handoff && chat.handoff!=="Borrador para revisar"))};
   const publicName=key=>isPrivate(key) || ["avisos","cuenta","reservada"].includes(key) ? "Consulta privada" : name(key);
-  if (Date.now()-lastTime>86400000) topic=null;
+  const key=questionKey(query);
   return {
     memory,
-    replied, topic,
+    replied, topic:fragmentTopic ?? contextTopic(key,recentTopics) ?? null,
+    retried:!!key && key===previousQuestion,
     repeats: (body, immediate=false) => immediate ? answers.at(-1)===normalize(body) : answers.includes(normalize(body)),
     context: {
       memoria:{tema:focus ? publicName(focus) : null,explicado:[...covered].map(publicName),pendiente:[...pending].map(publicName)},
