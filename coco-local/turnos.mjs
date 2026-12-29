@@ -56,11 +56,14 @@ function selection(body, prev) {
   );
   return prev.slots.find((s) => s.startMin === minute);
 }
-export async function visitReply(store, c, body, prev, active, auto) {
+export async function visitReply(store, c, body, prev, active, auto, voice=false) {
   if (!auto || c.test || !store.channel.real) return packet(fallback);
   const q = normalize(body);
   const choose = selection(body, prev);
   const fresh = prev?.expires > Date.now();
+  if(voice && choose && fresh){
+    return packet("Para asegurarme de reservar el horario correcto, escribime el número de la opción que elegiste.",prev);
+  }
   let prefix = "";
   try {
     if (choose && fresh) {

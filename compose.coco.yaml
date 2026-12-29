@@ -8,8 +8,8 @@ services:
     user: "501:20"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    cpus: 1.5
-    mem_limit: 768m
+    cpus: 2.5
+    mem_limit: 2304m
     pids_limit: 96
     tmpfs:
       - /tmp:rw,nosuid,noexec,nodev,size=48m
@@ -17,6 +17,7 @@ services:
       COCO_DOCKER: "1"
       TZ: America/Argentina/Buenos_Aires
     volumes:
+      - ../modelos/whisper-small:/opt/voz:ro
       - ./datos:/datos
       - ./privado/servicio.json:/run/secrets/coco:ro
     logging:

@@ -142,6 +142,14 @@ export function ChatMedia({chatId,messageId,file}:Props){
  return <div className="cm-attachment">
    <div className="cm-title"><Icon/>{kindText[file.kind]}{state==="ready"&&file.size&&<small>{sizeLabel(file.size)}</small>}</div>
    {state==="ready"?<Ready file={file} messageId={messageId} chatId={chatId}/>:<div className="cm-note"><CircleHelp/>{stateText[state]}</div>}
+   {state==="ready" && file.speech && <div className="cm-speech" aria-live="polite">
+     {file.speech==="ready" && file.transcript ? <>
+       <small>Transcripción automática</small>
+       <p dir="auto">{file.transcript}</p>
+     </> : <span>{file.speech==="pending" ? "Transcribiendo el audio…" :
+       file.speech==="unclear" ? "No se entendió bien la voz. Escuchá el audio para verificarlo." :
+       "No se pudo transcribir. Podés escuchar el audio."}</span>}
+   </div>}
    {state!=="expired"&&state!=="private"&&file.caption&&<p>{file.caption}</p>}
    {state==="ready" && file.expires && <small>Disponible hasta el {expiresFormat.format(file.expires)}</small>}
  </div>

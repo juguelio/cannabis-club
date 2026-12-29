@@ -41,6 +41,8 @@ export type ChatAttachment = {
   parts?: number;
   expires?: number;
   caption?: string;
+  speech?: "pending" | "ready" | "unclear" | "failed";
+  transcript?: string;
 };
 export type Inbox = {
   config: {

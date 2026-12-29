@@ -1,6 +1,7 @@
 **
 !coco-local
 !coco-local/*.mjs
+!coco-local/voice.py
 !coco-local/package*.json
 !src
 !src/lib

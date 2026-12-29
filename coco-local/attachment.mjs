@@ -6,9 +6,9 @@ export const maxOutput=12*1024*1024;
 const download=fileURLToPath(new URL("./download-media.mjs",import.meta.url));
 
 // El límite de tiempo también corta procesos que no lleguen a devolver bytes.
-function pipe(command,args,input,limit,timeout=20000){
+function pipe(command,args,input,limit,timeout=20000,extra={}){
  return new Promise((resolve,reject)=>{
-  const child=spawn(command,args,{stdio:["pipe","pipe","ignore"],env:{PATH:process.env.PATH,HOME:"/tmp"},timeout,killSignal:"SIGKILL"});
+  const child=spawn(command,args,{stdio:["pipe","pipe","ignore"],env:{PATH:process.env.PATH,HOME:"/tmp",...extra},timeout,killSignal:"SIGKILL"});
   const chunks=[];
   let length=0;
   child.once("error",reject);
@@ -48,4 +48,12 @@ export async function prepareMedia({kind,ref}){
  const payload=JSON.stringify({...ref,type:kind==="image"?"image":"audio"});
  const raw=await pipe(process.execPath,["--max-old-space-size=128",download],payload,maxBytes,25000);
  return convertMedia(raw,kind);
+}
+
+// Un solo proceso por audio. La entrada viaja por stdin, sin rutas, archivos ni claves.
+export async function transcribe(bytes){
+ const script=fileURLToPath(new URL("./voice.py",import.meta.url));
+ const data=await pipe("/opt/hermes/.venv/bin/python",["-I","-B",script],bytes,40000,160000,
+   {HF_HUB_OFFLINE:"1",TRANSFORMERS_OFFLINE:"1",OMP_NUM_THREADS:"2",OPENBLAS_NUM_THREADS:"1",TOKENIZERS_PARALLELISM:"false"});
+ return JSON.parse(data.toString("utf8"));
 }
