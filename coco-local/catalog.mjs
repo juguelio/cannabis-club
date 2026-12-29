@@ -6,7 +6,7 @@ import { linkReplies, portalLink } from "./dialogo.mjs";
 export const privateCatalog = "Si ya sos socio, entrá con tu cuenta para ver la disponibilidad de hoy.\n" + portalLink("stock");
 export const declined = "Disculpá, de ese tema no puedo hablar por acá. Si querés, podés preguntarme por otra cosa.";
 export const unknown = "Por ahora no tengo información confirmada sobre eso. Si querés, podés hacerme otra pregunta o pedirme hablar con el equipo.";
-export const attachment = "Por acá solo puedo leer mensajes de texto. ¿Me escribís tu consulta, por favor?";
+export const attachment = "No puedo interpretar este archivo. ¿Me escribís tu consulta o me mandás una nota de voz?";
 export const unavailable = "En este momento no puedo verificar eso. ¿Me lo volvés a preguntar en un ratito?";
 export const repeated = "Eso es todo lo que tengo confirmado sobre ese tema. Si necesitás más detalles, podés pedirme hablar con el equipo.";
 

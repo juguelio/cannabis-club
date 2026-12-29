@@ -10,7 +10,7 @@ import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
-import { MediaStore } from "./media-store.mjs";
+import { MediaStore, isAudio } from "./media-store.mjs";
 
 import { catalog, categoryOf, register, privateCatalog, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
 
@@ -87,6 +87,17 @@ export class Store {
     d.setAAD(Buffer.from(id));
     d.setAuthTag(bytes.subarray(-16));
     return JSON.parse(Buffer.concat([d.update(bytes.subarray(12,-16)), d.final()]).toString());
+  }
+  // La transcripción solo vive en la copia de siete días. Se lee al usarla,
+  // sin persistirla en msg, la vista previa de la lista ni el catálogo.
+  message(row) {
+    const m=this.open(row.data,row.id);
+    if(!isAudio(m.fileKind) || m.privateMedia)return m;
+    const file=this.media.info(row.id,m.fileKind);
+    if(file.state==="ready" && file.speech==="ready" && file.transcript) {
+      return {...m,body:file.transcript,media:false,voice:true,expires:file.expires};
+    }
+    return {...m,voice:true,waiting:file.state==="pending" || file.speech==="pending"};
   }
   save(row = this.cfg) {
     row.revision++;
@@ -197,7 +208,8 @@ export class Store {
     c.due = 0;
     c.review = false;
     const topic = event.media ? null : topicFor(event.body,null,o);
-    const reason = event.media ? (event.attachment?.state==="pending" ? "Revisar adjunto" : "Revisar en el teléfono")
+    const reason = isAudio(event.attachment?.kind) && event.attachment.state==="pending" ? null
+      : event.media ? (event.attachment?.state==="pending" ? "Revisar adjunto" : "Revisar en el teléfono")
       : handoff(event.body,o,topic);
     if (!c.ownerId && !event.control) {
       const mode = this.mode(c);
@@ -402,9 +414,43 @@ export class Store {
       return { error: e instanceof Invalid ? e.message : "Verificá el estado del chat antes de volver a intentar." };
     }
   }
-  async generate(respond, interpretPortal) {
+  // Recuperación puntual autorizada en la Mac. No se repasan ni reenvían
+  // conversaciones antiguas por el solo hecho de tener una transcripción.
+  recoverable({messageId,replyId,expires,topic}){
+    if(!Number.isSafeInteger(expires) || expires<=Date.now() || expires>Date.now()+300000)return;
+    const c=Array.from(this.chats.values()).find(chat=>chat.last===replyId);
+    if(!c || c.test || c.ownerId || c.handoff || c.due || c.review || c.draft || this.mode(c)!=="auto"
+        || !onDuty(this.cfg.options,new Date()))return;
+    const [reply,row]=this.db.prepare("SELECT id,status,data FROM msg WHERE chat=? ORDER BY seq DESC LIMIT 2").all(c.id);
+    if(reply?.id!==replyId || row?.id!==messageId || row.status!=="received" ||
+       !["sent","read","delivered"].includes(reply.status))return;
+    const prior=this.open(reply.data,reply.id);
+    const last=this.message(row);
+    if(prior.source!=="coco" || prior.category!=="adjunto" || last.source!=="in" || !last.voice || last.media ||
+       last.control || !last.expires || last.time<(c.enabledAt||0) || !["disponibilidad","pedidos","reprocann"].includes(topic)
+       || registered(last.body,this.cfg.options)!==topic || this.cfg.options.disabled.includes(topic))return;
+    return {c,last};
+  }
+  async generate(respond, interpretPortal, approval) {
     if (this.working) return;
-    const c = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => Number(a.test)-Number(b.test) || a.due-b.due)[0];
+    const due = Array.from(this.chats.values()).filter(x => x.due && x.due <= Date.now()).sort((a,b) => Number(a.test)-Number(b.test) || a.due-b.due);
+    let c,last;
+    if(approval){
+      const recovery=this.recoverable(approval);
+      if(!recovery)return;
+      ({c,last}=recovery);
+      c.due=Date.now();
+    }
+    for(const candidate of approval ? [] : due){
+      const row=this.db.prepare("SELECT id,data FROM msg WHERE chat=? AND id=?").get(candidate.id,candidate.last);
+      if(!row)continue;
+      const input=this.message(row);
+      // Mientras se descarga o transcribe un audio los demás chats siguen su curso.
+      if(input.waiting && candidate.due>=Date.now()-180000)continue;
+      c=candidate;
+      last=input;
+      break;
+    }
     if (!c) return;
     const review = !!c.review;
     const mode = review ? "draft" : this.mode(c);
@@ -417,16 +463,20 @@ export class Store {
     const eligible = () => this.canSend(c) && (review ? c.review :
       mode !== "off" && this.mode(c) === mode && !c.ownerId && !c.handoff && (c.test || onDuty(options,new Date())));
     if (c.due < Date.now()-180000 || !eligible()) return defer("Revisión pendiente");
-    const row = this.db.prepare("SELECT data FROM msg WHERE chat=? AND id=?").get(c.id,c.last);
-    const last = this.open(row.data,c.last);
     if (last.source !== "in" || last.control) return defer("Atención del equipo");
+    const metricText=last.voice ? "" : last.body;
     const media = last.media || last.body === "Mensaje sin texto. Revisalo en el teléfono de la asociación.";
     const restricted = handoff(last.body,options,topicFor(last.body,null,options));
-    if (!review && restricted && restricted !== "Consulta reservada") return defer(restricted);
-    const active = () => this.chats.has(c.id) && c.revision === rev && !!c.due;
+    if (!review && restricted && restricted !== "Consulta reservada") {
+      if(last.voice)this.measure(()=>observe(this,c.last,{kind:"handoff",at:Date.now(),routed:true}));
+      return defer(restricted);
+    }
+    const active = () => this.chats.has(c.id) && c.revision === rev && !!c.due && (!last.expires || last.expires>Date.now())
+      && (!approval || (approval.expires>Date.now() && c.last===approval.replyId));
     const disabled = key => options.disabled.includes(key) || (key==="armar" && options.disabled.includes("pedidos"));
     const plan = async () => {
-      if (media) return {answer:attachment,category:"adjunto"};
+      if (media) return {answer:last.voice ? "No pude entender bien el audio. ¿Me lo mandás de nuevo o me escribís la consulta?" : attachment,category:"adjunto"};
+      if (last.voice && /\bdesvincular\b/i.test(last.body))return {answer:"Para desactivar el reconocimiento de tu número, escribí DESVINCULAR en el chat.",category:"avisos"};
       const route = registered(last.body,options);
       if (route === "disponibilidad") {
         if (disabled(route)) return {answer:declined,category:route};
@@ -454,7 +504,7 @@ export class Store {
       const visitActive=()=>active() && eligible() && !disabled("turnos") && !c.ownerId && !c.handoff;
       if (!restricted && !exact && (intent==="turnos" || (!intent && visitContinuation(last.body,prev)))) {
         if(disabled("turnos"))return {answer:declined,category:"turnos"};
-        return visitReply(this,c,last.body,intent?undefined:prev,visitActive,mode==="auto");
+        return visitReply(this,c,last.body,intent?undefined:prev,visitActive,mode==="auto",last.voice);
       }
       // Antes del rechazo genérico, interpretar pedidos y preguntas libres.
       // Las respuestas configuradas, las pausas y la atención humana prevalecen.
@@ -502,11 +552,12 @@ export class Store {
       const response = await plan().catch(()=>({answer:unavailable,category:"temporal"}));
       const elapsed=performance.now()-started;
       if (!active() || !response) return;
+      if (approval && response.topic!==approval.topic)return;
       if (!eligible()) return defer("Revisión pendiente");
       if (mode === "draft") {
         c.draft = response.answer;
         c.draftId=randomUUID();
-        this.measure(()=>observation(this,c,c.draftId,"draft",response.category,last.body,elapsed,response.answer));
+        this.measure(()=>observation(this,c,c.draftId,"draft",response.category,metricText,elapsed,response.answer));
         return defer(c.handoff || "Borrador para revisar");
       }
       const ref=randomUUID();
@@ -516,11 +567,14 @@ export class Store {
         c.visit=response.visit ? {...response.visit,id:ref,device:c.device,enabledAt}:undefined;
         this.save(c);
       }
-      this.measure(()=>observation(this,c,ref,"auto",response.category,last.body,elapsed,response.answer));
-      if (!c.test) this.measure(()=>register(this,response.category,last.body));
+      this.measure(()=>observation(this,c,ref,"auto",response.category,metricText,elapsed,response.answer));
+      if (!c.test) this.measure(()=>register(this,response.category,metricText));
     } catch {
       // Un envío incierto nunca genera un segundo intento ni un mensaje de error al socio.
       if (active()) defer("Verificar envío");
-    } finally { this.working = false; }
+    } finally {
+      if(approval && c.revision===rev && c.last===approval.replyId)c.due=0;
+      this.working = false;
+    }
   }
 }

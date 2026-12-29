@@ -30,7 +30,7 @@ export function conversation(store, chat, query, options, summaryOnly=false) {
   const covered=new Set(), pending=new Set();
   const remember=(set,item)=>{ set.delete(item); set.add(item); if (set.size>5) set.delete(set.values().next().value); };
   for (const row of rows) {
-    const msg = store.open(row.data,row.id);
+    const msg = store.message(row);
     const incoming = msg.source === "in";
     if (!sources[msg.source] || (incoming ? row.status !== "received" : !sent.has(row.status))) continue;
     if (msg.time-lastTime>86400000) {

@@ -35,7 +35,7 @@ function portalContext(store, chat, options) {
   const fragments=[];
   let previous, order;
   for (const [index,row] of rows.entries()) {
-    const m=store.open(row.data,row.id);
+    const m=store.message(row);
     const age=Date.now()-m.time;
     if (m.media || m.control || m.time<(chat.enabledAt || 0) || age>15*60*1000) break;
     if (m.source==="in" && row.status==="received" && age<90000 && fragments.length<3 && canInterpret(m.body,options)) {
@@ -51,7 +51,7 @@ function portalContext(store, chat, options) {
         // solo para cotejarla localmente. Nunca se incluye en la consulta al modelo.
         const prior=rows[index+1];
         if (order && !order.gramos && prior?.status==="received") {
-          const request=store.open(prior.data,prior.id);
+          const request=store.message(prior);
           if (request.source==="in" && !request.control && !request.media && canInterpret(request.body,options)) {
             order.mention=request.body;
           }

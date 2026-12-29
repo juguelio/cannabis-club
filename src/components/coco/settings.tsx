@@ -132,7 +132,7 @@ export function Connections({ number, config, busy, act, operator }: Controls & 
       </Section>
       <Section title={operator ? "Acceso de operador" : "Atención institucional"} icon={<ShieldCheck />}>
         {operator && <p>Podés vincular WhatsApp, tomar chats, revisar borradores y responder. Administración elige en qué chats se activa Coco.</p>}
-        <p>La bandeja muestra las fotos y los audios nuevos de hasta 16 MB de los chats individuales. Las copias se guardan cifradas en la Mac y se borran automáticamente a los 7 días. Los grupos, los mensajes temporales o de una sola visualización y los demás archivos quedan en WhatsApp.</p>
+        <p>La bandeja muestra las fotos y los audios de hasta 16 MB de los chats individuales. Coco transcribe los audios en la Mac y responde por escrito según el modo del chat. Los archivos y las transcripciones se guardan cifrados y se borran automáticamente a los 7 días. Los grupos, los mensajes temporales o de una sola visualización y los demás archivos quedan en WhatsApp.</p>
         {!operator && <p>Si contestás desde el celular, Coco pausa ese chat. La coincidencia de teléfono no da acceso al legajo ni al chat privado de Hermes.</p>}
       </Section>
     </div>

@@ -10,6 +10,10 @@
 .cm-listen {padding:7px 11px 7px 7px;gap:11px;font-size:14px;font-weight:600}
 .cm-listen span,.cm-expand,.cm-actions button {display:grid;place-items:center;width:38px;height:38px;border-radius:99px;background:var(--leaf-soft);color:var(--leaf-text)}
 .cm-attachment audio {display:block;width:100%;max-width:100%;height:46px}
+.cm-speech {border-left:3px solid currentColor;padding:1px 0 1px 10px;margin:4px 0;overflow-wrap:anywhere}
+.cm-speech small {display:block;font-weight:650;margin-bottom:4px}
+.cm-speech span {font-size:13px}
+.cm-speech p {margin:0;max-height:15em;overflow:auto;line-height:1.5}
 .cm-preview,.cm-photo {display:block;width:100%;position:relative;cursor:zoom-in}
 .cm-preview {aspect-ratio:1.32;overflow:hidden;display:grid;place-items:center}
 .cm-preview img {width:100%;height:100%;position:absolute;inset:0;object-fit:cover}

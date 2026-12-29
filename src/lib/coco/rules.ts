@@ -73,6 +73,10 @@ export function questionKey(value: string) {
     .replace(/\b(?:pedri|pedi|pedirr)\b/g,"pedir").replace(/\b(?:ay|ahi)\b/g,"hay");
   if (/^(?:hoy )?(?:que (?:hay|tenes|tienen|queda|quedo|les queda|te queda|tenemos)(?: hoy)? (?:para (?:pedir|elegir|encargar|reservar)|disponible(?:s)?|en stock)|que (?:puedo|podemos|se puede) (?:pedir|elegir|encargar|reservar)|que (?:queda|quedo|les queda|tenemos|tienen|tenes) hoy|que hay (?:hoy|ahora)|que (?:hay|queda|tienen|tenes) (?:para|pa) hoy)(?: hoy| ahora| para hoy)?$/.test(availability))
     return "stock disponible";
+  // En una nota de voz «variedades hay» también puede llegar como «variedad es ahí».
+  // Solo se admite la pregunta completa, sin nombres, datos de cuenta ni otras acciones.
+  if (/^(?:hoy )?(?:(?:decime|decirme|contame|me decis|me contas|me podes decir|queria saber|quiero saber) )?que (?:variedad(?:es| es)?|cepas?) hay(?: hoy)?(?: en el club| en la sede)?(?: hoy)?$/.test(availability))
+    return "stock disponible";
   return plain
     .replace(/^(?:stock|ver stock|que hay disponible|que hay hoy|catalogo)$/,"stock disponible")
     .replace(/^que variedades tiene el club hoy$/,"que variedades tiene el club")
