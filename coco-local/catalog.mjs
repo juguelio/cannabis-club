@@ -1,6 +1,6 @@
 import { clubTopics, formsFor, normalize, phrases, questionKey } from "../src/lib/coco/rules.ts";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
-import { publicTopics } from "./socios.mjs";
+import { publicTopics, reprocannPublico } from "./socios.mjs";
 import { linkReplies, portalLink } from "./dialogo.mjs";
 
 export const privateCatalog = "Si ya sos socio, entrá con tu cuenta para ver la disponibilidad de hoy.\n" + portalLink("stock");
@@ -16,7 +16,7 @@ const base = [
   ...Object.entries(linkReplies).map(([id,[tema,text]])=>[id,phrases[id][0],text+"\n"+portalLink(tema)]),
   ["pedidos",phrases.pedidos[0],"Resume la cantidad de pedidos activos, confirmados y pendientes de la cuenta."],
   ["disponibilidad",phrases.disponibilidad[0],"Informa solo los nombres de las variedades con stock libre a socios habilitados. Si no se puede verificar el acceso, remite al portal privado."],
-  ["reprocann",phrases.reprocann[0],"Informa el estado, la fecha y los días que quedan según la ficha del Club."],
+  ["reprocann",phrases.reprocann[0],"Para socios verificados informa el estado, la fecha y los días que quedan según la ficha del Club. En atención general responde así.\n"+reprocannPublico],
   ["datos",phrases.datos[0],"Guía a Mis datos para que el socio confirme el cambio con su sesión."],
   ["avisos",phrases.avisos[0],"Consulta la preferencia de comunicaciones del socio."],
   ["orientacion",phrases.orientacion[0],"Orienta sobre la inscripción en la web y el teléfono registrado."],

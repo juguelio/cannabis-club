@@ -1,7 +1,7 @@
 import { handoff, normalize } from "../src/lib/coco/rules.ts";
 import { mentionedVariety, portalTarget, requestedGrams, varietyKey } from "../src/lib/coco/portal.ts";
 import { linkReplies, linkReply, portalLink } from "./dialogo.mjs";
-import { resolve } from "./socios.mjs";
+import { reprocannPublico, resolve } from "./socios.mjs";
 import { declined } from "./catalog.mjs";
 
 // El modelo solo propone a qué pantalla navegar. No puede pedir lecturas de
@@ -152,6 +152,12 @@ export async function portalReply(store,chat,options,body,known,interpret,active
   if (!route) return;
   if (options.disabled.includes(route) || (route==="armar" && options.disabled.includes("pedidos"))) {
     return {answer:declined,category:route};
+  }
+  // Si el modelo sugirió la pantalla del permiso, comprobar solo el acceso
+  // del remitente. Esta vía nunca consulta el estado personal del permiso.
+  if (route==="reprocann") {
+    const access=await resolve(store,chat,"cuenta").catch(()=>null);
+    if (access!=="propia") return {answer:reprocannPublico,category:route,topic:route};
   }
   const answer=route==="armar" ? await orderReply(store,chat,options,body,fragments,intent,order)
     : linkReply(route,body) || detail[route]+"\n"+portalLink(intent.tema);

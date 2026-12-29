@@ -1,6 +1,30 @@
+import { PrismaClient } from "@prisma/client";
 import { test, expect } from "../fixtures";
-import { CRED, estadoPath } from "../env";
+import { CRED, E2E_DATABASE_URL, estadoPath } from "../env";
 import { elegirRetiro } from "../helpers";
+
+test("Coco ofrece el seguimiento oficial del REPROCANN mientras se valida el legajo", async ({ page, request, baseURL }) => {
+  expect(new URL(baseURL!).hostname).toMatch(/^(127\.0\.0\.1|localhost)$/);
+  const db = new PrismaClient({ datasourceUrl: E2E_DATABASE_URL });
+  const { id } = (await (await request.get("/api/portal/overview")).json()).member;
+  const { verificationStatus } = await db.member.findUniqueOrThrow({ where: { id }, select: { verificationStatus: true } });
+  try {
+    await db.member.update({ where: { id }, data: { verificationStatus: "PENDIENTE" } });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/portal");
+    await page.getByRole("button", { name: "Hablar con Coco" }).click();
+    const panel = page.getByRole("dialog", { name: "Coco", exact: true });
+    await expect(panel).toContainText("Mis trámites");
+    await expect(panel.getByRole("link", { name: "Consultar mi REPROCANN" })).toHaveAttribute(
+      "href", "https://reprocann.msal.gob.ar/",
+    );
+    await expect(panel.getByRole("link", { name: "Guía de REPROCANN" })).toHaveAttribute("href", "/portal/reprocann");
+    await expect(panel.getByLabel("Pregunta para Coco")).toHaveCount(0);
+  } finally {
+    await db.member.update({ where: { id }, data: { verificationStatus } });
+    await db.$disconnect();
+  }
+});
 
 test("Coco responde dudas del Club y vuelve a consultar la cuenta al cambiar de tema", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

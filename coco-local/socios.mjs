@@ -1,6 +1,8 @@
 import { greeting, linkReply, portalLink, summary, topicFor } from "./dialogo.mjs";
 import { normalize, phrases } from "../src/lib/coco/rules.ts";
+import { seguimientoReprocann } from "../src/lib/coco/knowledge.ts";
 
+export const reprocannPublico = seguimientoReprocann.text + "\n" + seguimientoReprocann.url;
 const signup = "Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club.";
 const phone = "Si ya sos socio, escribí desde el número que registraste en Mis datos.";
 const preferences = "Para cambiar tu preferencia de comunicaciones, escribí OPERADOR y te ayuda el equipo del Club. Yo solo puedo consultarla.";
@@ -115,8 +117,9 @@ export async function replyFor(store, c, message, history) {
     if (link) return {text:link,topic};
     const detail = topic === "pedidos" ? portalLink("pedidos") : topic === "reprocann" ? portalLink("permiso") : null;
     const action = topic === "cuenta" ? "saludo" : topic === "datos" ? "cuenta" : topic;
-    const value = await resolve(store,c,action);
+    const value = topic === "reprocann" ? await resolve(store,c,action).catch(()=>null) : await resolve(store,c,action);
     if (!value || value === "publico") {
+      if (topic === "reprocann") return {text:reprocannPublico,topic};
       const help = topic === "saludo" || topic === "cuenta" ? welcome :
         "Para consultar tus datos por acá, escribime desde el número que registraste en el Club. También podés entrar con tu cuenta.\n" + (detail || portalLink("datos"));
       return {text:help,topic:"orientacion"};

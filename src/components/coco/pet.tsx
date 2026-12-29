@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpRight, Maximize2, Minimize2, Minus } from "lucide-react";
+import { seguimientoReprocann } from "@/lib/coco/knowledge";
 import { CocoMascot, type CocoAction } from "./mascot";
 import { useCocoMotion } from "./use-coco-motion";
 import "./pet.css";
@@ -170,10 +171,11 @@ function PetWindow({ access, path }: { access: Access; path: string }) {
                 (mode === "guide" ? (
                   <div className="cp-guide">
                     <strong>¡Hola! Soy Coco.</strong>
-                    <p>
-                      Cuando el Club valide tu legajo, vas a poder consultar tu cuenta desde acá. Mientras tanto, podés
-                      revisar los pasos del trámite.
-                    </p>
+                    <p>Cuando el Club valide tu legajo, vas a poder consultar tu cuenta desde acá.</p>
+                    <p>{seguimientoReprocann.text}</p>
+                    <a className="btn" href={seguimientoReprocann.url} target="_blank" rel="noopener noreferrer">
+                      Consultar mi REPROCANN <ArrowUpRight size={16} />
+                    </a>
                     <Link className="btn" href="/portal/reprocann">
                       Guía de REPROCANN <ArrowUpRight size={16} />
                     </Link>
