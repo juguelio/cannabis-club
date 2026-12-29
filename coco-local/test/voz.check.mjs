@@ -64,6 +64,22 @@ test("reconoce variantes habladas sin extender el acceso a solicitudes de tercer
   assert.notEqual(registered(text+" Me pasás la cuenta de otra persona."),"disponibilidad");
 });
 
+test("la nota de voz sobre un trámite pendiente usa el enlace oficial en atención general",async t=>{
+  for(const mode of ["auto","draft"]){
+    const {s,c,audio,answers,wait}=fixture(t,async()=>({
+      speech:"ready",transcript:"Hola, inicié mi REPROCANN hace un mes y sigue pendiente.",
+    }),mode);
+    s.accounts.run=async()=>null;
+    audio();
+    await wait();
+    await s.generate();
+    assert.equal(answers.length,mode==="auto"?1:0);
+    const body=mode==="auto"?answers[0].body:c.draft;
+    assert.ok(body.endsWith("https://reprocann.msal.gob.ar/"));
+    assert.ok(!body.includes("republicacannabis"));
+  }
+});
+
 test("pausar, tomar el chat o recibir otra consulta durante la transcripción impide una respuesta tardía",async t=>{
   for(const state of ["pause","take","new"]){
     let finish;

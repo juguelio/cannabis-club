@@ -49,7 +49,12 @@ export const phrases: Record<string,string[]> = {
     "¿Y qué variedades hay disponibles?", "¿Qué variedades tienen?", "¿Qué cepas hay?", "¿Cuáles del catálogo tienen stock?",
     "¿Qué hay en el catálogo?", "¿Qué hay disponible hoy?", "¿Qué onda el catálogo?", "¿Qué hay en stock?", "Stock disponible",
   ],
-  reprocann:["¿Cuándo vence mi REPROCANN?", "¿Cómo viene mi repro?", "¿Qué onda con mi repro?", "¿Qué onda mi repro?", "¿Hasta cuándo me dura el repro?", "¿Cuándo se me vence el repro?", "¿Me queda mucho de repro?"],
+  reprocann:[
+    "¿Cuándo vence mi REPROCANN?", "¿Cómo viene mi repro?", "¿Qué onda con mi repro?", "¿Qué onda mi repro?",
+    "¿Hasta cuándo me dura el repro?", "¿Cuándo se me vence el repro?", "¿Me queda mucho de repro?",
+    "¿Dónde consulto el estado de mi REPROCANN?", "Mi REPROCANN sigue pendiente", "¿Ya me aprobaron el reprocan?",
+    "¿Me pasás el link del REPROCANN?",
+  ],
   datos:["¿Cómo cambio mi domicilio o mi teléfono?", "Me mudé", "Cambié de casa", "Tengo que cambiar la dirección", "¿Dónde cambio el celu?", "Cambié el celu"],
   avisos:["¿Tengo activados los avisos?", "Mis avisos", "¿Me llegan las novedades?", "¿Me llegan los avisos?"],
   orientacion:["¿Cómo empiezo si todavía no soy socio?", "Quiero ser socio", "Quiero ser socia"],

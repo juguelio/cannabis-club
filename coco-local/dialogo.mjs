@@ -74,15 +74,21 @@ function statusQuestion(q) {
     )) return "pedidos";
   }
   if (permit.test(q)) {
-    const state = q.replace(permit,"").trim();
+    // Puede ser un relato de la espera. Solo admitir números como duración.
+    const state = q.replace(permit,"")
+      .replace(/^(?:todavia |aun )?no soy soci[oa](?: del club)? /,"")
+      .replace(/\b(?:desde hace|hace|llevo|van) (?:\d{1,3}|un[ao]?|dos|tres|cuatro|cinco|seis|varios|varias) (?:dias?|semanas?|mes(?:es)?|anos?)\b/,"")
+      .trim();
     if (!state || state.split(/\s+/).every(word =>
-      /^(?:a|mi|el|de|del|en|y|la|que|cual|cuando|como|estado|esta|vigente|vencido|vigencia|fecha|vencimiento|vence|venza|vencio|caduca|dura|hasta|es|valido|sigue|se|me|tengo|le|dias|dia|cuanto|cuantos|tiempo|falta|para|quedan?|va|viene)$/.test(word)
+      /^(?:a|mi|el|de|del|en|y|la|que|cual|cuando|como|estado|esta|vigente|vencido|vigencia|fecha|vencimiento|vence|venza|vencio|caduca|dura|hasta|es|valido|sigue|se|me|tengo|le|dias|dia|cuanto|cuantos|tiempo|falta|para|quedan?|va|viene)$/.test(word) ||
+      /^(?:empece|inicie|hice|tramite|solicitud|pendiente|revision|espera|esperando|demora|tarda|ya|todavia|aun|sin|respuesta|novedades|aprobado|aprobaron|aprueban|aprobacion|rechazado|figura|salio|si|no|donde|puedo|queria|hago|ver|veo|consultar|consulto|chequear|chequeo|revisar|reviso|saber|seguimiento|link|enlace|web|pasas|pasame)$/.test(word)
     )) return "reprocann";
   }
   return null;
 }
 
 function followUp(q, previous) {
+  if (previous==="reprocann" && /^(?:(?:me pasas |pasame )?el (?:link|enlace)|(?:como|donde) (?:lo )?(?:veo|chequeo|reviso|consulto)|(?:todavia |aun )?sigue pendiente|cuanto (?:tarda|demora))$/.test(q)) return previous;
   if (/^(?:cuando (?:se )?(?:me )?vence|hasta cuando(?: esta vigente| es valido)?|cuantos dias (?:me )?quedan|cuanto (?:tiempo )?(?:me|le) queda|ya vencio|esta (?:vigente|vencido)|la fecha|que dia vence|cuando vence exactamente)$/.test(q)) {
     return previous === "reprocann" ? previous : "aclarar";
   }
@@ -114,7 +120,9 @@ export function registered(text, options=defaults, previous) {
   const question=key.replace(memberIntro,"").replace(intro,"").replace(ask,"");
   const match=index.get(questionKey(question));
   if (match==="disponibilidad" || isClubTopic(match) || Object.hasOwn(linkReplies,match)) return match;
-  return clubIntent(key,previous) || statusQuestion(question) || linkQuestion(question);
+  const status=statusQuestion(question);
+  if (status==="reprocann" && /\b(pendiente|demora|aprobaron|revision|seguimiento)\b/.test(question)) return status;
+  return clubIntent(key,previous) || status || linkQuestion(question);
 }
 export function topicFor(text, previous, options) {
   const route=registered(text,options,previous);

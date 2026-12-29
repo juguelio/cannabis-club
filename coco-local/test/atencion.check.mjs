@@ -19,6 +19,7 @@ const line = "5491199999999";
 const peer = "5491100000000@s.whatsapp.net";
 const portal = "https://republicacannabis.com.ar/portal/coco?tema=";
 const stockLink = "\n" + portal + "stock";
+const registro = "https://reprocann.msal.gob.ar/";
 function fixture() {
   const store = new Store(":memory:",randomBytes(32).toString("base64"));
   store.online = true;
@@ -493,8 +494,9 @@ test("un socio conversa, cambia de tema y vuelve a consultar datos actuales sin 
   await ask("Me mudé, ¿cómo cambio mi domicilio?",/republicacannabis\.com\.ar\/portal\/coco\?tema=datos/);
   await ask("¿Y dónde?",/Guardar mis datos/);
   active=false;
-  await ask("Mi REPROCANN",/número que registraste/);
-  assert.doesNotMatch(answers.at(-1),/2030|vigente|Ángela/);
+  await ask("Mi REPROCANN",/Mi Argentina.*Mis trámites/);
+  assert.ok(answers.at(-1).endsWith(registro));
+  assert.doesNotMatch(answers.at(-1),/2030|vigente|Ángela|republicacannabis|registraste/);
   assert.deepEqual(jobs,[]);
   assert.ok(calls.every(([,from,sender])=>from===line&&sender===peer.split("@")[0]));
   assert.deepEqual(calls.map(([action])=>action),["saludo","saludo","pedidos","pedidos","pedidos","reprocann","reprocann","cuenta","cuenta","reprocann"]);
@@ -520,7 +522,63 @@ test("el estado se obtiene de la ficha, sin inventar fechas ni considerar vigent
   assert.throws(()=>summary("pedidos",{pendientes:1}));
 });
 
-test("los once accesos del portal tienen un enlace propio, sin identidad ni asignación por texto",async()=>{
+test("en atención general deriva el seguimiento al registro incluso sin modelo ni conexión al padrón",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],calls=[];
+  store.online=false;
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async action=>{calls.push(action);return null;}};
+  const check=async body=>{
+    const total=sent.length;
+    incoming(body);
+    await store.generate();
+    assert.equal(sent.length,total+1,body);
+    assert.match(sent.at(-1),/estado de tu trámite.*Mi Argentina.*Mis trámites/);
+    assert.ok(sent.at(-1).endsWith(registro));
+    assert.doesNotMatch(sent.at(-1),/republicacannabis|registraste|socio|DNI|aprobado|vencido|semanas/);
+  };
+  await check("Hola, empecé mi reprocan hace 2 semanas y sigue pendiente");
+  await check("¿Y dónde lo veo?");
+  await check("¿Me pasás el link?");
+  await check("No soy socia, ¿cómo chequeo mi REPROCANN?");
+  await check("¿Ya salió mi repro?");
+  assert.deepEqual(calls,Array(5).fill("reprocann"));
+  store.accounts.run=async()=>"publico";
+  await check("¿Cuándo vence mi REPROCANN?");
+  store.accounts.run=async()=>{throw Error("Sin conexión");};
+  await check("Me figura en revisión mi repro hace dos meses");
+  const entry=store.snapshot({catalog:"1"},admin).config.catalog.base.find(t=>t.id==="reprocann");
+  assert.ok(entry.answer.includes(registro));
+  assert.equal(entry.count,sent.length);
+});
+
+test("una consulta libre sobre el permiso solo abre el portal si reconoce el número",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],actions=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  let access="publico";
+  store.accounts={run:async action=>{actions.push(action);return access;}};
+  const ask=async()=>{
+    incoming("¿Alguna novedad con lo que presenté al registro?");
+    await store.generate(undefined,async()=>({tema:"permiso",url:"https://example.org"}));
+    return sent.at(-1);
+  };
+  assert.ok((await ask()).endsWith(registro));
+  access="propia";
+  assert.ok((await ask()).endsWith(portal+"permiso"));
+  store.cfg.options.disabled=["reprocann"];
+  assert.equal(await ask(),declined);
+  assert.deepEqual(actions,["cuenta","cuenta"]);
+  assert.ok(!sent.join("").includes("example.org"));
+});
+
+test("los accesos generales usan el registro oficial para REPROCANN y mantienen los demás enlaces",async()=>{
   const {store,incoming}=fixture();
   const c=store.chats.get(incoming("Inicio"));
   store.selectMode(c,"auto");
@@ -532,7 +590,7 @@ test("los once accesos del portal tienen un enlace propio, sin identidad ni asig
     incoming(question);
     await store.generate();
     assert.equal(sent.length,before+1,question);
-    assert.equal(sent.at(-1).split("\n").at(-1),portal+topic,question);
+    assert.equal(sent.at(-1).split("\n").at(-1),topic==="permiso" ? registro : portal+topic,question);
   }
   assert.deepEqual(lookups,["pedidos","disponibilidad","reprocann","cuenta"]);
 });

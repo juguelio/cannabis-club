@@ -1,5 +1,11 @@
 import type { ClubTopic } from "./rules";
 
+// Seguimiento en el registro nacional, disponible también para quienes no tienen legajo.
+export const seguimientoReprocann = {
+  text: "Podés consultar el estado de tu trámite en la web oficial del REPROCANN. Ingresá con tu cuenta de Mi Argentina y abrí «Mis trámites».",
+  url: "https://reprocann.msal.gob.ar/",
+};
+
 // Información de la Asociación Civil República del 29/12/2026. Estos valores
 // orientan al socio. El portal calcula importes, cupo y disponibilidad aparte.
 export const consultaArs = 60_000;
