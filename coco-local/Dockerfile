@@ -12,6 +12,6 @@ FROM dependencias
 COPY src/lib/coco/rules.ts src/lib/coco/knowledge.ts src/lib/coco/portal.ts src/lib/coco/visits.ts /srv/src/lib/coco/
 COPY src/lib/variedad-rules.ts /srv/src/lib/variedad-rules.ts
 RUN ln -s /srv/coco/node_modules /srv/src/node_modules
-COPY coco-local/*.mjs ./
+COPY coco-local/*.mjs coco-local/voice.py ./
 ENTRYPOINT ["/usr/local/bin/node","/srv/coco/main.mjs"]
 CMD []

@@ -5,10 +5,12 @@ import { listen } from "./relay.mjs";
 import { ready, respond, interpretPortal, modelName } from "./model.mjs";
 import { Accounts } from "./socios.mjs";
 import { weekly } from "./weekly.mjs";
+import { transcribe } from "./attachment.mjs";
 
 process.umask(0o077);
 const config = JSON.parse(readFileSync("/run/secrets/coco", "utf8"));
 const store = new Store("/datos/club.sqlite",config.storageKey);
+store.media.enableSpeech(transcribe);
 setInterval(()=>store.measure(()=>store.media.purge()),60*1000);
 store.accounts = new Accounts();
 store.channel = new Channel(config.live === true, () => store.pause(), (e, line) => store.accept(e,line));
