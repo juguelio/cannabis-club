@@ -1,11 +1,12 @@
 import { isClubTopic, normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
 import { clubIntent } from "../src/lib/coco/knowledge.ts";
-import { memberHome, memberIntent, orderAction, requestedGrams } from "../src/lib/coco/portal.ts";
+import { asksOrderHistory, memberHome, memberIntent, orderAction, orderChoice, orderFollowUp, questionPair, requestedGrams, unclearOrder } from "../src/lib/coco/portal.ts";
 
 const origin = "https://republicacannabis.com.ar";
-export const portalLink = (tema, gramos, variedad) => origin + memberHome({tema, gramos, variedad});
+export const portalLink = (tema, gramos, variedad, pickup) => origin + memberHome({tema, gramos, variedad, ...pickup});
 export const linkReplies = {
   armar:["armar","Armá tu pedido en el portal. Elegí las variedades y revisá la entrega antes de confirmar."],
+  historial:["historial","Acá podés ver tus pedidos más recientes, incluidos los finalizados. Entrá con tu cuenta."],
   cupo:["cupo","Consultá cuánto cupo te queda en tu portal."],
   pagos:["pagos","Revisá tus pagos y comprobantes en el portal."],
   saldo:["cuenta","Consultá tu saldo y tus aportes en el portal."],
@@ -50,14 +51,16 @@ function linkQuestion(q) {
   if (topic==="armar") {
     // Respaldo si el modelo local tarda o está apagado. La parte libre nunca
     // se copia al enlace. La variedad debe coincidir con el catálogo del socio.
-    const plain=q.replace(/(?: (?:dale|porfa|por favor|gracias))+$/,"");
+    const plain=q.replace(/(?: (?:dale|porfa|por favor|gracias))+$/,"").replace(/ (?:asi puedo|para poder) hacer /," para hacer ")
+      .replace(/ (?:y |para )?(?:pasar a )?retirar(?:lo)?(?: (?:en|por) la (?:sede|cede))?(?: (?:el )?(?:hoy|manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo))?(?: a las? \d{1,2}(?: \d\d)?(?: ?(?:hs?|horas?))?)?(?: (?:en|por) la (?:sede|cede))?$/,"");
     const detail=/\b\d{1,3} ?(?:g|grs?|gramos?) de ([a-z0-9]{1,20}(?: [a-z0-9]{1,20}){0,4})$/.exec(plain);
     if (detail && /\b(?:para|nombre|con|sin|y|dni|tel|mi|mis|su|pedido)\b/.test(detail[1])) return;
     const stem=detail ? plain.slice(0,detail.index) : plain;
     const words=stem.replace(orderAction,"").replace(/\b\d{1,3} ?(?:g|grs?|gramos?)\b/g,"").trim().split(/\s+/);
-    if (words.every(w=>/^(?:como|hago|para|puedo|se|puede|podria|podes|podrias|quiero|quisiera|necesito|me|nuevo|pedir|un|el|mi|pedido|de|a|nombre|hoy|link|enlace|pasas|pasame)$/.test(w))) return "armar";
+    if (words.every(w=>/^(?:como|hago|para|puedo|se|puede|podria|podes|podrias|quiero|quisiera|necesito|me|nuevo|pedir|un|el|mi|pedido|de|a|nombre|hoy|link|enlace|pasas|pasame|mandas|mandame|envias|enviame)$/.test(w))) return "armar";
     return;
   }
+  if (topic==="turnos" && /^(?:(?:quiero|puedo|quisiera|podria|me gustaria) )?(?:ir|pasar|acercarme|voy|paso)(?: (?:por|a) la (?:sede|cede))?(?: (?:el )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo))? a las? (?:[01]?\d|2[0-3])(?: [0-5]\d)?(?: ?(?:hs?|horas?))?(?: (?:por|a) la (?:sede|cede))?$/.test(q)) return "turnos";
   if (/\d/.test(q) || order.test(q)) return;
   if (topic==="cuenta") return /\b(saldo|aportes?|debo|deuda)\b/.test(q) ? "saldo" : undefined;
   if (topic==="cupo" && /^(?:cuanto me queda|cuanto me falta)$/.test(q)) return;
@@ -67,6 +70,7 @@ function linkQuestion(q) {
 // Sólo se admiten palabras de consulta. Cualquier nombre, identificador,
 // solicitud de cambio u otra operación deja la pregunta para el equipo.
 function statusQuestion(q) {
+  if (asksOrderHistory(q)) return "historial";
   if (order.test(q)) {
     const state = q.replace(order,"").trim();
     if (!state || state.split(/\s+/).every(word =>
@@ -88,6 +92,10 @@ function statusQuestion(q) {
 }
 
 function followUp(q, previous) {
+  if (previous==="pedidos" || previous==="historial") {
+    const follow=orderFollowUp(q);
+    if (follow) return follow;
+  }
   if (previous==="reprocann" && /^(?:(?:me pasas |pasame )?el (?:link|enlace)|(?:como|donde) (?:lo )?(?:veo|chequeo|reviso|consulto)|(?:todavia |aun )?sigue pendiente|cuanto (?:tarda|demora))$/.test(q)) return previous;
   if (/^(?:cuando (?:se )?(?:me )?vence|hasta cuando(?: esta vigente| es valido)?|cuantos dias (?:me )?quedan|cuanto (?:tiempo )?(?:me|le) queda|ya vencio|esta (?:vigente|vencido)|la fecha|que dia vence|cuando vence exactamente)$/.test(q)) {
     return previous === "reprocann" ? previous : "aclarar";
@@ -128,6 +136,11 @@ export function topicFor(text, previous, options) {
   const route=registered(text,options,previous);
   if (privateRoutes.has(route) || isClubTopic(route)) return route;
   if (route!==undefined) return null;
+  if (unclearOrder(questionKey(text))) return "aclarar_pedido";
+  if (previous==="aclarar_pedido") {
+    const choice=orderChoice(questionKey(text));
+    if (choice) return choice;
+  }
   if (/^(?:que onda (?:con )?|en que quedo |como (?:va|viene) |ya esta |y )lo mio$/.test(questionKey(text))) {
     return ["pedidos","reprocann"].includes(previous) ? previous : "tema";
   }
@@ -147,6 +160,23 @@ export function topicFor(text, previous, options) {
   if (/^(?:(?:hola|buen dia|buenos dias|buenas(?: tardes| noches)?|que tal|como estas|como andas|como (?:te )?va|todo bien|coco|estas|estas ahi|me lees|sabes quien soy|me reconoces|me conoces|quien soy|como me llamo|quien sos) ?)+$/.test(clean)
     || /^(?:sabes mi nombre|mi nombre|como me llamo|quien soy|me conoces|me reconoces)$/.test(q)) return "saludo";
   return null;
+}
+
+// Para una consulta doble exigir variantes completas en las dos partes
+// privadas. No extender el acceso a datos por una coincidencia parcial.
+export function pairedQueries(text, previous, options) {
+  const parts=questionPair(text);
+  if (!parts) return;
+  const index=indexes.get(options) ?? questionIndex(options).index;
+  const queries=[];
+  for (const part of parts) {
+    const key=questionKey(part);
+    const topic=index.get(key) ?? statusQuestion(key) ?? clubIntent(key,previous);
+    if (!isClubTopic(topic) && !["cupo","saldo","pedidos","historial","pagos","reprocann","disponibilidad"].includes(topic)) return;
+    queries.push({topic,part});
+    previous=topic;
+  }
+  if (queries[0].topic!==queries[1].topic) return queries;
 }
 
 function firstName(value) {

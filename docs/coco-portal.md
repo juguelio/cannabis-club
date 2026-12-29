@@ -20,7 +20,13 @@ El turno se guarda en la agenda del Club como **Pendiente** hasta que el equipo 
 
 En la web, tanto socios verificados como administración pueden preguntar por el cultivo asociativo, la vinculación, las membresías, los extractos, las actividades y las entregas. Probá «¿Cuánto tarda el envío a CABA?» y después «¿Y al interior?». Los valores informativos del Club son referencias. Para ver los datos de tu cuenta usá **Envíos**, **Mi cupo** o **Mi REPROCANN**.
 
+Podés hacer dos consultas en un mensaje, como «¿Cuánto cupo me queda y cómo van mis pedidos?». **Mis pedidos** muestra los activos. **Historial de pedidos** muestra los últimos 12, incluidos los finalizados. **Mi saldo** muestra los aportes y el estado de la cuenta. Si decís «necesito ayuda con un pedido», Coco te pregunta cuál de las opciones necesitás.
+
+Durante 15 minutos Coco puede retomar temas recientes en la misma conversación. Por ejemplo, después de preguntar por envíos a CABA y hacer otra consulta, escribí «¿y al interior?». En la web, **Limpiar** borra ese contexto.
+
 Desde WhatsApp, escribile a Coco «¿Puedo armar un pedido de 40 gramos a mi nombre?». Tocá el enlace y, si hace falta, iniciá sesión. Los 40 g sirven de referencia para el borrador. El portal muestra cuánto podés elegir en ese momento. Elegir las variedades y confirmar el pedido queda a tu cargo. Si reenviás el enlace, cada persona verá su propia cuenta.
+
+Si agregás «para retirar mañana a las 16», el enlace también puede incluir la fecha y la hora. Al tocar **Elegir entrega**, el portal consulta la agenda. Si hay lugar, te ofrece ese horario. Si se ocupó, elegí otra opción. Abrir el enlace no reserva un turno. Revisá el día, el horario y el importe antes de confirmar el pedido.
 
 También podés decirle la variedad y cambiar de idea en el mismo chat. Si le pedís 20 g de una variedad y después escribís «mejor 15», Coco te pasa otro enlace. Cuando hay una coincidencia única y la cantidad está disponible, el borrador se abre con la selección lista para revisar. Podés cambiarla o descartarla. El enlace puede mostrar la cantidad y la variedad que pediste.
 

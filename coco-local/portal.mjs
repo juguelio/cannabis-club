@@ -1,6 +1,7 @@
 import { handoff, normalize } from "../src/lib/coco/rules.ts";
-import { mentionedVariety, portalTarget, requestedGrams, varietyKey } from "../src/lib/coco/portal.ts";
-import { linkReplies, linkReply, portalLink } from "./dialogo.mjs";
+import { contextLifetime, mentionedVariety, orderClarification, portalTarget, requestedGrams, varietyKey } from "../src/lib/coco/portal.ts";
+import { pickupLabel, pickupPreference, visitFollowUp, withoutPickupTime } from "../src/lib/coco/visits.ts";
+import { linkReplies, linkReply, portalLink, registered } from "./dialogo.mjs";
 import { reprocannPublico, resolve } from "./socios.mjs";
 import { declined } from "./catalog.mjs";
 
@@ -30,21 +31,25 @@ export function canInterpret(text, options) {
 
 // Solo el turno reciente del mismo chat. Jamás reutilizar un enlace escrito por
 // el contacto, un operador, otro chat o un envío fallido.
-function portalContext(store, chat, options) {
-  const rows=store.db.prepare("SELECT id,status,data FROM msg WHERE chat=? AND seq < (SELECT seq FROM msg WHERE id=? AND chat=?) ORDER BY seq DESC LIMIT 5").all(chat.id,chat.last,chat.id);
+function portalContext(store, chat, options, resume) {
+  const rows=store.db.prepare("SELECT id,status,data FROM msg WHERE chat=? AND seq < (SELECT seq FROM msg WHERE id=? AND chat=?) ORDER BY seq DESC LIMIT 16").all(chat.id,chat.last,chat.id);
   const fragments=[];
-  let previous, order;
+  let previous, order, crossed=false;
   for (const [index,row] of rows.entries()) {
     const m=store.message(row);
     const age=Date.now()-m.time;
-    if (m.media || m.control || m.time<(chat.enabledAt || 0) || age>15*60*1000) break;
-    if (m.source==="in" && row.status==="received" && age<90000 && fragments.length<3 && canInterpret(m.body,options)) {
+    if (m.media || m.control || m.time<(chat.enabledAt || 0) || age>contextLifetime) break;
+    if (m.source==="in" && row.status==="received") {
+      if (crossed) continue;
+      if (age>=90000 || fragments.length>=3 || !canInterpret(m.body,options)) break;
       fragments.unshift(m.body);
       continue;
     }
     if (m.source==="coco" && ["test","sent","delivered","read"].includes(row.status)) {
-      previous=m.topic;
-      if (previous==="armar") {
+      crossed=true;
+      if (["gracias","saludo"].includes(m.topic)) continue;
+      previous ??= m.topic;
+      if (m.topic==="armar") {
         const link=m.body.split("\n").at(-1);
         if (link.startsWith(portalLink("armar"))) order=portalTarget(new URL(link).searchParams);
         // Si Coco preguntó la cantidad, conservar la mención de la variedad
@@ -52,11 +57,13 @@ function portalContext(store, chat, options) {
         const prior=rows[index+1];
         if (order && !order.gramos && prior?.status==="received") {
           const request=store.message(prior);
-          if (request.source==="in" && !request.control && !request.media && canInterpret(request.body,options)) {
+          if (request.source==="in" && !request.control && !request.media && request.time>=(chat.enabledAt||0) &&
+            Date.now()-request.time<contextLifetime && canInterpret(request.body,options)) {
             order.mention=request.body;
           }
         }
-      }
+      } else if (resume && (["temporal","desconocida"].includes(m.category) ||
+        (m.topic && !["turnos","tema","aclarar"].includes(m.topic)))) continue;
     }
     break;
   }
@@ -75,7 +82,7 @@ function gramsFrom(text, proposed, continuing, variety) {
   const explicit=requestedGrams(text);
   if (explicit) return explicit;
   if (/\d[.,/-]\d|-\s*\d|\d+\s*(?:g|grs?|gramos?)\b/i.test(text)) return;
-  const words=normalize(text).split(" ");
+  const words=normalize(withoutPickupTime(text)).split(" ");
   const amounts=[];
   for (let i=0;i<words.length;i++) {
     // Un nombre puede contener números separados por espacios o guiones.
@@ -104,6 +111,10 @@ async function orderReply(store,chat,options,body,fragments,intent,previous) {
     normalize(body).split(" ").every(w=>numberWords.has(w) || tens.includes(w) ||
       /^(?:\d{1,3}(?:g|grs?)?|g|grs?|gramos?|y|mejor|entonces|dale|porfa|al|final)$/.test(w));
   const continuing=!!previous && (intent?.continuar===true || quantityOnly);
+  const pickup={
+    ...(continuing && {fecha:previous.fecha,hora:previous.hora}),
+    ...pickupPreference(text),
+  };
   const words=normalize(text).split(" ");
   const amountAt=words.findIndex(w=>numberWords.has(w) || /^[1-9]\d{0,2}(?:g|grs?|gramos?)?$/.test(w));
   const hasQuantity=amountAt>=0 || (continuing && previous.gramos);
@@ -133,24 +144,41 @@ async function orderReply(store,chat,options,body,fragments,intent,previous) {
     message=action+" de "+grams+" g"+(name ? " de "+name : "")+". "+
       (name ? "Revisalo en el portal antes de confirmar." : "Revisá qué variedades tenés disponibles en el portal.");
   }
-  return message+"\n"+portalLink("armar",grams,variety);
+  const preference=pickupLabel(pickup);
+  if (preference) message+="\nPreferís retirar "+preference+". Revisá los horarios disponibles al elegir la entrega. Todavía no se reservó nada.";
+  return message+"\n"+portalLink("armar",grams,variety,pickup);
+}
+
+export function pickupFollowUp(body) {
+  const plain=body.replace(/^[¿¡]?\s*(?:y |mejor |prefiero |quiero |si |lo |para )*(?:pasar a |paso a )?retir(?:o|ar|arlo)\s+/i,"");
+  return visitFollowUp(plain) && !!pickupLabel(pickupPreference(plain));
 }
 
 export async function portalReply(store,chat,options,body,known,interpret,active) {
-  const {previous,order,fragments}=portalContext(store,chat,options);
+  const q=normalize(body);
+  const resume=/^(?:y )?(?:volviendo (?:al|a mi) (?:pedido|borrador)|retomemos (?:el|mi) borrador|(?:en |para )?(?:el|mi) borrador)\b/.test(q);
+  const {previous,order,fragments}=portalContext(store,chat,options,resume);
   const input={actual:body,previo:previous || null,borrador:!!order,fragmentos:fragments};
-  let intent;
-  if (store.online && interpret) {
+  const draftDetail=pickupFollowUp(body) ||
+    /^(?:y |mejor |entonces |dale |al final )*\d{1,3}(?: ?(?:g|grs?|gramos?))?(?: de [a-z0-9]+(?: [a-z0-9]+){0,3})?(?: porfa)?$/.test(q);
+  const fresh=draftDetail && fragments.some(part=>registered(part,options)==="armar");
+  const edit=!fresh && !!order && (resume || draftDetail ||
+    /^(?:me pasas |pasame |me mandas )?el (?:link|enlace)$/.test(q));
+  const pickup=known==="armar" && !!pickupLabel(pickupPreference(body));
+  let intent=edit || pickup || fresh ? {tema:"armar",continuar:edit} : undefined;
+  if (!intent && store.online && interpret) {
     try { intent=await interpret(input); } catch { /* Respaldo local sin inventar una operación. */ }
   }
   if (!active()) return;
+  // Una instrucción explícita tiene prioridad sobre una clasificación dudosa.
+  if (known==="armar" && intent?.tema!=="armar") intent={tema:"armar"};
   if (intent?.tema==="aclarar" && !options.disabled.includes("pedidos")) {
-    return {answer:"¿Querés armar un pedido nuevo o ver cómo va uno que ya hiciste?",category:"tema",topic:"tema"};
+    return {answer:orderClarification,category:"tema",topic:"aclarar_pedido"};
   }
   const asksDraft=known==="armar" || /\bborrador\b/.test(normalize(body));
   const route=routes.get(intent?.tema) || (asksDraft ? "armar" : undefined);
   if (!route) return;
-  if (options.disabled.includes(route) || (route==="armar" && options.disabled.includes("pedidos"))) {
+  if (options.disabled.includes(route) || (["armar","historial"].includes(route) && options.disabled.includes("pedidos"))) {
     return {answer:declined,category:route};
   }
   // Si el modelo sugirió la pantalla del permiso, comprobar solo el acceso

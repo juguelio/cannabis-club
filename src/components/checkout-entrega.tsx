@@ -13,6 +13,8 @@ import { useCarrito } from "@/lib/carrito-cliente";
 import { componerDireccion } from "@/lib/direccion";
 import { PasosPedido } from "@/components/checkout-pasos";
 import { CocoMascot } from "@/components/coco/mascot";
+import type { PickupPreference } from "@/lib/coco/portal";
+import { pickupLabel, visitHour } from "@/lib/coco/visits";
 
 const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const g = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} g`;
@@ -61,7 +63,7 @@ export function CheckoutEntrega({
   nombreDe: Record<string, string>;
   /** Pedido anterior que quedó esperando el comprobante, si hay uno. */
   pendiente: { id: string; grams: number } | null;
-  assisted?: { items:ItemCarrito[]; expectedAccount:string; attempt:string; back:()=>void };
+  assisted?: { items:ItemCarrito[]; expectedAccount:string; attempt:string; pickup?:PickupPreference; back:()=>void };
 }) {
   const router = useRouter();
   const basket = useCarrito(data.tope);
@@ -82,6 +84,8 @@ export function CheckoutEntrega({
 
   const [day, setDay] = useState<string>("");
   const [days, setDays] = useState<Day[]>([]);
+  const [loadedDay, setLoadedDay] = useState("");
+  const pickup = assisted?.pickup;
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slot, setSlot] = useState<number | null>(null);
   const [closedDay, setClosedDay] = useState(false);
@@ -123,25 +127,27 @@ export function CheckoutEntrega({
 
   useEffect(() => {
     let vivo = true;
-    api<{ slots: Slot[]; days: Day[]; closed?: boolean; alreadyBookedToday:boolean; ownSlot?:number|null }>(
+    api<{ day:string; slots: Slot[]; days: Day[]; closed?: boolean; alreadyBookedToday:boolean; ownSlot?:number|null }>(
       `/api/portal/slots?date=${day || ""}${assisted ? "&coco=1" : ""}`)
       .then((d) => {
         if (!vivo) return;
         const own = !!assisted && d.alreadyBookedToday;
+        const available = (d.days ?? []).filter((x) => (x.estado ?? "abierto") === "abierto");
+        const preferred = available.find((x) => x.key === pickup?.fecha);
+        const selectedDay = day || preferred?.key || available[0]?.key || d.days?.[0]?.key || "";
+        setDays(d.days ?? []);
+        if (!day) setDay(selectedDay);
+        if (assisted && d.day !== selectedDay) return;
+        setLoadedDay(selectedDay);
         setOwnAppointment(own);
         setSlots(own ? d.slots.filter(s=>s.startMin===d.ownSlot).map(s=>({...s,full:false})) : d.slots ?? []);
-        setDays(d.days ?? []);
         setClosedDay(Boolean(d.closed));
-        if (!day) {
-          const abierto = (d.days ?? []).find((x) => (x.estado ?? "abierto") === "abierto");
-          setDay(abierto?.key ?? d.days?.[0]?.key ?? "");
-        }
       })
       .catch(() => undefined);
     return () => {
       vivo = false;
     };
-  }, [day,assisted]);
+  }, [day,assisted,pickup]);
 
   const zonaElegida = data.envios.find((z) => z.zona === zona);
   const direccion = componerDireccion(calle, localidad, provincia, cp);
@@ -154,7 +160,9 @@ export function CheckoutEntrega({
     : !retiroExclusivo && cobertura.estado !== "SIN_COBERTURA" && Boolean(zonaElegida) && calle.trim().length >= 4 && cp.trim().length === 4);
 
   const libre = slots.filter((s) => !s.past && !s.full);
-  const proximo = libre[0] ?? null;
+  const sameDay = !pickup?.fecha || day === pickup.fecha;
+  const suggested = sameDay && pickup?.hora ? libre.find((s) => visitHour(s.startMin) === pickup.hora) : undefined;
+  const proximo = suggested ?? libre[0] ?? null;
   const manana = libre.filter((s) => s.startMin < MEDIODIA);
   const tarde = libre.filter((s) => s.startMin >= MEDIODIA);
   // Sucursal paga la misma zona que el domicilio: el paquete viaja igual, cambia dónde se retira.
@@ -317,6 +325,7 @@ export function CheckoutEntrega({
                   style={(d.estado ?? "abierto") !== "abierto" ? { opacity: 0.45 } : undefined}
                   onClick={() => {
                     if (assisted && d.key !== day) {
+                      setLoadedDay("");
                       setSlots([]);
                       setOwnAppointment(false);
                       setError(null);
@@ -333,11 +342,20 @@ export function CheckoutEntrega({
             </div>
           </div>
 
+          {pickup && days.length > 0 && slot == null && (
+            <p role="status" className="hint">
+              Preferís retirar {pickupLabel(pickup)}.{" "}
+              {!sameDay ? "Estás viendo otra fecha. Revisala antes de elegir."
+                : loadedDay !== day ? "Consultando horarios…"
+                : pickup.hora && !suggested ? "Ese horario no está disponible. Elegí otra opción."
+                : "Elegí un horario para continuar."}
+            </p>
+          )}
           {proximo && slot == null ? (
             <button type="button" className="atajo-turno" onClick={() => setSlot(proximo.startMin)}>
               <CalendarCheck2 aria-hidden size={16} />
               <span>
-                {ownAppointment ? "Tu turno" : "Próximo libre:"} <b>{proximo.label}</b>
+                {ownAppointment ? "Tu turno" : suggested ? "Horario que pediste" : "Próximo libre:"} <b>{proximo.label}</b>
               </span>
               <span className="atajo-turno-cta">Tomarlo</span>
             </button>

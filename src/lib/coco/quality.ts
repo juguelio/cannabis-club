@@ -10,6 +10,7 @@ export const names: Record<Topic, string> = {
   stock: "Stock disponible",
   club: "Horarios y contacto",
   pedidos: "Pedidos",
+  historial: "Historial de pedidos",
   turnos: "Turnos",
   resumen: "Resumen del Club",
   socios: "Socios",
@@ -127,6 +128,7 @@ export function safeQuestion(text: string): string | null {
 export function suggest(question: string, scope: Scope): Destination | null {
   const info = clubIntent(question);
   if (info) return info;
+  if (scope === "SOCIO" && /\b(historial de pedidos|pedidos anteriores|ultimo pedido)\b/.test(question)) return "historial";
   const hints: [RegExp, Destination][] = [
     [
       /\b(stock|hay para|variedad\w*|cep[a-z]+|dispo|disponib\w+|menu|opciones|ofrecen|pinta|flores|inventario|manejan|catalogo|queda hoy)\b/,

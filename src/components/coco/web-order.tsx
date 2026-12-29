@@ -9,6 +9,7 @@ import { api, errMsg } from "@/lib/client";
 import { gramosDe, moverItem, PASO_G, quitarItem, totalCarrito, type ItemCarrito } from "@/lib/carrito";
 import { type Draft, type Answer, draftError, suggestedItems } from "@/lib/coco/web";
 import { CheckoutEntrega } from "../checkout-entrega";
+import { pickupLabel } from "@/lib/coco/visits";
 
 type Props = { initial: Draft; memberId: string; close: () => void };
 const money = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
@@ -65,7 +66,7 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
         data={data}
         pendiente={pending}
         nombreDe={names}
-        assisted={{ items, expectedAccount: memberId, attempt, back: () => setDelivery(false) }}
+        assisted={{ items, expectedAccount: memberId, attempt, pickup: initial.pickup, back: () => setDelivery(false) }}
       />
     );
   const change = (id: string, delta: number) => {
@@ -95,6 +96,9 @@ export function AssistedOrder({ initial, memberId, close }: Props) {
             </div>
           </div>
           <div className="cw-options">
+            {initial.pickup && (
+              <p className="note">Preferís retirar {pickupLabel(initial.pickup)}. Al elegir la entrega vas a ver los horarios disponibles. Todavía no hay una reserva.</p>
+            )}
             {goal && (
               <div className="note" role="status">
                 <span>

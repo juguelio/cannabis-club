@@ -6,7 +6,7 @@ import { topicFor } from "./dialogo.mjs";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
 
 export const labels = {
-  saludo:"Saludo", cuenta:"Opciones de cuenta", pedidos:"Pedidos", datos:"Mis datos", avisos:"Avisos",
+  saludo:"Saludo", cuenta:"Opciones de cuenta", pedidos:"Pedidos", historial:"Historial de pedidos", datos:"Mis datos", avisos:"Avisos",
   armar:"Armar un pedido", cupo:"Cupo", pagos:"Comprobantes", saldo:"Saldo", turnos:"Turnos", envios:"Envíos", contacto:"Contacto del Club",
   reprocann:"Vigencia del permiso", disponibilidad:"Disponibilidad", orientacion:"Orientación inicial",
   gracias:"Agradecimiento", tema:"Tema por aclarar", aclarar:"Aclaración", reservada:"Consulta reservada",

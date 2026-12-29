@@ -18,11 +18,11 @@ import {
 import { api, errMsg } from "@/lib/client";
 import { WebRating } from "./web-rating";
 import { WebVisits } from "./web-visits";
-import { visitFollowUp, visitPreference } from "@/lib/coco/visits";
+import { pickupPreference, visitFollowUp, visitPreference } from "@/lib/coco/visits";
 import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
-import { normalize } from "@/lib/coco/rules";
-import { memberHome, memberPrompt, mentionedVariety, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
-import { adminExamples, interpret, memberExamples, type Answer, type Draft } from "@/lib/coco/web";
+import { normalize, questionKey } from "@/lib/coco/rules";
+import { contextLifetime, contextTopic, memberHome, memberPrompt, mentionedVariety, orderClarification, requestedGrams, unclearOrder, type PortalTarget } from "@/lib/coco/portal";
+import { adminExamples, interpret, memberExamples, memberPair, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
 import { CocoMascot, type CocoAction } from "./mascot";
 import { useCocoMotion } from "./use-coco-motion";
@@ -30,9 +30,11 @@ import "./web.css";
 
 type Turn = {
   question: string;
+  bubble?: string;
   answer: Answer;
   quality?: Omit<QualityAnswer, "answer">;
   topic?: string;
+  at: number;
   time: string;
   preferred?: string;
 };
@@ -46,8 +48,12 @@ const time = new Intl.DateTimeFormat("es-AR", {
   hourCycle: "h23",
   timeZone: "America/Argentina/Buenos_Aires",
 });
-function orderDraft(draft: Draft, { gramos, variedad }: PortalTarget) {
-  return gramos ? { ...draft, requestedGrams: Number(gramos), requestedVariety: variedad } : draft;
+function orderDraft(draft: Draft, { gramos, variedad, fecha, hora }: PortalTarget) {
+  return {
+    ...draft,
+    ...(gramos && { requestedGrams: Number(gramos), requestedVariety: variedad }),
+    ...((fecha || hora) && { pickup: { fecha, hora } }),
+  };
 }
 
 export function WebAssistant({ admin = false, memberId, floating = false, initial, onMotion }: Props) {
@@ -55,9 +61,9 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
   const [motion, play] = useCocoMotion(initial?.target.tema ?? "saludo");
   const animate = onMotion ?? play;
   const [text, setText] = useState("");
-  const [turns, setTurns] = useState<Turn[]>(
+  const [turns, setTurns] = useState<Turn[]>(() =>
     initial && !initial.answer.draft
-      ? [{ question: memberPrompt[initial.target.tema], topic: initial.target.tema, answer: initial.answer, time: "" }]
+      ? [{ question: memberPrompt[initial.target.tema], topic: initial.target.tema, answer: initial.answer, time: "", at: Date.now() }]
       : [],
   );
   const [showTopics, setShowTopics] = useState(true);
@@ -76,12 +82,15 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     const log = box.current;
     if (!log) return;
     const turn = log.lastElementChild;
-    if (turn && (floating || last?.answer.week) && last && !busy && turn.clientHeight > log.clientHeight - 24) {
+    if (turn?.previousElementSibling && last?.bubble === "" && !busy) {
+      log.scrollTop += turn.previousElementSibling.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
+    } else if (turn && (floating || last?.answer.week) && last && !busy && turn.clientHeight > log.clientHeight - 24) {
       log.scrollTop += turn.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
     } else log.scrollTop = !last && !busy ? 0 : log.scrollHeight;
   }, [last, busy, draft, showTopics, floating]);
 
   function clear() {
+    visitDay.current = undefined;
     animate("limpiar");
     setTurns([]);
     setText("");
@@ -91,11 +100,25 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
   async function ask(raw: string, shortcut = false, direct?: Destination) {
     const question = raw.trim();
     if (!question || busy) return;
-    const query = direct ? { topic: direct } : interpret(question, admin, last?.topic);
+    const recent = turns.filter((turn) => turn.topic && Date.now() - turn.at < contextLifetime).slice(-6).reverse();
+    if (!admin && !direct && unclearOrder(questionKey(question))) {
+      animate("ayuda");
+      setText("");
+      const turn = {
+        topic: "aclarar_pedido", question, answer: { title: "Te ayudo con tu pedido", text: orderClarification },
+        at: new Date().getTime(), time: time.format(new Date()),
+      };
+      setTurns((t) => [...t.slice(-15), turn]);
+      return;
+    }
+    const previous = contextTopic(questionKey(question), recent.map((t) => t.topic!));
+    const pair = !admin && !direct ? memberPair(question, previous) : undefined;
+    const query = direct ? { topic: direct } : interpret(question, admin, previous);
     const gramos = query?.topic === "armar" ? requestedGrams(question) : undefined;
+    const pickup = query?.topic === "armar" ? pickupPreference(question) : {};
     if (floating && !admin && query?.topic === "armar" && !gramos) {
       animate("armar");
-      router.push(memberHome({ tema: "armar" }));
+      router.push(memberHome({ tema: "armar", ...pickup }));
       return;
     }
     const phrase = normalize(question)
@@ -114,8 +137,29 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     let answer: Answer;
     let topic = query?.topic;
     let quality: Omit<QualityAnswer, "answer"> | undefined;
+    // Cada parte tiene su propia verificación de sesión, resultado y valoración.
+    // La pregunta completa queda en el componente, incluso al retomar un tema.
+    const consult = (part: string, target?: string) => {
+      const key = shortcut ? null : safeQuestion(part);
+      const repeated = !!key && turns.slice(-4).some((t) => safeQuestion(t.question) === key);
+      return api<QualityAnswer>(admin ? "/api/coco/interno/calidad" : "/api/portal/coco/calidad", {
+        body: { action: "ask", expectedAccount: memberId, topic: target ?? null, question: key, repeated },
+      });
+    };
     try {
-      if (!query && (thanks || greeting)) {
+      if (pair) {
+        const replies = await Promise.all(pair.map(async (part, i): Promise<Turn> => {
+          const { answer, ...review } = await consult(part.question, part.topic);
+          return {
+            question: part.question, bubble: i === 0 ? question : "", topic: review.topic,
+            answer, quality: review, at: Date.now(), time: time.format(new Date()),
+          };
+        }));
+        visitDay.current = undefined;
+        animate(pair[1].topic);
+        setTurns((t) => [...t.slice(-14), ...replies]);
+        return;
+      } else if (!query && (thanks || greeting)) {
         answer = thanks
           ? { title: "¡De nada!", text: "Cuando necesites una mano, acá estoy." }
           : { title: "¡Hola! Soy Coco.", text: "¿Qué querés consultar hoy?" };
@@ -124,22 +168,18 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
           body: admin ? query : { ...query, expectedAccount: memberId },
         });
       } else {
-        // La pregunta completa queda en este componente. Enviamos solo términos
-        // permitidos y nunca referencias del legajo ni detalles del pedido.
-        const key = shortcut ? null : safeQuestion(question);
-        const repeated = !!key && turns.slice(-4).some((t) => safeQuestion(t.question) === key);
-        const { answer: result, ...review } = await api<QualityAnswer>(
-          admin ? "/api/coco/interno/calidad" : "/api/portal/coco/calidad",
-          {
-            body: { action: "ask", expectedAccount: memberId, topic: topic ?? null, question: key, repeated },
-          },
-        );
+        const { answer: result, ...review } = await consult(question, topic);
         topic = review.topic;
         answer = result;
         quality = review;
+        if (review.unknown && last?.quality?.unknown && !admin) {
+          answer = { ...result, text: "Probemos por tema. Elegí una consulta rápida o escribí «mis pedidos», «mi saldo» o «mis turnos»." };
+          setShowTopics(true);
+        }
       }
       animate(topic ?? (thanks ? "gracias" : greeting ? "saludo" : "ayuda"));
     } catch (error) {
+      topic = undefined;
       animate("ayuda");
       answer = { title: "No pude consultar la web", text: errMsg(error) };
     } finally {
@@ -152,24 +192,26 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
           question,
           answer.draft.options.map((v) => v.nombre),
         );
-      const target: PortalTarget = { tema: "armar", gramos, variedad };
+      const target: PortalTarget = { tema: "armar", gramos, variedad, ...pickup };
       if (floating) {
         router.push(memberHome(target));
         return;
       }
       setDraft(orderDraft(answer.draft, target));
     }
+    const prior = recent[0];
     const preferred =
-      answer.week && last?.answer.week && visitFollowUp(question)
-        ? (visitDay.current ?? visitPreference(last.question, last.answer.week.days, last.preferred).day.date)
+      answer.week && prior?.answer.week && visitFollowUp(question)
+        ? (visitDay.current ?? visitPreference(prior.question, prior.answer.week.days, prior.preferred).day.date)
         : undefined;
-    visitDay.current = undefined;
+    if (topic) visitDay.current = undefined;
     const turn = {
       preferred,
       question,
       answer: { ...answer, draft: undefined },
       topic,
       quality,
+      at: new Date().getTime(),
       time: time.format(new Date()),
     };
     setTurns((t) => [...t.slice(-15), turn]);
@@ -228,9 +270,9 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
                   : "Podés consultar tu cuenta, reservar un turno para ir a la sede o armar un pedido. Solo se reserva cuando vos lo confirmás."}
               </p>
             </div>
-            {turns.map(({ question, answer, time, quality }, index) => (
+            {turns.map(({ question, bubble, answer, time, quality }, index) => (
               <div className="cw-turn" key={quality?.ticket ?? index}>
-                <div className="cw-question">{question}</div>
+                {bubble !== "" || !index ? <div className="cw-question">{bubble || question}</div> : null}
                 <div className="cw-message">
                   <h2>{answer.title}</h2>
                   <p>{answer.text}</p>

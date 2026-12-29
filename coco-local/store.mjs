@@ -2,10 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, formsFor, handoff, isClubTopic, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
+import { orderClarification } from "../src/lib/coco/portal.ts";
 import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
-import { portalLink, registered, topicFor } from "./dialogo.mjs";
-import { canInterpret, portalReply } from "./portal.mjs";
+import { pairedQueries, portalLink, registered, topicFor } from "./dialogo.mjs";
+import { canInterpret, pickupFollowUp, portalReply } from "./portal.mjs";
 import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
@@ -277,14 +278,14 @@ export class Store {
     });
     return { config, messages, chats, selected:b.chat, older:rows.length>60, more:this.chats.size>count };
   }
-  async send(c, body, author, source, id, topic, category) {
+  async send(c, body, author, source, id, topic, category, firstTopic) {
     if (source==="coco") assert(this.mode(c)==="auto" && !c.review && !c.ownerId && !c.handoff && c.due);
     assert(this.canSend(c), "La línea no está disponible para este chat.");
     assert(!this.db.prepare("SELECT 1 FROM msg WHERE id=?").get(id), "El envío ya se registró.");
     const draftId=source==="admin" && c.draft && !c.test ? c.draftId : undefined;
     const unchanged=body===c.draft;
     c.due = 0; c.draft = null; c.review = false; c.unread = 0;
-    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic, draftId,
+    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic, firstTopic, draftId,
       category:category ? safeTopic(category) : undefined }, c.test ? "test" : "sending", null, id));
     if (c.test) return;
     try {
@@ -473,25 +474,52 @@ export class Store {
     }
     const active = () => this.chats.has(c.id) && c.revision === rev && !!c.due && (!last.expires || last.expires>Date.now())
       && (!approval || (approval.expires>Date.now() && c.last===approval.replyId));
-    const disabled = key => options.disabled.includes(key) || (key==="armar" && options.disabled.includes("pedidos"));
+    const disabled = key => options.disabled.includes(key) || (["armar","historial"].includes(key) && options.disabled.includes("pedidos"));
     const plan = async () => {
       if (media) return {answer:last.voice ? "No pude entender bien el audio. ¿Me lo mandás de nuevo o me escribís la consulta?" : attachment,category:"adjunto"};
       if (last.voice && /\bdesvincular\b/i.test(last.body))return {answer:"Para desactivar el reconocimiento de tu número, escribí DESVINCULAR en el chat.",category:"avisos"};
       const route = registered(last.body,options);
-      if (route === "disponibilidad") {
-        if (disabled(route)) return {answer:declined,category:route};
-        const names = await resolve(this,c,route).catch(()=>null);
+      const availability = async () => {
+        const names = await resolve(this,c,"disponibilidad").catch(()=>null);
         // Solo una lista vacía confirmada significa que no hay stock.
         const valid = Array.isArray(names) && names.every(n=>typeof n==="string" && n.trim() && !/[\r\n]/.test(n));
         const answer = valid ? resumenNombresDisponibles(names) + "\n" + portalLink("stock") : privateCatalog;
-        return {answer:answer.length<=4000 ? answer : privateCatalog,category:route,topic:route};
+        return answer.length<=4000 ? answer : privateCatalog;
+      };
+      if (route === "disponibilidad") {
+        if (disabled(route)) return {answer:declined,category:route};
+        return {answer:await availability(),category:route,topic:route};
       }
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
-      const intent = topicFor(last.body,history.topic,options);
+      const intent = history.topic==="armar" && pickupFollowUp(last.body) ? "armar" : topicFor(last.body,history.topic,options);
+      const pair = typeof route!=="number" && (!restricted || restricted==="Consulta reservada") &&
+        pairedQueries(last.body,history.topic,options);
+      if (pair) {
+        const blocked=pair.find(({topic})=>disabled(topic));
+        if (blocked) return {answer:declined,category:blocked.topic};
+        const answers=[];
+        for (const {topic,part} of pair) {
+          if (!active()) return;
+          if (isClubTopic(topic)) answers.push(knowledge[topic].text);
+          else {
+            if (handoff(part,options,topic)) return {answer:declined,category:"reservada"};
+            const result=topic==="disponibilidad" ? await availability() : (await replyFor(this,c,part,history))?.text;
+            if (!result) return {answer:unavailable,category:"temporal"};
+            answers.push(result);
+          }
+        }
+        const catalogAt=pair.findIndex(q=>q.topic==="disponibilidad");
+        if (catalogAt>=0 && answers.join("\n\n").length>4000) answers[catalogAt]=privateCatalog;
+        return {answer:answers.join("\n\n"),category:pair[1].topic,topic:pair[1].topic,firstTopic:pair[0].topic};
+      }
       const topics = [...options.topics,...publicTopics.map(t=>({...t,answer:options.answers?.[t.id] || t.answer,variants:formsFor(t.id,options).slice(1)}))];
       const exact = typeof route === "number" ? options.topics[route] : route && topics.find(t=>t.id===route);
       const off = t => t.enabled===false || disabled(t.id);
+      if (intent==="aclarar_pedido" && (!restricted || restricted==="Consulta reservada")) {
+        if (disabled("pedidos")) return {answer:declined,category:"pedidos"};
+        return {answer:orderClarification,category:"tema",topic:intent};
+      }
       if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
       if (intent && disabled(intent)) return {answer:declined,category:intent};
       // Solo estos textos fijos pueden explicar importes y requisitos generales.
@@ -516,7 +544,12 @@ export class Store {
           return visitReply(this,c,last.body,undefined,visitActive,mode==="auto");
         if (reply) return reply;
       }
-      if (restricted) return {answer:review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,category:"reservada"};
+      const fallback = (answer,category) => ({
+        answer:history.retried && history.repeats(answer,true)
+          ? "Con esa pregunta no pude avanzar. Escribí «menú» para ver las opciones o «operador» si preferís que te atienda el equipo."
+          : answer, category,
+      });
+      if (restricted) return fallback(review ? "Gracias por escribirnos. El equipo del Club va a revisar tu consulta." : declined,"reservada");
       const fixed = exact ? null : await replyFor(this,c,last.body,history);
       if (!active()) return;
       if (fixed?.text) {
@@ -531,7 +564,7 @@ export class Store {
       let match = exact;
       let draft;
       if (!match) {
-        if (!this.online) return {answer:unavailable,category:"temporal"};
+        if (!this.online) return fallback(unavailable,"temporal");
         // Se mantienen las preguntas inactivas para reconocer variantes, sin ofrecer
         // su respuesta como material de redacción ni habilitar el envío.
         const choices = topics.map(t=>off(t) ? {...t,answer:""} : t);
@@ -541,7 +574,7 @@ export class Store {
       }
       if (match && off(match)) return {answer:declined,category:categoryOf(match)};
       const answer = match?.answer || (mode==="draft" ? draft : null);
-      if (!answer) return {answer:unknown,category:"desconocida"};
+      if (!answer) return fallback(unknown,"desconocida");
       if (handoff(answer,options,null,true)==="Consulta reservada") return {answer:declined,category:"reservada"};
       if (history.repeats(answer,!!exact)) return {answer:repeated,category:"repetida"};
       return {answer,category:match ? categoryOf(match) : "borrador"};
@@ -562,7 +595,7 @@ export class Store {
       }
       const ref=randomUUID();
       const enabledAt=c.enabledAt;
-      await this.send(c,response.answer,options.name,"coco",ref,response.topic,response.category);
+      await this.send(c,response.answer,options.name,"coco",ref,response.topic,response.category,response.firstTopic);
       if(c.last===ref && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto" && (response.visit || c.visit)){
         c.visit=response.visit ? {...response.visit,id:ref,device:c.device,enabledAt}:undefined;
         this.save(c);

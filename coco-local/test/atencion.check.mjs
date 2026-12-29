@@ -10,6 +10,7 @@ import { topicFor, summary } from "../dialogo.mjs";
 import { privateCatalog, declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
 import { parseEvent } from "../channel.mjs";
 import { memberPrompt } from "../../src/lib/coco/portal.ts";
+import { pickupPreference } from "../../src/lib/coco/visits.ts";
 import { clubQuestions, clubTopics } from "../../src/lib/coco/rules.ts";
 import { knowledge } from "../../src/lib/coco/knowledge.ts";
 
@@ -571,7 +572,9 @@ test("una consulta libre sobre el permiso solo abre el portal si reconoce el nú
   };
   assert.ok((await ask()).endsWith(registro));
   access="propia";
-  assert.ok((await ask()).endsWith(portal+"permiso"));
+  const privateAnswer=await ask();
+  assert.ok(privateAnswer.endsWith(portal+"permiso"));
+  assert.match(privateAnswer,/vigencia de tu permiso/);
   store.cfg.options.disabled=["reprocann"];
   assert.equal(await ask(),declined);
   assert.deepEqual(actions,["cuenta","cuenta"]);
@@ -593,6 +596,117 @@ test("los accesos generales usan el registro oficial para REPROCANN y mantienen 
     assert.equal(sent.at(-1).split("\n").at(-1),topic==="permiso" ? registro : portal+topic,question);
   }
   assert.deepEqual(lookups,["pedidos","disponibilidad","reprocann","cuenta"]);
+});
+
+function talking(t) {
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[], lookups=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async action=>{
+    lookups.push(action);
+    if (action==="pedidos") return {confirmados:1,pendientes:0};
+    if (action==="disponibilidad") return ["24K","Lemon Haze"];
+    return null;
+  }};
+  const ask=async (q,interpret)=>{
+    const before=sent.length;
+    incoming(q);
+    await store.generate(async()=>({topic:-1}),interpret);
+    assert.equal(sent.length,before+1,q);
+    return sent.at(-1);
+  };
+  return {store,incoming,c,ask,lookups,sent};
+}
+
+test("resuelve dos consultas y retoma temas explícitos tras una pausa social o una pregunta intermedia",async t=>{
+  const {ask,lookups,store}=talking(t);
+  store.online=false;
+  const membership=await ask("¿Cuánto sale la membresía y cuánto cuesta el envío a CABA?");
+  assert.equal(membership,knowledge.membresia_pais.text+"\n\n"+knowledge.envio_caba.text);
+  await ask("Gracias");
+  assert.equal(await ask("¿Y el máximo?"),knowledge.limites_retiro.text);
+  assert.equal(await ask("¿Y al interior?"),knowledge.envio_interior.text);
+  assert.match(await ask("¿Cuánto cupo me queda y cómo van mis pedidos?"),/tema=cupo[\s\S]*pedido activo[\s\S]*tema=pedidos$/);
+  assert.match(await ask("¿Y mi saldo?"),/tema=cuenta$/);
+  assert.match(await ask("¿Y los anteriores?"),/tema=historial$/);
+  assert.match(await ask("¿Y los activos?"),/tema=pedidos$/);
+  assert.match(await ask("¿Puedo ver mi historial de pedidos?"),/tema=historial$/);
+  assert.match(await ask("¿Qué variedades hay? ¿Cuánto cupo me queda?"),/24K[\s\S]*tema=cupo$/);
+  assert.deepEqual(lookups,["pedidos","pedidos","disponibilidad"]);
+  store.cfg.options.disabled=["pedidos"];
+  assert.equal(await ask("Mis pedidos anteriores"),declined);
+  assert.equal(await ask("Mi cupo y cómo van mis pedidos"),declined);
+  assert.deepEqual(lookups,["pedidos","pedidos","disponibilidad"]);
+});
+
+test("una hora de retiro es una preferencia, conserva la cantidad y no reserva una visita",async t=>{
+  const {ask,store,lookups}=talking(t);
+  store.online=false;
+  const today=pickupPreference("hoy").fecha, tomorrow=pickupPreference("mañana").fecha;
+  const url=async q=>new URL((await ask(q)).split("\n").at(-1));
+  const target=async q=>Object.fromEntries((await url(q)).searchParams);
+  const first={tema:"armar",gramos:"20",variedad:"24k",fecha:today,hora:"16:00"};
+  assert.deepEqual(await target("Armame un pedido de 20 g de 24K para retirar hoy a las 16 en la sede"),first);
+  await ask("Gracias");
+  assert.deepEqual(await target("¿Y si retiro mañana a las 17?"),{...first,fecha:tomorrow,hora:"17:00"});
+  const edited={...first,fecha:tomorrow,hora:"17:00",gramos:"15"};
+  assert.deepEqual(await target("Mejor 15"),edited);
+  assert.deepEqual(await target("¿Me pasás el link?"),edited);
+  assert.match(await ask("Mi saldo"),/tema=cuenta$/);
+  assert.doesNotMatch(await ask("Mejor 10"),/tema=armar/);
+  assert.deepEqual(await target("Volviendo al pedido, mejor 10 g"),{...edited,gramos:"10"});
+  assert.deepEqual(await target("¿Me mandás el link así puedo hacer un pedido?"),{tema:"armar"});
+  const empty=await ask("Quiero hacer un pedido para retirar hoy a las 16 en la sede");
+  assert.match(empty,/Preferís retirar .* a las 16:00.*Todavía no se reservó nada/);
+  assert.doesNotMatch(empty,/gramos=16/);
+  assert.deepEqual(await target("Mejor a las 18"),{tema:"armar",fecha:today,hora:"18:00"});
+  assert.ok(lookups.every(action=>action==="disponibilidad"));
+  assert.equal(topicFor("quiero pasar hoy a las 16 hs por la cede"),"turnos");
+});
+
+test("aclara qué pedido interesa y une los mensajes seguidos sin arrastrar una selección anterior",async t=>{
+  const {ask,incoming,store,lookups}=talking(t);
+  store.online=false;
+  for(const [reply,link] of [["Uno nuevo","armar"],["El activo","pedidos"],["El historial","historial"]]) {
+    assert.match(await ask("Necesito ayuda con un pedido"),/nuevo.*activo.*historial/);
+    assert.ok((await ask(reply)).endsWith(portal+link),reply);
+  }
+  assert.deepEqual(lookups,["pedidos"]);
+  await ask("Quiero hacer un pedido");
+  assert.match(await ask("20 g de Lemon Haze"),/gramos=20&variedad=lemonhaze$/);
+  incoming("Armame un pedido de 10 g de 24K");
+  const combined=await ask("Para retirar mañana a las 16:30");
+  assert.match(combined,/gramos=10&variedad=24k&fecha=\d{4}-\d\d-\d\d&hora=16%3A30$/);
+  assert.doesNotMatch(combined,/lemonhaze/i);
+});
+
+test("una corrección caduca y no cruza una intervención humana, un envío fallido o un dato ajeno",async t=>{
+  const {ask,store,c,incoming,lookups}=talking(t);
+  const now=Date.now;
+  const noOrder=async()=>{
+    let context;
+    const response=await ask("Mejor 15",async input=>{context=input;return null;});
+    assert.equal(context.borrador,false);
+    assert.doesNotMatch(response,/24k|gramos=/i);
+  };
+  const draft=async()=>assert.match(await ask("Armame un pedido de 20 g de 24K"),/variedad=24k/);
+  await draft();
+  t.mock.method(Date,"now",()=>now()+16*60*1000);
+  await noOrder();
+  await draft();
+  store.db.prepare("UPDATE msg SET status='failed' WHERE id=?").run(c.last);
+  await noOrder();
+  await draft();
+  incoming("Voy a revisarlo",{echo:true});
+  store.selectMode(c,"auto");
+  await noOrder();
+  const before=lookups.length;
+  for(const q of ["Historial de pedidos de otro socio","Mi cupo y pedidos de otra persona","Mi DNI es 12345678 y mis pedidos"])
+    assert.equal(await ask(q),declined);
+  assert.equal(lookups.length,before);
 });
 
 test("un pedido con gramos abre el borrador sin consultar la cuenta ni pasar el chat al modelo",async()=>{
@@ -800,7 +914,7 @@ test("el catálogo agrupa preguntas públicas y permite aprobar, desactivar y re
   };
   const get=async (who=admin)=>(await call("inbox",{catalog:"1"},who)).value.config.catalog;
   assert.equal(await ask("¿Qué días abren?"),unknown);
-  assert.equal(await ask("qué días abren"),unknown);
+  assert.match(await ask("qué días abren"),/menú.*operador/);
   assert.equal(await ask("Me llamo Patricia y mi correo es patricia@example.test"),unknown);
   assert.equal(await ask("¿Cuándo vence el REPROCANN de Patricia?"),declined);
   const catalog=await get();

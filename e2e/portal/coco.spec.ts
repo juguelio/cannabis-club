@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { test, expect } from "../fixtures";
 import { CRED, E2E_DATABASE_URL, estadoPath } from "../env";
 import { elegirRetiro } from "../helpers";
+import { visitDate, visitHour, type VisitWeek } from "../../src/lib/coco/visits";
 
 test("Coco ofrece el seguimiento oficial del REPROCANN mientras se valida el legajo", async ({ page, request, baseURL }) => {
   expect(new URL(baseURL!).hostname).toMatch(/^(127\.0\.0\.1|localhost)$/);
@@ -54,19 +55,80 @@ test("Coco responde dudas del Club y vuelve a consultar la cuenta al cambiar de 
   await expect(faq).not.toContainText("$40.000");
 });
 
+test("Coco separa consultas de cuenta, retoma temas y olvida el contexto al limpiar", async ({page})=>{
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal/coco");
+  const input=page.getByLabel("Pregunta para Coco");
+  const log=page.getByRole("log");
+  const ask=async (question:string, expected:string)=>{
+    await input.fill(question);
+    await input.press("Enter");
+    await expect(log.locator(".cw-turn").last()).toContainText(expected);
+  };
+  await ask("¿Cuánto cupo me queda y cómo van mis pedidos?", "Pedidos activos en total");
+  await expect(log.locator(".cw-question")).toHaveText("¿Cuánto cupo me queda y cómo van mis pedidos?");
+  await expect(log.locator(".cw-turn").first()).toContainText("Tope mensual");
+  await ask("Gracias", "De nada");
+  await ask("Mi saldo", "Aportes del mes");
+  await ask("¿Y los anteriores?", "Historial de pedidos");
+  await ask("¿Y los activos?", "Pedidos activos en total");
+  await ask("¿Cuánto sale la membresía y cuánto cuesta el envío a CABA?", "$30.000");
+  await expect(log).toContainText("USD 83");
+  await ask("¿Y el máximo?", "40 g de flores secas");
+  await ask("¿Y al interior?", "4 días hábiles");
+  await page.getByRole("button",{name:"Limpiar"}).click();
+  await ask("¿Y los anteriores?", "¿Qué querés consultar?");
+  await ask("Necesito ayuda con un pedido", "pedido activo");
+  await ask("El historial", "Historial de pedidos");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("Coco propone el horario solicitado solo si está libre y deja la confirmación al socio", async ({page,request})=>{
+  const overview = async () => await (await request.get("/api/portal/overview")).json();
+  const before = await overview();
+  const agenda = async ():Promise<VisitWeek> => (await (await request.post("/api/portal/coco", {
+    data: { topic: "turnos", expectedAccount: before.member.id },
+  })).json()).week;
+  const week=await agenda();
+  const open=week.days.slice(1).find((day)=>day.slots.length>=2)!;
+  const date=visitDate(open.date), hour=visitHour(open.slots[1]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal/coco");
+  const input=page.getByLabel("Pregunta para Coco");
+  await input.fill("Armame un pedido de 10 g de Lemon Haze para retirar el "+date+" a las "+hour);
+  await input.press("Enter");
+  await expect(page.getByText("Preferís retirar el "+date+" a las "+hour,{exact:false})).toBeVisible();
+  await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("10 g");
+  await page.getByRole("button", { name: "Elegir entrega" }).click();
+  const shortcut=page.getByRole("button",{name:/Horario que pediste/});
+  await expect(shortcut).toContainText(hour);
+  await expect(page.getByRole("button",{name:/Confirmar pedido/})).toBeDisabled();
+  await shortcut.click();
+  await expect(page.getByRole("checkbox",{name:/Revisé el pedido/})).not.toBeChecked();
+  await expect(page.getByRole("button",{name:/Confirmar pedido/})).toBeDisabled();
+  await page.goto("/portal/coco?tema=armar&gramos=10&variedad=lemonhaze&fecha="+open.date+"&hora=02%3A01");
+  await page.getByRole("button",{name:"Elegir entrega"}).click();
+  await expect(page.getByText("Ese horario no está disponible.",{exact:false})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Horario que pediste/})).toHaveCount(0);
+  expect((await overview()).pickupTotals.todos).toBe(before.pickupTotals.todos);
+  expect((await agenda()).days.find((day)=>day.date===open.date)?.slots).toContain(open.slots[1]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("un enlace de WhatsApp conserva el borrador al iniciar sesión y nunca confirma por URL", async ({
   browser, request,
 }) => {
   const count = async () => (await (await request.get("/api/portal/overview")).json()).pickupTotals.todos;
   const before = await count();
   const page = await browser.newPage({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, height: 844 } });
-  const search = "?tema=armar&gramos=20&variedad=lemonhaze";
+  const search = "?tema=armar&gramos=20&variedad=lemonhaze&fecha=2027-01-01&hora=16%3A30";
   await page.goto("/portal/coco" + search + "&memberId=otra&confirmed=true&next=https://example.org");
   await expect(page).toHaveURL("/login" + search);
   await page.locator("#email").fill(CRED.socio.email);
   await page.locator("#password").fill(CRED.socio.password);
   await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   await expect(page).toHaveURL("/portal/coco" + search);
+  await expect(page.getByText(/Preferís retirar el 01\/01 a las 16:30/)).toBeVisible();
   await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("20 g");
   await page.getByRole("button", { name: "Restar Lemon Haze" }).click();
   await expect(page.getByLabel("Cantidad de Lemon Haze")).toHaveText("15 g");
@@ -111,7 +173,7 @@ test("Coco consulta el portal propio, rechaza otra cuenta y deja el borrador sin
     (await request.post(url, { data: { topic: "pedidos", expectedAccount, memberId: "otra-cuenta" } })).status(),
   ).toBe(400);
   expect((await request.post(url, { data: { topic: "socios", expectedAccount } })).status()).toBe(400);
-  for (const topic of ["club", "cupo", "permiso", "pedidos", "turnos", "pagos", "stock", "envios", "cuenta", "datos"]) {
+  for (const topic of ["club", "cupo", "permiso", "pedidos", "historial", "turnos", "pagos", "stock", "envios", "cuenta", "datos"]) {
     const res = await request.post(url, { data: { topic, expectedAccount } });
     expect(res.status(), topic).toBe(200);
     expect(await res.text()).not.toMatch(/"reprocannNumber"|"docLast4"|"address"|"proofs"/);
