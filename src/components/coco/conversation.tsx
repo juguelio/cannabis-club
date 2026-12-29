@@ -8,6 +8,7 @@ import { errMsg } from "@/lib/client";
 import { useToast } from "../toast";
 import type { Controls } from "./inbox";
 import { FeedbackButtons } from "./feedback";
+import { ChatMedia } from "./chat-media";
 
 const timeZone = "America/Argentina/Buenos_Aires";
 const dateFmt = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone });
@@ -141,7 +142,7 @@ export function Conversation({ chat, data, back, simulate, busy, config, act, op
           {(!i || dateFmt.format(new Date(messages[i - 1].at)) !== date) && <div className="cc-date">{date}</div>}
           <div className="cc-bubble" data-source={m.source}>
             <strong>{m.source === "coco" && <Bot />}{name}</strong>
-            <p>{m.body}</p>
+            {m.attachment ? <ChatMedia chatId={chat.id} messageId={m.id} file={m.attachment}/> : <p>{m.body}</p>}
             <div className="cc-time" data-bad={["failed", "unknown", "cancelled"].includes(m.status)}>
               {labels[m.status]}{["read", "delivered"].includes(m.status) && <CheckCheck />}<time>{timeFmt.format(new Date(m.at))}</time>
             </div>

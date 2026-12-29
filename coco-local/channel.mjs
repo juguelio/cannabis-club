@@ -26,9 +26,13 @@ export function parseEvent(e, own) {
   if (!Number.isFinite(stamp) || stamp < 1e12 || stamp > Date.now() + 300000) return;
   const media = !!(e.hasMedia || e.mediaType || !e.body?.trim());
   const echo = !!e.fromOwner;
+  const attachment=e.hasMedia && ["image","audio","voice"].includes(e.cocoAttachment?.kind)
+    ? e.cocoAttachment : undefined;
+  const label=attachment?.kind==="image"?"Imagen":attachment?.kind==="voice"?"Nota de voz":"Audio";
   return { id: e.messageId, peer, target: e.chatId, echo, media, at: Math.min(stamp, Date.now()),
     name: echo ? "" : String(e.senderName || "").trim().slice(0, 96),
-    body: media ? "Mensaje sin texto. Revisalo en el teléfono de la asociación." : e.body.trim().slice(0, 8000) };
+    attachment,
+    body: attachment ? label : media ? "Mensaje sin texto. Revisalo en el teléfono de la asociación." : e.body.trim().slice(0, 8000) };
 }
 
 export class Channel {
