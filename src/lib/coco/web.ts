@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { CheckoutData } from "@/components/checkout-entrega";
 import type { ItemCarrito } from "@/lib/carrito";
 import { PASO_G, totalCarrito } from "@/lib/carrito";
-import { questionKey } from "./rules";
+import { clubTopics, isClubTopic, questionIndex, questionKey } from "./rules";
+import { clubIntent } from "./knowledge";
 import { visitFollowUp, type VisitWeek } from "./visits";
-import { memberIntent, memberPrompt, memberTopics, varietyKey } from "./portal";
+import { memberIntent, memberPrompt, memberTopics as portalTopics, varietyKey } from "./portal";
 
-export { memberTopics };
+export const memberTopics = [...portalTopics, ...clubTopics] as const;
 export const adminTopics = [
   "club",
   "resumen",
@@ -18,6 +19,7 @@ export const adminTopics = [
   "stock",
   "altas",
   "lotes",
+  ...clubTopics,
 ] as const;
 export const adminQuery = z.union([
   z.strictObject({ topic: z.enum(adminTopics) }),
@@ -42,7 +44,7 @@ export type Answer = {
   links?: { label: string; href: string }[];
   draft?: Draft;
 };
-export const memberExamples = memberTopics.map((topic) => memberPrompt[topic]);
+export const memberExamples = portalTopics.map((topic) => memberPrompt[topic]);
 export const adminExamples = [
   "Resumen del Club",
   "Socios activos",
@@ -55,6 +57,8 @@ export const adminExamples = [
   "Lotes",
   "Horarios y contacto",
 ];
+
+const questions = questionIndex({ topics: [] }).index;
 
 // El navegador reconoce la intención. La API recibe una operación acotada,
 // nunca la conversación, una consulta SQL ni un identificador de otro socio.
@@ -69,6 +73,9 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
     )
   )
     return null;
+  const direct = questions.get(q);
+  const info = isClubTopic(direct) ? direct : clubIntent(q, previous);
+  if (info) return { topic: info };
   if (admin) {
     const file = /^.*\blegajo\s+(?:numero |nro |n )?([1-9]\d{0,8})$/.exec(q);
     if (file) return { topic: "legajo", number: Number(file[1]) };

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { settings, formsFor, handoff, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { settings, formsFor, handoff, isClubTopic, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { knowledge } from "../src/lib/coco/knowledge.ts";
 import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { portalLink, registered, topicFor } from "./dialogo.mjs";
@@ -195,13 +196,14 @@ export class Store {
     c.draft = null;
     c.due = 0;
     c.review = false;
+    const topic = event.media ? null : topicFor(event.body,null,o);
     const reason = event.media ? (event.attachment?.state==="pending" ? "Revisar adjunto" : "Revisar en el teléfono")
-      : handoff(event.body,o,topicFor(event.body,null,o));
+      : handoff(event.body,o,topic);
     if (!c.ownerId && !event.control) {
       const mode = this.mode(c);
       const held = mode !== "off" && transient.has(c.handoff) ? null : c.handoff;
       const silent = old ? "Mensaje anterior" : !c.test && !onDuty(o,new Date()) ? "Fuera de horario" : null;
-      const routeDraft = mode==="draft" && reason==="Consulta reservada" && canInterpret(event.body,o);
+      const routeDraft = mode==="draft" && reason==="Consulta reservada" && (isClubTopic(topic) || canInterpret(event.body,o));
       c.handoff = event.echo ? "Respuesta desde el celular" : held ||
         (routeDraft || (mode === "auto" && transient.has(reason)) ? null : reason) || silent;
       if (!c.handoff && mode !== "off" && event.at >= (c.enabledAt || 0)) c.due = Date.now() + (c.test ? 0 : o.delay * 1000);
@@ -442,6 +444,11 @@ export class Store {
       const off = t => t.enabled===false || disabled(t.id);
       if (intent === "aclarar" && disabled("reprocann")) return {answer:declined,category:"reprocann"};
       if (intent && disabled(intent)) return {answer:declined,category:intent};
+      // Solo estos textos fijos pueden explicar importes y requisitos generales.
+      // Ni el modelo ni las respuestas libres reciben esa excepción.
+      if (isClubTopic(intent) && (!restricted || restricted==="Consulta reservada")) {
+        return {answer:knowledge[intent].text,category:intent,topic:intent};
+      }
       if (exact && off(exact)) return {answer:declined,category:categoryOf(exact)};
       const prev=previousOffer(this,c);
       const visitActive=()=>active() && eligible() && !disabled("turnos") && !c.ownerId && !c.handoff;

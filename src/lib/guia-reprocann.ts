@@ -1,3 +1,5 @@
+import { consultaArs, tramiteAnterior } from "./coco/knowledge";
+
 /**
  * Guía del trámite REPROCANN para el socio.
  *
@@ -16,16 +18,8 @@ export const GUIA = {
   director: "Javier Victorica · Director médico",
   especialidad: "Medicina integrativa · Cannabis terapéutico",
   modalidad: "Videollamada por Google Meet, desde donde estés",
-  /**
-   * Valores que fija el consultorio, no el club. **No se publican todavía**: el sitio público del club
-   * dice $50.000 (`Club.marca.sitio.pasos`) y el consultorio pasó $60.000 el 4-nov-2026. El club
-   * confirmó que **rige el del consultorio** y que el sitio se corrige, así que se publica. Si el
-   * valor vuelve a cambiar, se toca acá y en `Club.marca.sitio.pasos`: son los dos lugares donde el
-   * número se ve.
-   */
-  valorConsultaArs: 60_000,
-  valorVinculacionArs: 40_000,
-  /** El club confirmó el 4-nov-2026 que rige el valor del consultorio y que el sitio se actualiza. */
+  // Procedimiento confirmado por el Club el 29/12/2026, incluso con un trámite previo.
+  valorConsultaArs: consultaArs,
   publicarValores: true,
   whatsapp: "5491131482320",
   whatsappLegible: "+54 9 11 3148-2320",
@@ -131,8 +125,7 @@ export const NOTAS = {
   trabado:
     "Si el club te dice que «el trámite no existe», casi siempre es porque todavía no aceptaste los términos y condiciones.",
   tiempos: "Los tiempos los maneja REPROCANN. Si se demora más de lo habitual, escribinos.",
-  vinculacion:
-    "Si ya tenés REPROCANN y te querés sumar al club, no hace falta un trámite nuevo.",
+  vinculacion: tramiteAnterior,
   club:
     "De parte de qué club venís: es la primera pregunta del turno, y es lo que después permite que te vinculemos.",
 } as const;

@@ -10,6 +10,8 @@ import { topicFor, summary } from "../dialogo.mjs";
 import { privateCatalog, declined, unknown, repeated, attachment, unavailable } from "../catalog.mjs";
 import { parseEvent } from "../channel.mjs";
 import { memberPrompt } from "../../src/lib/coco/portal.ts";
+import { clubQuestions, clubTopics } from "../../src/lib/coco/rules.ts";
+import { knowledge } from "../../src/lib/coco/knowledge.ts";
 
 const admin = { id:"admin1", role:"ADMIN", name:"Administración" };
 const operador = { id:"op1", role:"OPERADOR", name:"Operación" };
@@ -32,6 +34,81 @@ function fixture() {
     incoming: (body, extra = {}) => store.receive({id:randomUUID(), body, target:peer, peer, at:Date.now(), ...extra},line),
   };
 }
+test("las respuestas institucionales están en el catálogo y funcionan en el simulador sin modelo ni cuenta",async t=>{
+  const {store,call}=fixture();
+  t.after(()=>store.db.close());
+  store.online=false;
+  const catalog=store.snapshot({catalog:"1"},admin).config.catalog;
+  const {chatId}=(await call("simulate",{body:"Hola",simulator:true})).value;
+  for(const id of clubTopics){
+    const entry=catalog.base.find(item=>item.id===id);
+    assert.equal(entry.answer,knowledge[id].text);
+    for(const body of clubQuestions[id]){
+      await call("simulate",{chatId,body});
+      await store.generate();
+      const last=store.snapshot({chat:chatId},admin).messages.at(-1);
+      assert.equal(last.status,"test",body);
+      assert.equal(last.topic,id,body);
+      assert.equal(last.body,entry.answer,body);
+    }
+  }
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM observation").get().n,0);
+});
+
+test("en automático conserva la zona y cambia del trámite general al vencimiento personal sin mezclar datos",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[],actions=[],jobs=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID();};
+  store.accounts={run:async action=>{actions.push(action);return {estado:"VIGENTE",vence:"2030-01-01",dias:7};}};
+  const ask=async body=>{
+    const n=sent.length;
+    incoming(body);
+    await store.generate(async job=>{jobs.push(job);return {topic:-1};},async job=>{jobs.push(job);return null;});
+    assert.equal(sent.length,n+1,body);
+    return sent.at(-1);
+  };
+  for(const [q,id] of [
+    ["¿Cómo me asocio?","vinculacion"],["¿Y cuánto sale?","aportes_club"],
+    ["¿Cuántos envíos puedo hacer por mes?","limites_retiro"],
+    ["¿Cuánto vale el reprocan?","consulta_medica"],["¿Y si ya tengo uno?","repro_anterior"],
+    ["¿Cuánto sale el envío en CABA?","envio_caba"],["¿Y al interior?","envio_interior"],
+    ["¿Y al 2º cordón?","envio_gba"],["¿Y el primero?","envio_gba"],
+    ["¿Me pasás las cuotas?","membresia_pais"],["¿Y el tope?","limites_retiro"],
+    ["¿Qué extractos tienen?","extractos"],["¿Cuánto cuesta el médico del club?","consulta_medica"],
+  ])assert.equal(await ask(q),knowledge[id].text,q);
+  assert.deepEqual(actions,[]);
+  assert.deepEqual(jobs,[]);
+  assert.match(await ask("¿Cuánto dura mi REPROCANN?"),/01\/01\/2030/);
+  assert.deepEqual(actions,["reprocann"]);
+  assert.equal(await ask("¿Abren el domingo?"),unknown);
+  assert.doesNotMatch(JSON.stringify(jobs),/01\/01\/2030|Chemdawg|140\.000|120\.000/);
+  const catalog=store.snapshot({catalog:"1"},admin).config.catalog;
+  assert.equal(catalog.base.find(item=>item.id==="envio_gba").count,2);
+});
+
+test("los borradores respetan variantes, temas desactivados, consultas reservadas y derivaciones",async t=>{
+  const {store,incoming,call}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"draft");
+  const configure=options=>call("configure",{options:{...store.cfg.options,...options}});
+  const draft=async body=>{incoming(body);await store.generate();return c.draft;};
+  assert.equal(await draft("¿Cuánto sale la consulta médica?"),knowledge.consulta_medica.text);
+  assert.ok((await configure({variants:{membresia_pais:["¿Cuál es el valor del plan nacional?"]}})).value);
+  assert.equal(await draft("Che, cuál es el valor del plan nacional?"),knowledge.membresia_pais.text);
+  assert.ok((await configure({disabled:["membresia_pais"]})).value);
+  assert.equal(await draft("¿Cuál es el valor del plan nacional?"),declined);
+  assert.equal(await draft("¿Me decís el precio de la membresía?"),declined);
+  assert.equal(await draft("¿Qué dosis de Live Rosin me recomendás?"),null);
+  assert.equal(c.handoff,"Consulta reservada");
+  assert.equal(await draft("Mi DNI 12345678, ¿cuánto sale el PEN?"),null);
+  assert.equal(await draft("Quiero hablar con un operador por los envíos a CABA"),null);
+  assert.equal(c.handoff,"Pidió atención humana");
+});
+
 test("operación puede tomar y revisar chats pero no habilitar a Coco ni administrar", async () => {
   const {store,call,incoming} = fixture();
   const id = incoming("Consulta de prueba");

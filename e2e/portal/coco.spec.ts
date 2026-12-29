@@ -2,6 +2,34 @@ import { test, expect } from "../fixtures";
 import { CRED, estadoPath } from "../env";
 import { elegirRetiro } from "../helpers";
 
+test("Coco responde dudas del Club y vuelve a consultar la cuenta al cambiar de tema", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal/coco");
+  const input = page.getByLabel("Pregunta para Coco");
+  const log = page.getByRole("log");
+  for (const [question, expected] of [
+    ["¿Cuánto cuesta la membresía?", "USD 83"],
+    ["¿Y el máximo?", "40 g de flores secas"],
+    ["¿Hacen envíos a CABA?", "$30.000"],
+    ["¿Y al segundo cordón?", "$45.000"],
+    ["¿Y al interior?", "4 días hábiles desde el despacho"],
+    ["¿Qué pasa si ya tengo REPROCANN?", "Director Médico"],
+    ["¿Cuándo vence mi REPROCANN?", "Según tu ficha en el Club"],
+  ]) {
+    await input.fill(question);
+    await input.press("Enter");
+    await expect(log.locator(".cw-turn").last()).toContainText(expected);
+  }
+  await expect(log.getByRole("button", { name: "Me sirvió", exact: true })).toHaveCount(7);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto("/reprocann");
+  const faq = page.locator("details").filter({ hasText: "Ya tengo REPROCANN" });
+  await faq.locator("summary").click();
+  await expect(faq).toContainText("se anula el trámite anterior");
+  await expect(faq).toContainText("$60.000");
+  await expect(faq).not.toContainText("$40.000");
+});
+
 test("un enlace de WhatsApp conserva el borrador al iniciar sesión y nunca confirma por URL", async ({
   browser, request,
 }) => {

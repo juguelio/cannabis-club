@@ -1,4 +1,5 @@
-import { normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
+import { isClubTopic, normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
+import { clubIntent } from "../src/lib/coco/knowledge.ts";
 import { memberHome, memberIntent, orderAction, requestedGrams } from "../src/lib/coco/portal.ts";
 
 const origin = "https://republicacannabis.com.ar";
@@ -39,7 +40,7 @@ const ask = /^(?:(?:me (?:decis|contas|dirias|mostras)|(?:me )?podes (?:decir|de
 const order = /\bpedidos?\b/;
 const permit = /\b(?:reprocan+|repro)\b/;
 const privateTopics = new Set(["reprocann","pedidos","datos","aclarar","disponibilidad",...Object.keys(linkReplies)]);
-export const isPrivate = topic => privateTopics.has(topic);
+export const isPrivate = topic => privateTopics.has(topic) || isClubTopic(topic);
 
 // En el chat solo se ofrece navegación. Ante nombres, terceros u otras
 // operaciones, mantener los controles habituales en lugar de interpretar datos.
@@ -75,7 +76,7 @@ function statusQuestion(q) {
   if (permit.test(q)) {
     const state = q.replace(permit,"").trim();
     if (!state || state.split(/\s+/).every(word =>
-      /^(?:a|mi|el|de|del|en|y|la|que|cuando|como|estado|esta|vigente|vencido|vigencia|fecha|vencimiento|vence|venza|vencio|caduca|hasta|es|valido|sigue|se|me|tengo|le|dias|dia|cuanto|cuantos|tiempo|falta|para|quedan?|va|viene)$/.test(word)
+      /^(?:a|mi|el|de|del|en|y|la|que|cual|cuando|como|estado|esta|vigente|vencido|vigencia|fecha|vencimiento|vence|venza|vencio|caduca|dura|hasta|es|valido|sigue|se|me|tengo|le|dias|dia|cuanto|cuantos|tiempo|falta|para|quedan?|va|viene)$/.test(word)
     )) return "reprocann";
   }
   return null;
@@ -96,7 +97,8 @@ function followUp(q, previous) {
 // El texto sólo elige la consulta. Nunca se usa como identidad del remitente.
 const indexes = new WeakMap();
 const privateRoutes = new Set(["saludo","cuenta","avisos","datos","pedidos","reprocann","disponibilidad","orientacion","gracias",...Object.keys(linkReplies)]);
-export function registered(text, options) {
+const defaults = {topics:[]};
+export function registered(text, options=defaults, previous) {
   if (!options || !text || text.length>260) return;
   let index = indexes.get(options);
   if (!index) {
@@ -111,12 +113,12 @@ export function registered(text, options) {
   // debe coincidir la pregunta completa con una variante configurada.
   const question=key.replace(memberIntro,"").replace(intro,"").replace(ask,"");
   const match=index.get(questionKey(question));
-  if (match==="disponibilidad" || Object.hasOwn(linkReplies,match)) return match;
-  return statusQuestion(question) || linkQuestion(question);
+  if (match==="disponibilidad" || isClubTopic(match) || Object.hasOwn(linkReplies,match)) return match;
+  return clubIntent(key,previous) || statusQuestion(question) || linkQuestion(question);
 }
 export function topicFor(text, previous, options) {
-  const route=registered(text,options);
-  if (privateRoutes.has(route)) return route;
+  const route=registered(text,options,previous);
+  if (privateRoutes.has(route) || isClubTopic(route)) return route;
   if (route!==undefined) return null;
   if (/^(?:que onda (?:con )?|en que quedo |como (?:va|viene) |ya esta |y )lo mio$/.test(questionKey(text))) {
     return ["pedidos","reprocann"].includes(previous) ? previous : "tema";

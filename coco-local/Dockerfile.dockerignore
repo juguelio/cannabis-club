@@ -6,6 +6,7 @@
 !src/lib
 !src/lib/coco
 !src/lib/coco/rules.ts
+!src/lib/coco/knowledge.ts
 !src/lib/coco/portal.ts
 !src/lib/coco/visits.ts
 !src/lib/variedad-rules.ts

@@ -1,4 +1,5 @@
-import { formsFor, normalize, phrases, questionKey } from "../src/lib/coco/rules.ts";
+import { clubTopics, formsFor, normalize, phrases, questionKey } from "../src/lib/coco/rules.ts";
+import { knowledge } from "../src/lib/coco/knowledge.ts";
 import { publicTopics } from "./socios.mjs";
 import { linkReplies, portalLink } from "./dialogo.mjs";
 
@@ -21,6 +22,7 @@ const base = [
   ["orientacion",phrases.orientacion[0],"Orienta sobre la inscripción en la web y el teléfono registrado."],
   ["gracias",phrases.gracias[0],"¡De nada! Si necesitás algo más, acá estoy."],
   ...publicTopics.map(t=>[t.id,t.question,t.answer]),
+  ...clubTopics.map(id=>[id,phrases[id][0],knowledge[id].text]),
 ];
 const builtins = new Set(base.map(([key])=>key));
 

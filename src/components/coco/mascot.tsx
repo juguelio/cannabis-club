@@ -31,6 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { InternalQuery, MemberQuery } from "@/lib/coco/web";
+import { isClubTopic, type ClubTopic } from "@/lib/coco/rules";
 import * as poses from "./poses";
 import "./mascot.css";
 
@@ -51,7 +52,7 @@ export type CocoAction =
 type Reaction = { pose: keyof typeof poses; item?: LucideIcon; ink?: string; paper?: string };
 
 // Cada respuesta tiene un gesto propio. El dibujo solo recibe el nombre de la acción.
-const reactions: Record<CocoAction, Reaction> = {
+const reactions: Record<Exclude<CocoAction, ClubTopic>, Reaction> = {
   reposo: { pose: "idle" },
   saludo: { pose: "hello" },
   lee: { pose: "read", item: Pencil },
@@ -91,7 +92,7 @@ const frame = 156;
 type ArtProps = { action?: CocoAction; run?: number };
 export function CocoMascot({ action = "reposo", run = 0 }: ArtProps) {
   const id = useId();
-  const { pose, item: Item, ink = "#214f35", paper = "#fffae9" } = reactions[action];
+  const { pose, item: Item, ink = "#214f35", paper = "#fffae9" } = reactions[isClubTopic(action) ? "club" : action];
   return (
     <svg
       className="coco-mascot"
