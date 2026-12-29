@@ -69,12 +69,10 @@ describe("guía del REPROCANN", () => {
     expect(TIEMPOS.map((t) => t.tipo).join(" ")).toContain("club");
   });
 
-  it("publica el valor del consultorio, que es el que rige desde el 4-nov-2026", () => {
+  it("informa la consulta obligatoria antes de cualquier cambio de trámite", () => {
     expect(GUIA.publicarValores).toBe(true);
     expect(GUIA.valorConsultaArs).toBe(60_000);
-    // La vinculación de quien ya tiene REPROCANN es otro servicio, no el mismo precio.
-    expect(GUIA.valorVinculacionArs).toBe(40_000);
-    expect(GUIA.valorVinculacionArs).toBeLessThan(GUIA.valorConsultaArs);
+    expect(NOTAS.vinculacion).toMatch(/primero.*Director Médico.*después.*anula.*nuevo/);
   });
 
   it("la página dice que el trámite lo hace el socio y que el club no cobra", () => {

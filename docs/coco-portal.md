@@ -18,6 +18,8 @@ El turno se guarda en la agenda del Club como **Pendiente** hasta que el equipo 
 
 ## Consultas y pedidos
 
+En la web, tanto socios verificados como administración pueden preguntar por el cultivo asociativo, la vinculación, las membresías, los extractos, las actividades y las entregas. Probá «¿Cuánto tarda el envío a CABA?» y después «¿Y al interior?». Los valores informativos del Club son referencias. Para ver los datos de tu cuenta usá **Envíos**, **Mi cupo** o **Mi REPROCANN**.
+
 Desde WhatsApp, escribile a Coco «¿Puedo armar un pedido de 40 gramos a mi nombre?». Tocá el enlace y, si hace falta, iniciá sesión. Los 40 g sirven de referencia para el borrador. El portal muestra cuánto podés elegir en ese momento. Elegir las variedades y confirmar el pedido queda a tu cargo. Si reenviás el enlace, cada persona verá su propia cuenta.
 
 También podés decirle la variedad y cambiar de idea en el mismo chat. Si le pedís 20 g de una variedad y después escribís «mejor 15», Coco te pasa otro enlace. Cuando hay una coincidencia única y la cantidad está disponible, el borrador se abre con la selección lista para revisar. Podés cambiarla o descartarla. El enlace puede mostrar la cantidad y la variedad que pediste.

@@ -5,9 +5,35 @@ export const operatorActions = ["inbox", "media", "qr", "cancelQR", "read", "tak
 export const publicAnswers = ["iniciar_inscripcion","despues_de_enviar_solicitud","numero_registrado","cambiar_avisos","consultar_avisos"] as const;
 export type ChatMode = "off" | "draft" | "auto";
 
+// Preguntas generales del Club. Las respuestas son fijas, separadas de los
+// textos libres de administración y de las operaciones sobre una cuenta.
+export const clubQuestions = {
+  cultivo: ["¿Cómo funciona República Cannabis?", "¿Qué es el cultivo asociativo?", "¿Cómo funciona el club?", "¿Venden cannabis?", "¿Se vende algo?", "¿Qué cubren los aportes?"],
+  vinculacion: ["¿Cómo me vinculo con la ONG?", "¿Cómo me asocio?", "¿Qué necesito para ser socio?", "¿Necesito REPROCANN?", "¿Cómo me vinculo al club?", "¿Cómo saco el REPROCANN?"],
+  aportes_club: ["¿Cuánto cuesta asociarse?", "¿Cuánto sale ser socio?", "¿Qué costos hay para sumarme?", "¿Cuánto se paga para entrar?", "¿Me pasás los valores?", "¿Qué precios tienen?"],
+  consulta_medica: ["¿Cuánto cuesta la consulta médica?", "¿Cuánto sale el REPROCANN?", "¿A quién le pago la consulta?", "¿Es obligatorio el médico del club?", "¿Cuánto dura la consulta médica?"],
+  repro_anterior: ["¿Qué pasa si ya tengo REPROCANN?", "Ya tengo repro", "¿Me sirve mi REPROCANN?", "¿Tengo que anular el trámite anterior?", "¿Tengo que hacer un trámite nuevo?"],
+  primer_retiro: ["¿Qué necesito para el primer retiro?", "¿Puedo retirar en 24 horas?", "¿Qué es la DDJJ?", "¿Cuándo puedo retirar por primera vez?", "¿Tengo que firmar algo?"],
+  membresia_pais: ["¿Cuánto sale la membresía PAÍS?", "¿Qué incluye la cuota?", "¿Qué membresías tienen?", "¿Puedo elegir las variedades?", "¿Cuánto son 10 gramos?", "¿Me pasás las membresías?"],
+  limites_retiro: ["¿Cuántas membresías puedo retirar?", "¿Hay límite mensual?", "¿Cuántos gramos puedo retirar por envío?", "¿Cuál es el mínimo de retiro?", "¿Puedo pedir más de 40 g al mes?"],
+  extractos: ["¿Qué extractos hay?", "¿Cuánto sale el Live Rosin 90u?", "¿Qué variedades de rosin tienen?", "¿Cuánto cuesta el PEN de 24K?", "¿Qué otros productos tienen?"],
+  retiro_sede: ["¿Dónde puedo retirar?", "¿Cuánto cuesta retirar en la sede?", "¿Puedo retirar en San Telmo?", "¿Cómo coordino el retiro?", "¿Dónde queda la sede?"],
+  actividades: ["¿Qué actividades hay para socios?", "¿En qué ciudades hay actividades?", "¿Hay actividades en el interior?", "¿Qué beneficios tienen los socios?"],
+  envios_club: ["¿Cuánto cuestan los envíos?", "¿Hacen envíos?", "¿Cómo son las entregas?", "¿Envían a todo el país?", "¿Cuánto tarda el envío?", "Valores y tiempos de envío"],
+  envio_caba: ["¿Cuánto sale el envío a CABA?", "¿Cuánto demora la entrega en Capital Federal?", "¿Envían a Capital?"],
+  envio_gba: ["¿Cuánto tarda el envío al Gran Buenos Aires?", "¿Cuánto cuesta el envío al primer cordón?", "¿Envían al segundo cordón?", "¿Cuánto sale el envío a GBA?"],
+  envio_interior: ["¿Cómo son los envíos al interior?", "¿Envían por Andreani?", "¿El envío tiene seguimiento?", "¿Cuánto cuesta el envío al resto de la provincia de Buenos Aires?"],
+};
+export type ClubTopic = keyof typeof clubQuestions;
+export const clubTopics = Object.keys(clubQuestions) as ClubTopic[];
+export function isClubTopic(value: unknown): value is ClubTopic {
+  return typeof value === "string" && Object.hasOwn(clubQuestions, value);
+}
+
 // Una respuesta se identifica por su tema. Las frases son ejemplos de entrada,
 // nunca instrucciones para consultar una cuenta o ejecutar una operación.
 export const phrases: Record<string,string[]> = {
+  ...clubQuestions,
   saludo:["Hola, ¿cómo andás?", "Hola", "¿Cómo va?", "¿Qué onda, Coco?", "¿Todo bien?"],
   cuenta:["¿Qué puedo consultar?", "MI CUENTA", "Menú", "¿Qué podés hacer?", "¿En qué me das una mano?"],
   armar:["Armar un pedido", "Quiero hacer un pedido", "Pedido nuevo", "¿Me pasás el link para pedir?"],
@@ -15,7 +41,7 @@ export const phrases: Record<string,string[]> = {
   pagos:["Mis comprobantes", "Mis pagos", "¿Cómo subo el comprobante?", "¿Cómo hago para pagar?"],
   saldo:["Mi saldo", "¿Cuánto debo?", "Mis aportes"],
   turnos:["Mis turnos", "¿Cuándo es mi próximo turno?", "¿Tengo turnos pendientes?"],
-  envios:["Envíos", "¿Hacen envíos?", "¿Cómo son las entregas?"],
+  envios:["Envíos", "Mis envíos", "¿Mi zona tiene cobertura?"],
   contacto:["Horarios y contacto", "Contacto del club", "Horarios del club", "Horarios", "Contacto"],
   pedidos:["¿Cómo van mis pedidos?", "¿Cómo va mi pedido?", "¿Qué onda con mi pedido?", "¿Qué onda mi pedido?", "¿En qué quedó mi pedido?", "¿Tengo algún pedido activo?", "¿Está listo mi pedido?", "¿Sale mi pedido?"],
   disponibilidad:[

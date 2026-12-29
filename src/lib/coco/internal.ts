@@ -5,6 +5,8 @@ import { estadoPedido } from "@/lib/pedidos-estado";
 import { tituloEntrega } from "@/lib/entrega";
 import { stockPorVariedad } from "@/lib/stock";
 import type { Answer, InternalQuery } from "./web";
+import { isClubTopic } from "./rules";
+import { knowledge } from "./knowledge";
 
 export const row = (label: string, value: string | number) => ({ label, value: String(value) });
 export const link = (label: string, href: string) => ({ label, href });
@@ -39,6 +41,7 @@ export async function clubInfo(): Promise<Answer> {
 
 // Solo desde una ruta autenticada como ADMIN. No se ejecutan instrucciones del chat.
 export async function internalAnswer(query: InternalQuery): Promise<Answer> {
+  if (isClubTopic(query.topic)) return knowledge[query.topic];
   const today = dayKeyOf(new Date());
   const todayRange = { gte: slotInstant(today, 0), lt: slotInstant(addDaysKey(today, 1), 0) };
   const active = { status: { in: ["SOLICITADA", "CONFIRMADA"] as ("SOLICITADA" | "CONFIRMADA")[] } };

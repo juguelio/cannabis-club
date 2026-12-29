@@ -9,6 +9,8 @@ import { PASO_G } from "@/lib/carrito";
 import { clubInfo, human, link, row, when } from "./internal";
 import type { Answer, MemberQuery } from "./web";
 import { visitWeek } from "./visit-server";
+import { isClubTopic } from "./rules";
+import { knowledge } from "./knowledge";
 
 export async function canConsult(memberId: string) {
   const member = await prisma.member.findUnique({
@@ -24,6 +26,7 @@ const data = link("Mis datos", "/portal/datos");
 
 export async function memberAnswer(memberId: string, topic: MemberQuery["topic"]): Promise<Answer> {
   if (!(await canConsult(memberId))) throw forbidden("Para usar Coco necesitás un legajo activo y verificado.");
+  if (isClubTopic(topic)) return knowledge[topic];
   if (topic === "club") return clubInfo();
   if (topic === "datos")
     return {

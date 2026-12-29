@@ -1,5 +1,7 @@
 # Guía del REPROCANN en el portal
 
+**Actualización del 29/12/2026.** El Club indicó que la consulta con el profesional designado cuesta $60.000 y se paga al médico, incluso si hay un trámite anterior. Para vincularse se consulta primero al Director Médico y luego se coordina la anulación del trámite anterior y el inicio del nuevo. La guía y Coco comparten [el importe y la indicación del Club](../src/lib/coco/knowledge.ts). La tarifa diferenciada de noviembre quedó sin efecto para esta guía. La vigencia personal se consulta en la credencial.
+
 Reconstruida el **2026-11-04** de la mini página de recepción del consultorio del Dr. Javier Victorica
 (link público compartido por el club). Método REA: lo observado, lo inferido y las decisiones.
 

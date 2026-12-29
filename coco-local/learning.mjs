@@ -3,6 +3,7 @@ import { formsFor, handoff, normalize, publicAnswers, questionIndex, questionKey
 import { safeQuestion } from "./catalog.mjs";
 import { publicTopics } from "./socios.mjs";
 import { topicFor } from "./dialogo.mjs";
+import { knowledge } from "../src/lib/coco/knowledge.ts";
 
 export const labels = {
   saludo:"Saludo", cuenta:"Opciones de cuenta", pedidos:"Pedidos", datos:"Mis datos", avisos:"Avisos",
@@ -12,6 +13,7 @@ export const labels = {
   adjunto:"Adjunto", desconocida:"Sin respuesta", repetida:"Explicación previa", temporal:"Consulta pendiente",
   borrador:"Borrador", otra:"Otra consulta", club:"Información del Club", humana:"Atención del equipo",
   ...Object.fromEntries(publicTopics.map(t=>[t.id,t.question])),
+  ...Object.fromEntries(Object.entries(knowledge).map(([id,item])=>[id,item.title])),
 };
 export const label = key => Object.hasOwn(labels,key) ? labels[key] : "Información del Club";
 export function safeTopic(category) {

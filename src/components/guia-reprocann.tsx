@@ -155,9 +155,9 @@ export function GuiaReprocann({ volver }: { volver: { href: string; label: strin
               <p>{NOTAS.vinculacion}</p>
               <p>
                 {GUIA.publicarValores
-                  ? `Es una consulta de vinculación de ${pesos(GUIA.valorVinculacionArs)} y después completás la documentación que te pida el club: DNI y credencial vigente.`
-                  : "Es una consulta de vinculación (el valor te lo confirma el consultorio) y después completás la documentación que te pida el club: DNI y credencial vigente."}{" "}
-                Se sube desde el portal, en «Validá tus datos».
+                  ? `La consulta cuesta ${pesos(GUIA.valorConsultaArs)} y se la pagás directamente al médico.`
+                  : "El consultorio te confirma el valor de la consulta."}{" "}
+                Subí el DNI y la credencial vigente desde el portal, en «Validá tus datos».
               </p>
             </div>
           </details>

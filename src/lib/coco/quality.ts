@@ -1,10 +1,12 @@
-import { normalize } from "./rules";
+import { clubTopics, normalize, type ClubTopic } from "./rules";
+import { clubIntent, knowledge } from "./knowledge";
 import { adminTopics, memberTopics, type Answer, type InternalQuery, type MemberQuery } from "./web";
 
 export type Scope = "ADMIN" | "SOCIO";
 type Topic = (InternalQuery | MemberQuery)["topic"];
 export type Destination = Exclude<Topic, "legajo" | "pedido" | "armar">;
 export const names: Record<Topic, string> = {
+  ...Object.fromEntries(clubTopics.map((id) => [id, knowledge[id].title])) as Record<ClubTopic, string>,
   stock: "Stock disponible",
   club: "Horarios y contacto",
   pedidos: "Pedidos",
@@ -123,6 +125,8 @@ export function safeQuestion(text: string): string | null {
 }
 
 export function suggest(question: string, scope: Scope): Destination | null {
+  const info = clubIntent(question);
+  if (info) return info;
   const hints: [RegExp, Destination][] = [
     [
       /\b(stock|hay para|variedad\w*|cep[a-z]+|dispo|disponib\w+|menu|opciones|ofrecen|pinta|flores|inventario|manejan|catalogo|queda hoy)\b/,
