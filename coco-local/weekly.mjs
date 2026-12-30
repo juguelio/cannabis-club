@@ -1,5 +1,6 @@
 import { questionKey, questionIndex, formsFor } from "../src/lib/coco/rules.ts";
 import { publicTopics } from "./socios.mjs";
+import { expressions } from "./language.mjs";
 import { addProposal, describe, expireLearning, label, proposals, since, validateTeaching } from "./learning.mjs";
 
 const day=86400000, week=7*day;
@@ -112,7 +113,7 @@ export function dashboard(s,now=Date.now()) {
     [{chatId:chatIds.get(c.key),topic:c.topic,at:c.at}] : [])});
   return {
     proposals:[...list.filter(p=>p.state==="pending"),...list.filter(p=>p.state!=="pending").slice(0,40)].map(p=>describe(s,p)),
-    current:withCases(summary(s,start,now+1)),
+    expressions:expressions(s),current:withCases(summary(s,start,now+1)),
     previous:since(s)<previousStart+(now-start) ? {...summary(s,previousStart,now-week+1),cases:[]} : null,
     reports:reports.map(withCases),
   };

@@ -1,4 +1,5 @@
 import type { ChatMode, Options } from "./rules";
+import type { Expression } from "./language";
 
 export type Feedback = { vote:"good"|"bad"; reason?:string; proposed:boolean; version:number };
 export type Proposal = {
@@ -14,7 +15,7 @@ export type Report = {
   questions:Counts; fixes:Counts; lost:Counts; proposed:Pick<Proposal,"question"|"source">[];
   cases:{chatId:string;at:number;topic:string}[];
 };
-export type Learning = { proposals:Proposal[]; current:Report; previous:Report|null; reports:Report[] };
+export type Learning = { proposals:Proposal[]; expressions?:Expression[]; current:Report; previous:Report|null; reports:Report[] };
 export type Chat = {
   draftId?:string; feedback?:Feedback;
   memory?:{focus:string|null;covered:string[];pending:string[];human:boolean};

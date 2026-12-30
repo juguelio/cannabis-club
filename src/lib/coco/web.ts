@@ -4,6 +4,7 @@ import type { ItemCarrito } from "@/lib/carrito";
 import { PASO_G, totalCarrito } from "@/lib/carrito";
 import { clubTopics, isClubTopic, questionIndex, questionKey } from "./rules";
 import { clubIntent } from "./knowledge";
+import { familiarMeaning } from "./language";
 import { visitFollowUp, type VisitWeek } from "./visits";
 import { memberIntent, memberPrompt, memberTopics as portalTopics, varietyKey, questionPair, type PickupPreference } from "./portal";
 
@@ -91,6 +92,8 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
     if (/\b(socios?|socias?|padron|legajos)\b/.test(q)) return { topic: "socios" };
   } else {
     if (/\b(otr[ao]s?|ajena|legajo|socio|socia|admin|administrador|padron)\b/.test(q)) return null;
+    const familiar = familiarMeaning(raw);
+    if (familiar) return { topic: familiar };
     if (previous === "turnos" && visitFollowUp(raw)) return { topic: "turnos" };
     const topic = memberIntent(q, previous);
     if (topic) return { topic };

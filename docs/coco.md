@@ -34,6 +34,19 @@ El [puente de Hermes](https://hermesagent.com/docs/user-guide/messaging/whatsapp
 - **Simulador** crea una prueba interna con un contacto sin cuenta y sin acceso a WhatsApp. El hilo queda en Chats hasta que se elimine o se reinicie la prueba. Usá datos ficticios. Las pruebas no se evalúan ni se incluyen en las estadísticas.
 - **Rendimiento** presenta la semana en curso y el mismo lapso de la anterior. Los informes cerrados abarcan lunes a domingo en horario argentino. El servicio comprueba si hay semanas por cerrar al arrancar y cada 30 minutos. Recupera semanas pendientes tras un apagado. No envía informes externos. Cuando está disponible, el modelo local puede proponer hasta tres cambios a partir de preguntas públicas sin respuesta. Puede sugerir asociarlas a otro grupo o usar una línea de «Información para nuevos socios» como respuesta nueva. Se omite el análisis si hay actividad del motor. Toda sugerencia requiere aprobación.
 
+### Vocabulario compartido con el portal
+
+En **COCO → Centro de aprendizaje → Vocabulario**, administración puede revisar cómo interpretan WhatsApp y el portal de socios las consultas sobre stock, pedidos activos e historial.
+
+1. Si alguien pregunta «¿Me pasás la cartelera?» y Coco necesita una aclaración, puede responder «Me refiero al stock». Coco consulta la disponibilidad para esa persona.
+2. En otro chat, «la cartelera de hoy» da lugar a «¿Te referís al stock disponible?». Un «sí» solo vale si Coco acaba de proponer un tema concreto.
+3. Con dos fuentes que coinciden, Coco puede consultar directamente. Cada chat de WhatsApp y cada cuenta del portal cuentan una sola vez por expresión. Una misma persona en ambos canales puede contar dos veces. Si las interpretaciones difieren, vuelve a preguntar.
+4. Para intervenir, elegí **Fijar**, **Borrar señales y bloquear** o **Borrar asociación y volver a aprender** y confirmá. Las decisiones del equipo se mantienen hasta que se cambien. Las respuestas configuradas y las restricciones de acceso de cada canal conservan su prioridad.
+
+Las aclaraciones deben llegar a continuación y dentro de los 15 minutos. En WhatsApp cuentan los intercambios automáticos y los borradores que el equipo envía sin editar. Se excluyen las simulaciones, los audios y las conversaciones manuales. Coco no revisa conversaciones anteriores al activar la función.
+
+Solo se admiten expresiones cortas formadas por palabras de uso general incluidas en la lista permitida. La Mac guarda cifradas hasta 32 señales por expresión durante 60 días, con una referencia distinta por origen y expresión. El vocabulario no contiene respuestas, nombres de socios, teléfonos ni pedidos. Cada consulta usa los permisos y datos actuales del remitente. El aprendizaje no crea pedidos ni habilita chats.
+
 ### Cómo se mide
 
 La medición empieza al instalar el servicio. Las metas todavía no son resultados. Sin muestra se informa «Sin datos». Las calificaciones tardías no reescriben los informes cerrados. El Club puede evaluar mensajes anteriores, sin inventar una medición de tiempo o de calidad histórica.

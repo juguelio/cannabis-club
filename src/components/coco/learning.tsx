@@ -1,16 +1,18 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, FlaskConical, MessageSquareText, PencilLine, RotateCcw, Send, X } from "lucide-react";
+import { BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, FlaskConical, Languages, MessageSquareText, PencilLine, RotateCcw, Send, X } from "lucide-react";
 import type { Inbox, Proposal } from "@/lib/coco/admin";
 import type { Controls } from "./inbox";
 import { Catalog } from "./catalog";
 import { Performance } from "./performance";
 import { QualityBoard } from "./quality-board";
+import { meanings, type Expression, type Meaning } from "@/lib/coco/language";
 
 const sections=[
   {name:"Para mejorar",icon:ClipboardCheck},
   {name:"Conocimiento",icon:BookOpen},
+  {name:"Vocabulario",icon:Languages},
   {name:"Correcciones",icon:PencilLine},
   {name:"Simulador",icon:FlaskConical},
   {name:"Rendimiento",icon:ChartNoAxesCombined},
@@ -30,9 +32,64 @@ export function LearningCenter(props:Props) {
      section==="Conocimiento" ? <Catalog {...props} key={JSON.stringify(config.options)} /> :
      section==="Simulador" ? <Simulator {...props} /> :
      !config.learning ? <p role="status" className="cc-loading">Consultando el Centro de aprendizaje en la Mac…</p> :
+     section==="Vocabulario" ? <Vocabulary {...props} items={config.learning.expressions ?? []}/> :
      section==="Correcciones" ? <Corrections {...props} items={config.learning.proposals}/> :
        <Performance learning={config.learning} review={()=>select("Correcciones")} openChat={props.openChat} />}
   </section>;
+}
+
+const terms: Record<Meaning,string>={stock:"Stock disponible",pedidos:"Pedidos activos",historial:"Historial de pedidos"};
+
+function Vocabulary({items,act,busy}:Controls & {items:Expression[]}) {
+  const [filter,setFilter]=useState("");
+  const matches=items.filter(x=>x.key.includes(filter.trim().toLowerCase()));
+  return <div className="cc-config">
+    <section className="panel cc-section">
+      <h2 className="panel-title cc-row"><Languages/>Vocabulario del Club</h2>
+      <p>WhatsApp y el portal comparten formas de preguntar. Una aclaración permite sugerir el tema.
+        Con dos fuentes distintas que coinciden, Coco lo consulta directamente. Si hay desacuerdo, vuelve a preguntar.</p>
+      <p>Cada chat de WhatsApp o cuenta del portal cuenta una sola vez por expresión. Las aclaraciones duran 60 días.
+        Una decisión de administración tiene prioridad hasta que la cambies.
+        Cada consulta vuelve a verificar la cuenta y los datos actuales.</p>
+      <input className="input" aria-label="Filtrar expresiones" placeholder="Buscar una expresión" value={filter}
+        onChange={e=>setFilter(e.target.value)}/>
+    </section>
+    {!matches.length && <p className="panel cc-section">{items.length?"No hay coincidencias.":"Cuando alguien aclare una expresión nueva, vas a poder revisarla acá."}</p>}
+    {matches.map(item=><ExpressionRow key={item.key+"/"+item.revision} item={item} act={act} busy={busy}/>)}
+  </div>;
+}
+
+function ExpressionRow({item,act,busy}: Pick<Controls,"act"|"busy"> & {item:Expression}) {
+  const [decision,change]=useState("");
+  const topic=item.direct ?? item.hint;
+  const status=item.blocked?"Bloqueada":item.manual?"Fijada por el equipo":item.conflict?"En desacuerdo":item.direct?"Automática":"Pide confirmación";
+  const save=async()=>{
+    const result=await act({action:"decide",expression:item.key,version:item.revision,decision},
+      decision==="reset"?"Asociación eliminada":"Vocabulario actualizado");
+    if (result) change("");
+  };
+  return <article className="panel cc-section cc-proposal">
+    <div className="cc-between">
+      <h3 className="panel-title">«{item.key}»</h3>
+      <span className={"chip "+(item.direct?"chip-ok":"chip-warn")}>{status}</span>
+    </div>
+    {topic && <p>{item.direct?"Coco consulta ":"Coco pregunta si se trata de "}<strong>{meanings[topic]}</strong>.</p>}
+    {item.conflict && <p>Hay interpretaciones distintas. Coco pide que aclaren el tema.</p>}
+    {!!Object.keys(item.votes).length && <p>{(Object.keys(item.votes) as Meaning[]).map(k=>terms[k]+" · "+item.votes[k]).join(" / ")}</p>}
+    <label>
+      <span className="label">Decisión para los próximos chats</span>
+      <select className="input" value={decision} onChange={e=>change(e.target.value)} disabled={busy}>
+        <option value="">Elegí una acción</option>
+        {Object.entries(terms).map(([key,title])=><option key={key} value={key}>Fijar en {title}</option>)}
+        <option value="block">Borrar señales y bloquear esta expresión</option>
+        <option value="reset">Borrar asociación y volver a aprender</option>
+      </select>
+    </label>
+    {decision && <div className="cc-row cc-decision">
+      <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={()=>change("")}>Cancelar</button>
+      <button type="button" className="btn btn-sm" disabled={busy} onClick={save}><Check/>Confirmar decisión</button>
+    </div>}
+  </article>;
 }
 
 const date=new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",year:"numeric"});

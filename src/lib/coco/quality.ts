@@ -1,5 +1,6 @@
 import { clubTopics, normalize, type ClubTopic } from "./rules";
 import { clubIntent, knowledge } from "./knowledge";
+import { expressionKey } from "./language";
 import { adminTopics, memberTopics, type Answer, type InternalQuery, type MemberQuery } from "./web";
 
 export type Scope = "ADMIN" | "SOCIO";
@@ -43,6 +44,8 @@ export type QualityAnswer = {
   ticket?: string;
   unknown?: boolean;
   suggestion?: Destination;
+  clarify?: boolean;
+  interpreted?: boolean;
 };
 export type Evaluation = { vote: "good" | "bad"; wanted?: Destination };
 export type Decision = "approved" | "dismissed" | "open";
@@ -122,7 +125,8 @@ export function safeQuestion(text: string): string | null {
     .replace(/\b(?:stok|stoc)\b/g, "stock")
     .replace(/\breprocan+\b/g, "repro");
   const words = q.split(" ");
-  return q.length >= 4 && q.length <= 90 && words.length <= 13 && words.every((w) => safeWords.has(w)) ? q : null;
+  if (q.length >= 4 && q.length <= 90 && words.length <= 13 && words.every((w) => safeWords.has(w))) return q;
+  return expressionKey(text) ?? null;
 }
 
 export function suggest(question: string, scope: Scope): Destination | null {

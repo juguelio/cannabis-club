@@ -21,6 +21,7 @@ import { WebVisits } from "./web-visits";
 import { pickupPreference, visitFollowUp, visitPreference } from "@/lib/coco/visits";
 import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
 import { normalize, questionKey } from "@/lib/coco/rules";
+import { clarification, correctsMeaning, isMeaning } from "@/lib/coco/language";
 import { contextLifetime, contextTopic, memberHome, memberPrompt, mentionedVariety, orderClarification, requestedGrams, unclearOrder, type PortalTarget } from "@/lib/coco/portal";
 import { adminExamples, interpret, memberExamples, memberPair, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
@@ -100,7 +101,8 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
   async function ask(raw: string, shortcut = false, direct?: Destination) {
     const question = raw.trim();
     if (!question || busy) return;
-    const recent = turns.filter((turn) => turn.topic && Date.now() - turn.at < contextLifetime).slice(-6).reverse();
+    const now = new Date().getTime();
+    const recent = turns.filter((turn) => turn.topic && now - turn.at < contextLifetime).slice(-6).reverse();
     if (!admin && !direct && unclearOrder(questionKey(question))) {
       animate("ayuda");
       setText("");
@@ -113,7 +115,11 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     }
     const previous = contextTopic(questionKey(question), recent.map((t) => t.topic!));
     const pair = !admin && !direct ? memberPair(question, previous) : undefined;
-    const query = direct ? { topic: direct } : interpret(question, admin, previous);
+    const pending = !admin && !direct && !shortcut && last?.quality &&
+      (last.quality.clarify || (last.quality.interpreted && correctsMeaning(question))) && now - last.at < contextLifetime
+      ? last.quality : undefined;
+    const clarified = pending && clarification(question, isMeaning(pending.suggestion) ? pending.suggestion : undefined);
+    const query = direct ? { topic: direct } : clarified ? { topic: clarified } : interpret(question, admin, previous);
     const gramos = query?.topic === "armar" ? requestedGrams(question) : undefined;
     const pickup = query?.topic === "armar" ? pickupPreference(question) : {};
     if (floating && !admin && query?.topic === "armar" && !gramos) {
@@ -147,6 +153,11 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
       });
     };
     try {
+      if (clarified && pending?.ticket) {
+        await api("/api/portal/coco/calidad", {
+          body: { action: "rate", expectedAccount: memberId, ticket: pending.ticket, vote: "bad", wanted: clarified },
+        }).catch(() => undefined);
+      }
       if (pair) {
         const replies = await Promise.all(pair.map(async (part, i): Promise<Turn> => {
           const { answer, ...review } = await consult(part.question, part.topic);
@@ -172,7 +183,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
         topic = review.topic;
         answer = result;
         quality = review;
-        if (review.unknown && last?.quality?.unknown && !admin) {
+        if (review.unknown && !review.clarify && last?.quality?.unknown && !admin) {
           answer = { ...result, text: "Probemos por tema. Elegí una consulta rápida o escribí «mis pedidos», «mi saldo» o «mis turnos»." };
           setShowTopics(true);
         }
