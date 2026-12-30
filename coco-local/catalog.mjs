@@ -18,7 +18,7 @@ const base = [
   ["disponibilidad",phrases.disponibilidad[0],"Informa solo los nombres de las variedades con stock libre a socios habilitados. Si no se puede verificar el acceso, remite al portal privado."],
   ["reprocann",phrases.reprocann[0],"Para socios verificados informa el estado, la fecha y los días que quedan según la ficha del Club. En atención general responde así.\n"+reprocannPublico],
   ["datos",phrases.datos[0],"Guía a Mis datos para que el socio confirme el cambio con su sesión."],
-  ["avisos",phrases.avisos[0],"Consulta la preferencia de comunicaciones del socio."],
+  ["avisos",phrases.avisos[0],"Muestra si las comunicaciones opcionales están activadas. Solo las cambia si el socio confirma. Los avisos de trámites se mantienen."],
   ["orientacion",phrases.orientacion[0],"Orienta sobre la inscripción en la web y el teléfono registrado."],
   ["gracias",phrases.gracias[0],"¡De nada! Si necesitás algo más, acá estoy."],
   ...publicTopics.map(t=>[t.id,t.question,t.answer]),

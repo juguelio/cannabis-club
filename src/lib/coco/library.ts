@@ -1,11 +1,13 @@
 import type { CatalogData, TopicUsage } from "./admin";
 import { knowledge } from "./knowledge";
+import { communicationPrompt, communicationStatus } from "./communications";
 import type { Expression, Meaning } from "./language";
 import {
   channelFor,
   formsFor,
   isClubTopic,
   normalize,
+  phrases,
   publicAnswers,
   questionKey,
   type Channel,
@@ -27,7 +29,7 @@ const titles: Record<string, string> = {
   envios: "Cobertura de envíos",
   contacto: "Horarios y contacto",
   datos: "Mis datos",
-  avisos: "Mis avisos",
+  avisos: "Mis comunicaciones",
   cuenta: "Menú del socio",
   saludo: "Saludo",
   gracias: "Agradecimiento",
@@ -36,8 +38,6 @@ const titles: Record<string, string> = {
   iniciar_inscripcion: "Inscripción",
   numero_registrado: "Número registrado",
   despues_de_enviar_solicitud: "Seguimiento de solicitud",
-  cambiar_avisos: "Cambiar avisos",
-  consultar_avisos: "Consultar avisos",
 };
 const priority = ["disponibilidad", "pedidos", "envios_club", "retiro_sede", "membresia_pais", "reprocann", "historial"];
 const protectedTopics = new Set([
@@ -68,7 +68,9 @@ export type Topic = {
 };
 
 export function libraryTopics(options: Options, catalog: CatalogData, expressions: Expression[]): Topic[] {
-  const base = catalog.base.map((t): Topic => {
+  // La web y la Mac se actualizan por separado. Durante el despliegue el
+  // catálogo anterior todavía incluye las dos respuestas fijas de avisos.
+  const base = catalog.base.filter(t=>Object.hasOwn(phrases,t.id)).map((t): Topic => {
     const id = t.id;
     const forms = formsFor(id, options);
     return {
@@ -128,6 +130,7 @@ export function example(t: Topic, channel: "wa" | "web", visitor = false) {
     return t.id === "disponibilidad"
       ? "Si ya sos socio, entrá con tu cuenta para ver la disponibilidad de hoy."
       : "Para consultar tus datos por acá, escribime desde el número registrado en el Club o entrá con tu cuenta.";
+  if (t.id === "avisos") return channel === "wa" ? communicationPrompt(true).replaceAll("*","") : communicationStatus(true);
   if (t.id === "disponibilidad")
     return channel === "wa"
       ? "Hoy hay dos variedades disponibles, Bruma y Andina. Podés ver el detalle en el portal."

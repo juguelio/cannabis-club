@@ -86,7 +86,7 @@ export async function proxy(req: NextRequest) {
   }
   if (matches(pathname, PUBLIC)) return pass(req);
   // La Mac presenta un pase de un solo uso. Esta ruta valida el pase y el padrón.
-  if (pathname === "/api/coco/turnos" && req.method === "POST" && req.headers.get("authorization")?.startsWith("Bearer ")) return pass(req);
+  if (["/api/coco/turnos", "/api/coco/avisos"].includes(pathname) && req.method === "POST" && req.headers.get("authorization")?.startsWith("Bearer ")) return pass(req);
 
   const role = await roleFromRequest(req);
   const isApi = pathname.startsWith("/api/");

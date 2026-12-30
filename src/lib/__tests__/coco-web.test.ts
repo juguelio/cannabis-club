@@ -1,13 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import { contextTopic, memberHome, mentionedVariety, portalTarget, requestedGrams } from "../coco/portal";
 import { pickupPreference } from "../coco/visits";
-import { questionKey } from "../coco/rules";
+import { normalize, questionKey } from "../coco/rules";
+import { communicationChoice } from "../coco/communications";
 import { openState, sealState } from "../google";
 import { adminExamples, adminQuery, draftError, interpret, memberExamples, memberPair, memberQuery, suggestedItems, type Draft } from "../coco/web";
 
 vi.mock("server-only", () => ({}));
 
 describe("Coco en la web", () => {
+  it("distingue consultar las comunicaciones de confirmar un cambio",()=>{
+    for(const q of ["¿Cómo cambio mi preferencia de comunicaciones?", "Mis avisos", "No quiero que me lleguen más mensajes",
+      "Quiero recibir la carta del Club", "¿Puedo desactivar las notificaciones?", "¿Me llegan las novedades?"]) {
+      expect(interpret(q,false)?.topic).toBe("avisos");
+      expect(communicationChoice(q,normalize(q))).toBeUndefined();
+    }
+    for(const q of ["sí", "no", "¿activar?", "desactivar mi cuenta", "cancelar", "no activar", "activar y desactivar"]){
+      expect(["enable","disable"]).not.toContain(communicationChoice(q,normalize(q)));
+    }
+    expect(interpret("Mis avisos",true)?.topic).not.toBe("avisos");
+    expect(interpret("¿Qué mensajes tienen de mi pedido?",false)?.topic).toBe("pedidos");
+    expect(portalTarget({tema:"avisos",preparar:"1"})).toEqual({tema:"avisos"});
+  });
   it("retoma temas concretos sin aplicar una pregunta ambigua a una consulta vieja", () => {
     const topics = ["cuenta", "envio_caba", "membresia_pais", "pedidos"];
     const ask = (q: string) => interpret(q, false, contextTopic(questionKey(q), topics))?.topic;
@@ -134,6 +148,7 @@ describe("Coco en la web", () => {
       "envios",
       "club",
       "datos",
+      "avisos",
     ]);
     expect(adminExamples.map((q) => interpret(q, true)?.topic)).toEqual([
       "resumen",

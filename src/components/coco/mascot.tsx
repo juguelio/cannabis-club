@@ -1,5 +1,6 @@
 import { useId } from "react";
 import {
+  Bell,
   Box,
   Boxes,
   CalendarDays,
@@ -73,6 +74,7 @@ const reactions: Record<Exclude<CocoAction, ClubTopic>, Reaction> = {
   envios: { pose: "step", item: Truck, ink: "#265699", paper: "#d2f1ff" },
   stock: { pose: "dance", item: Leaf, ink: "#206739", paper: "#d8ff90" },
   datos: { pose: "read", item: MapPinHouse },
+  avisos: { pose: "show", item: Bell },
   socios: { pose: "wave", item: Users },
   altas: { pose: "jump", item: UserRoundPlus },
   resumen: { pose: "show", item: ChartColumnIncreasing },

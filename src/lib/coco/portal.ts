@@ -1,7 +1,7 @@
 // Compartido por el portal y el puente de WhatsApp. El enlace solo elige
 // una consulta. La identidad y los permisos siempre salen de la sesión.
 export const memberTopics = [
-  "armar", "pedidos", "historial", "cupo", "stock", "permiso", "pagos", "cuenta", "turnos", "envios", "club", "datos",
+  "armar", "pedidos", "historial", "cupo", "stock", "permiso", "pagos", "cuenta", "turnos", "envios", "club", "datos", "avisos",
 ] as const;
 export type MemberTopic = (typeof memberTopics)[number];
 export const memberPrompt: Record<MemberTopic, string> = {
@@ -17,6 +17,7 @@ export const memberPrompt: Record<MemberTopic, string> = {
   envios: "Envíos",
   club: "Horarios y contacto",
   datos: "Mis datos",
+  avisos: "Mis comunicaciones",
 };
 
 export type PickupPreference = { fecha?: string; hora?: string };

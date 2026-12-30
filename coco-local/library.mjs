@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { channelFor, formsFor, handoff, isClubTopic, phrases, portalTopic, questionKey, settings } from "../src/lib/coco/rules.ts";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
+import { upgradeCommunications } from "./avisos.mjs";
 
 // El historial guarda solo el catálogo. Deshacer nunca puede cambiar el modo
 // del chat, la vinculación del teléfono, el horario ni las derivaciones.
@@ -50,7 +51,7 @@ export function restoreLibrary(s,id,assert){
   assert(row && row.id===id,"Cambió el historial. Revisá el último cambio.");
   const options={...s.cfg.options};
   for(const field of fields) delete options[field];
-  const parsed=settings.safeParse({...options,...s.open(row.data,id).before});
+  const parsed=settings.safeParse(upgradeCommunications({...options,...s.open(row.data,id).before}));
   assert(parsed.success,"No se pudo restaurar esa versión.");
   return parsed.data;
 }

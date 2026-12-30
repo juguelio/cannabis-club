@@ -50,7 +50,7 @@ export function Preferences({ config, act, busy, showCatalog }: Controls & { sho
         <Section title="Cuentas de socios" icon={<Smartphone />}>
           <p>Si el número coincide con una única cuenta activa y verificada, Coco saluda por el nombre y puede responder «¿Cómo van mis pedidos?» y «¿Cuándo vence mi REPROCANN?». Vuelve a consultar la ficha en cada repregunta.</p>
           <p>El chat muestra las cantidades por estado y el vencimiento registrado en el Club. Para cambiar el domicilio o el teléfono, Coco guía al socio a <strong>Mis datos</strong> en el portal.</p>
-          <p><strong>MI CUENTA</strong> muestra las opciones de consulta. <strong>MIS AVISOS</strong> informa la preferencia de comunicaciones. <strong>DESVINCULAR</strong> desactiva el reconocimiento.</p>
+          <p><strong>MI CUENTA</strong> muestra las opciones de consulta. <strong>MIS AVISOS</strong> permite ver y cambiar las comunicaciones opcionales con confirmación. <strong>DESVINCULAR</strong> desactiva el reconocimiento.</p>
           <p>El socio puede volver a activarlo desde Mis datos. La pausa de Coco sigue impidiendo el envío de respuestas automáticas.</p>
         </Section>
         <Section title="Horario y espera" icon={<Clock />}>

@@ -18,8 +18,8 @@ const time =
 
 // Solo la oferta que salió por el mismo chat, en la misma sesión de automático.
 // No se interpreta un número citado en un mensaje, borrador o respuesta manual.
-export function previousOffer(store, c) {
-  const prev = c.visit;
+export function previousOffer(store, c, field="visit") {
+  const prev = c[field];
   if (!prev || prev.device !== c.device || prev.enabledAt !== c.enabledAt) return;
   const row = store.db
     .prepare(

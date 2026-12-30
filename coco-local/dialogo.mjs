@@ -1,6 +1,7 @@
 import { isClubTopic, normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
 import { clubIntent } from "../src/lib/coco/knowledge.ts";
 import { familiarMeaning } from "../src/lib/coco/language.ts";
+import { asksCommunications } from "../src/lib/coco/communications.ts";
 import { asksOrderHistory, memberHome, memberIntent, orderAction, orderChoice, orderFollowUp, questionPair, requestedGrams, unclearOrder } from "../src/lib/coco/portal.ts";
 
 const origin = "https://republicacannabis.com.ar";
@@ -28,7 +29,7 @@ function menu(disabled) {
     ...(!disabled.includes("pedidos") ? [["armar","cómo armar un pedido"]] : []),
     ["pedidos","cómo van tus pedidos"], ["reprocann","cuándo vence tu REPROCANN"],
     ["cupo","cuánto cupo te queda"], ["disponibilidad","qué variedades hay"],
-    ["datos","cómo actualizar tu domicilio"], ["avisos","cómo consultar tus avisos"],
+    ["datos","cómo actualizar tu domicilio"], ["avisos","cómo ver y cambiar tus comunicaciones"],
   ].filter(([topic])=>!disabled.includes(topic)).map(([,label])=>label);
   if (!choices.length) return "Contame en qué te puedo ayudar.";
   const last = choices.pop();
@@ -123,6 +124,7 @@ export function registered(text, options=defaults, previous) {
   const key=questionKey(text);
   const direct=index.get(key);
   if (direct!==undefined) return direct;
+  if (asksCommunications(key)) return "avisos";
   const familiar=familiarMeaning(text);
   if (familiar) return familiar==="stock" ? "disponibilidad" : familiar;
 

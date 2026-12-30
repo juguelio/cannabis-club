@@ -11,6 +11,8 @@ import type { Answer, MemberQuery } from "./web";
 import { visitWeek } from "./visit-server";
 import { isClubTopic } from "./rules";
 import { knowledge } from "./knowledge";
+import { communicationPreference } from "./communications-server";
+import { communicationStatus } from "./communications";
 
 export async function canConsult(memberId: string) {
   const member = await prisma.member.findUnique({
@@ -28,6 +30,10 @@ export async function memberAnswer(memberId: string, topic: MemberQuery["topic"]
   if (!(await canConsult(memberId))) throw forbidden("Para usar Coco necesitás un legajo activo y verificado.");
   if (isClubTopic(topic)) return knowledge[topic];
   if (topic === "club") return clubInfo();
+  if (topic === "avisos") {
+    const communications = await communicationPreference(memberId);
+    return { title: "Mis comunicaciones", text: communicationStatus(communications.enabled), communications };
+  }
   if (topic === "datos")
     return {
       title: "Mis datos",

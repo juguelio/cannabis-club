@@ -17,6 +17,14 @@ const catalog: CatalogData = {
 };
 
 describe("Centro de aprendizaje de COCO", () => {
+  it("acepta la respuesta de una Mac que todavía tiene los textos anteriores de avisos", () => {
+    const base = ["consultar_avisos", "cambiar_avisos", "avisos"].map(id=>({...catalog.base[0],id}));
+    const topics=libraryTopics(settings.parse({}),{...catalog,base},[]);
+    expect(topics.map(t=>t.id)).toEqual(["avisos"]);
+    expect(topics[0]).toMatchObject({member:true,editable:false,channel:"both"});
+    expect(example(topics[0],"wa")).toContain("DEJAR ASÍ");
+  });
+
   it("lista el conocimiento manual, la información del Club y las expresiones confirmadas", () => {
     const options = settings.parse({
       topics: [

@@ -39,6 +39,15 @@ BEGIN
   ASSERT NOT has_table_privilege(current_user,'coco_rele.vinculo','SELECT');
   ASSERT NOT has_table_privilege(current_user,'coco_rele.habilitados','SELECT');
   ASSERT NOT has_table_privilege(current_user,'coco_rele.exclusion','SELECT');
+  ASSERT NOT has_table_privilege(current_user,'coco_rele.pase_avisos','SELECT');
+  ASSERT NOT has_table_privilege(current_user,'public."Consent"','UPDATE');
+  ASSERT NOT has_table_privilege(current_user,'public."Consent"','INSERT');
+  ASSERT coco_rele.pase_avisos(canal,a,'consultar') IS NOT NULL;
+  ASSERT coco_rele.pase_avisos(canal,a,'desactivar') IS NOT NULL;
+  ASSERT coco_rele.pase_avisos(canal,b,'activar') IS NOT NULL;
+  ASSERT coco_rele.pase_avisos(canal,b,'salud') IS NULL;
+  ASSERT coco_rele.pase_avisos(canal,'5491100000002','activar') IS NULL;
+  ASSERT coco_rele.pase_avisos('5491188888888',a,'activar') IS NULL;
   ASSERT NOT has_function_privilege(current_user,'coco_rele.cuenta(text,text,text,text,text)','EXECUTE');
   ASSERT NOT has_table_privilege(current_user,'public."PickupRequest"','SELECT');
   ASSERT NOT has_table_privilege(current_user,'public."Strain"','SELECT');
@@ -114,6 +123,7 @@ BEGIN
   ASSERT coco_rele.por_numero('cuenta',canal,b)='propia';
   UPDATE public."Member" SET status='SUSPENDIDO' WHERE id='b';
   ASSERT coco_rele.por_numero('avisos',canal,b)='publico';
+  ASSERT coco_rele.pase_avisos(canal,b,'activar') IS NULL;
   UPDATE public."Member" SET "verificationStatus"='PENDIENTE' WHERE id='a';
   ASSERT coco_rele.disponibilidad(canal,a) IS NULL;
   ASSERT coco_rele.por_numero('cuenta',canal,a)='publico';

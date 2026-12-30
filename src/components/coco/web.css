@@ -57,6 +57,7 @@
   .cw-heading h1 { font-size:18px; }
   .cw-heading .btn { padding:6px; font-size:12px; }
   .cw-thread { height:clamp(200px,33dvh,430px); padding:12px; }
+  .cw-thread:has(.cw-preference) { height:clamp(300px,46dvh,450px); }
   .cw-message { padding:13px; }
   .cw-composer { padding:10px; }
   .cw-composer input { font-size:16px; }
@@ -73,3 +74,10 @@
 .cw-rate button.cw-try { padding:6px 10px;font-weight:600;font-size:13px; }
 .cw-rate select { min-width:0;max-width:100%;font-size:14px; }
 .cw-rate small[role=alert] {color:var(--danger)}
+
+.cw-preference {display:grid;gap:12px;margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.cw-preference > div:last-child {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cw-preference button.btn {white-space:normal;line-height:1.35;max-width:100%;min-height:42px}
+.cw-preference p svg {width:15px;height:15px;color:var(--leaf-text);margin-right:5px;vertical-align:middle}
+.cw-preference p:last-child {font-size:13px;color:var(--muted);margin-top:6px;display:flex;align-items:flex-start;gap:3px}
+.cw-preference p:last-child svg {flex:none;margin-top:2px}
