@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import {
-  ArrowRight, BookOpen, FlaskConical, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
+  ArrowLeft, ArrowRight, BookOpen, FlaskConical, Globe, Inbox as InboxIcon, MessagesSquare, Pause, PlugZap, Plus, RefreshCw,
   Search, SlidersHorizontal, Smartphone, UserRound, X,
 } from "lucide-react";
 import { cocoApi as api } from "@/lib/coco/client";
@@ -13,9 +15,13 @@ import { normalize } from "@/lib/coco/rules";
 import { Dialog } from "../dialog";
 import { useToast } from "../toast";
 import { Conversation, stamp } from "./conversation";
-import { LearningCenter } from "./learning";
 import { CocoMascot } from "./mascot";
 import { Connections, Preferences } from "./settings";
+import { Modal } from "./center-ui";
+import "./center.css";
+
+const LearningCenter=dynamic(()=>import("./center").then(m=>m.LearningCenter),{loading:()=> <p role="status">Abriendo el catálogo…</p>});
+const QualityBoard=dynamic(()=>import("./quality-board").then(m=>m.QualityBoard));
 
 type Result = { chatId?: string; feedback?:Feedback };
 export type Action = (body: Record<string, unknown>, notice?: string, onError?:(message:string)=>void) => Promise<Result | undefined>;
@@ -42,10 +48,11 @@ function ListItem({ c, active, select }: { c: Chat; active: boolean; select: () 
   </button>;
 }
 
-export function CocoInbox({ number, operator }: { number: string; operator: boolean }) {
+export function CocoInbox({ number, operator, startLearning=false }: { number: string; operator: boolean; startLearning?:boolean }) {
+  const router=useRouter();
   const [data, setData] = useState<Inbox>();
-  const [tab, setTab] = useState<string>("Chats");
-  const [section,setSection] = useState("Para mejorar");
+  const [tab, setTab] = useState<string>(startLearning&&!operator?"Centro de aprendizaje":"Chats");
+  const [section,setSection] = useState("");
   const [simulation,setSimulation] = useState("");
   const learning=tab==="Centro de aprendizaje";
   const simulator=learning && section==="Simulador";
@@ -62,8 +69,10 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const refresh = useCallback(async () => {
     const seq = ++version.current;
     const query = new URLSearchParams({ page: String(page) });
-    if (learning && section==="Conocimiento") query.set("catalog","1");
-    if (learning && !simulator) query.set("learning","1");
+    if (learning) {
+      query.set("catalog","1");
+      query.set("learning","1");
+    }
     if (simulator && simulation) query.set("chat",simulation);
     if (selected && tab === "Chats") query.set("chat", selected);
     try {
@@ -84,7 +93,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       }
       setError(errMsg(err));
     }
-  }, [selected, page, tab, learning, section, simulator, simulation]);
+  }, [selected, page, tab, learning, simulator, simulation]);
 
   useEffect(() => {
     let running = false;
@@ -131,6 +140,22 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
   const errorNote = error && <div role="alert" className="note note-danger cc-between">{error}
     <button className="btn btn-quiet btn-sm" onClick={refresh}><RefreshCw />Reintentar</button></div>;
   const internal=!operator && <Link href="/coco/consultas" className="btn btn-quiet btn-sm"><Search/>Consultas internas</Link>;
+  const goLearning=()=>{if(startLearning)setTab("Centro de aprendizaje");else router.push("/coco/aprendizaje")};
+  if(learning&&!operator)return <div className="cc">
+    <div className="kh-backbar">
+      <Link href="/coco" className="cc-link"><ArrowLeft size={16}/>Volver a COCO</Link>
+      <button type="button" className="cc-link" onClick={()=>setSection("Revisión web")}><Globe size={16}/>Revisión web</button>
+    </div>
+    {errorNote}
+    {data&&cfg?.catalog&&cfg.learning?<LearningCenter config={cfg} act={act} busy={busy} section={section} select={setSection}
+      data={data} simulation={simulation} setSimulation={setSimulation}
+      openChat={id=>{setSection("");setSelected(id);setSearch("");setFilter("Todos");setTab("Chats");}}/>:
+      <div className="panel cc-section"><h1 className="page-title">Centro de aprendizaje</h1>
+        <p role="status">{error?"El catálogo necesita la conexión con la Mac. La revisión web sigue disponible.":"Consultando el conocimiento de COCO…"}</p></div>}
+    {section==="Revisión web"&&<Modal title="Revisión web" close={()=>setSection("")} legacy>
+      <QualityBoard learning={cfg?.learning} select={cfg?.learning?(s=>setSection(s==="Conocimiento"?"Para revisar":s)):undefined}/>
+    </Modal>}
+  </div>;
   if (!data || !cfg) return <div className="cc">
     <header className="cc-top">
       <div className="cc-row">
@@ -162,7 +187,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
     </header>
     <div className="cc-bar">
       <nav aria-label="Secciones de Coco">{tabs.filter(t => !operator || (t.title !== "Configuración" && t.title !== "Centro de aprendizaje")).map(({ title, icon: Icon }) =>
-        <button key={title} onClick={() => setTab(title)} aria-current={title === tab ? "page" : undefined}>
+        <button key={title} onClick={() => title==="Centro de aprendizaje"?goLearning():setTab(title)} aria-current={title === tab ? "page" : undefined}>
           <Icon />{title}{title === "Chats" && pending > 0 && <span className="cc-count">{pending}</span>}
         </button>)}</nav>
       <button className="cc-link-state" onClick={() => setTab("Conexiones")}>
@@ -171,9 +196,7 @@ export function CocoInbox({ number, operator }: { number: string; operator: bool
       </button>
     </div>
     {errorNote}
-    {learning && !operator ? <LearningCenter {...controls} section={section} select={setSection} data={data} simulation={simulation} setSimulation={setSimulation}
-      openChat={id=>{setSelected(id);setSearch("");setFilter("Todos");setTab("Chats");}} /> :
-      tab === "Configuración" ? <Preferences {...controls} showCatalog={() => {setSection("Conocimiento");setTab("Centro de aprendizaje");}} key={JSON.stringify(cfg.options)} /> :
+    {tab === "Configuración" ? <Preferences {...controls} showCatalog={goLearning} key={JSON.stringify(cfg.options)} /> :
       tab === "Conexiones" ? <Connections {...controls} number={number} operator={operator} /> :
       <section className="cc-inbox panel" data-selected={!!chat}>
         <aside className="cc-list" aria-label="Conversaciones">

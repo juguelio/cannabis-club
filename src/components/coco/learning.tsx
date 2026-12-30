@@ -1,46 +1,15 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, FlaskConical, Languages, MessageSquareText, PencilLine, RotateCcw, Send, X } from "lucide-react";
+import { Bot, Check, ClipboardCheck, FlaskConical, Languages, MessageSquareText, PencilLine, RotateCcw, Send, X } from "lucide-react";
 import type { Inbox, Proposal } from "@/lib/coco/admin";
 import type { Controls } from "./inbox";
-import { Catalog } from "./catalog";
-import { Performance } from "./performance";
-import { QualityBoard } from "./quality-board";
 import { meanings, type Expression, type Meaning } from "@/lib/coco/language";
 
-const sections=[
-  {name:"Para mejorar",icon:ClipboardCheck},
-  {name:"Conocimiento",icon:BookOpen},
-  {name:"Vocabulario",icon:Languages},
-  {name:"Correcciones",icon:PencilLine},
-  {name:"Simulador",icon:FlaskConical},
-  {name:"Rendimiento",icon:ChartNoAxesCombined},
-];
 type Simulation = { data:Inbox; simulation:string; setSimulation:(id:string)=>void };
-type Props = Controls & Simulation & { section:string; select:(value:string)=>void; openChat:(id:string)=>void };
-export function LearningCenter(props:Props) {
-  const {section,select,config}=props;
-  const pending=config.learning?.proposals.filter(p=>p.state==="pending").length;
-  return <section className="cc-learning">
-    <nav aria-label="Centro de aprendizaje" className="cc-learning-nav">
-      {sections.map(({name,icon:Icon})=><button key={name} aria-current={section===name?"page":undefined} onClick={()=>select(name)}>
-        <Icon />{name}{name==="Correcciones" && !!pending && <span className="cc-count">{pending}</span>}
-      </button>)}
-    </nav>
-    {section==="Para mejorar" ? <QualityBoard learning={config.learning} select={select}/> :
-     section==="Conocimiento" ? <Catalog {...props} key={JSON.stringify(config.options)} /> :
-     section==="Simulador" ? <Simulator {...props} /> :
-     !config.learning ? <p role="status" className="cc-loading">Consultando el Centro de aprendizaje en la Mac…</p> :
-     section==="Vocabulario" ? <Vocabulary {...props} items={config.learning.expressions ?? []}/> :
-     section==="Correcciones" ? <Corrections {...props} items={config.learning.proposals}/> :
-       <Performance learning={config.learning} review={()=>select("Correcciones")} openChat={props.openChat} />}
-  </section>;
-}
-
 const terms: Record<Meaning,string>={stock:"Stock disponible",pedidos:"Pedidos activos",historial:"Historial de pedidos"};
 
-function Vocabulary({items,act,busy}:Controls & {items:Expression[]}) {
+export function Vocabulary({items,act,busy}:Controls & {items:Expression[]}) {
   const [filter,setFilter]=useState("");
   const matches=items.filter(x=>x.key.includes(filter.trim().toLowerCase()));
   return <div className="cc-config">
@@ -59,10 +28,10 @@ function Vocabulary({items,act,busy}:Controls & {items:Expression[]}) {
   </div>;
 }
 
-function ExpressionRow({item,act,busy}: Pick<Controls,"act"|"busy"> & {item:Expression}) {
+export function ExpressionRow({item,act,busy}: Pick<Controls,"act"|"busy"> & {item:Expression}) {
   const [decision,change]=useState("");
   const topic=item.direct ?? item.hint;
-  const status=item.blocked?"Bloqueada":item.manual?"Fijada por el equipo":item.conflict?"En desacuerdo":item.direct?"Automática":"Pide confirmación";
+  const status=item.ask?"Siempre pide aclaración":item.blocked?"Bloqueada":item.manual?"Fijada por el equipo":item.conflict?"En desacuerdo":item.direct?"Automática":"Pide confirmación";
   const save=async()=>{
     const result=await act({action:"decide",expression:item.key,version:item.revision,decision},
       decision==="reset"?"Asociación eliminada":"Vocabulario actualizado");
@@ -80,6 +49,7 @@ function ExpressionRow({item,act,busy}: Pick<Controls,"act"|"busy"> & {item:Expr
       <span className="label">Decisión para los próximos chats</span>
       <select className="input" value={decision} onChange={e=>change(e.target.value)} disabled={busy}>
         <option value="">Elegí una acción</option>
+        <option value="ask">Pedir siempre una aclaración</option>
         {Object.entries(terms).map(([key,title])=><option key={key} value={key}>Fijar en {title}</option>)}
         <option value="block">Borrar señales y bloquear esta expresión</option>
         <option value="reset">Borrar asociación y volver a aprender</option>
@@ -93,7 +63,7 @@ function ExpressionRow({item,act,busy}: Pick<Controls,"act"|"busy"> & {item:Expr
 }
 
 const date=new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",year:"numeric"});
-function Corrections({items,config,act,busy}:Controls & {items:Proposal[]}) {
+export function Corrections({items,config,act,busy}:Controls & {items:Proposal[]}) {
   const [history,showHistory]=useState(false);
   const [confirm,setConfirm]=useState("");
   const pending=items.filter(p=>p.state==="pending");
@@ -151,7 +121,7 @@ function Corrections({items,config,act,busy}:Controls & {items:Proposal[]}) {
 }
 
 const examples=["¿Qué onda el catálogo?", "¿Cómo me anoto?", "¿Qué pasa después de completar la solicitud?", "Quiero hablar con una persona"];
-function Simulator({simulation,setSimulation,data,act,busy}:Controls & Simulation) {
+export function Simulator({simulation,setSimulation,data,act,busy}:Controls & Simulation) {
   const [text,setText]=useState("");
   const chat=simulation && data.selected===simulation ? data.chats.find(c=>c.id===simulation && c.test) : undefined;
   const waiting=!!simulation && data.selected!==simulation;

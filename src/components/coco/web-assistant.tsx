@@ -49,6 +49,14 @@ const time = new Intl.DateTimeFormat("es-AR", {
   hourCycle: "h23",
   timeZone: "America/Argentina/Buenos_Aires",
 });
+// Permite reconocer el texto exacto enseñado por administración aunque no
+// pertenezca al vocabulario estadístico. Nunca se registra en los eventos.
+async function lookupKey(text:string) {
+  if(!globalThis.crypto?.subtle || text.length>260 || /[@<>]|\d(?:[ .-]*\d){5,}/.test(text))return;
+  const bytes=new TextEncoder().encode(questionKey(text));
+  const hash=await crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+}
 function orderDraft(draft: Draft, { gramos, variedad, fecha, hora }: PortalTarget) {
   return {
     ...draft,
@@ -145,11 +153,12 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     let quality: Omit<QualityAnswer, "answer"> | undefined;
     // Cada parte tiene su propia verificación de sesión, resultado y valoración.
     // La pregunta completa queda en el componente, incluso al retomar un tema.
-    const consult = (part: string, target?: string) => {
+    const consult = async (part: string, target?: string) => {
       const key = shortcut ? null : safeQuestion(part);
       const repeated = !!key && turns.slice(-4).some((t) => safeQuestion(t.question) === key);
+      const match=admin||shortcut||clarified?undefined:await lookupKey(part);
       return api<QualityAnswer>(admin ? "/api/coco/interno/calidad" : "/api/portal/coco/calidad", {
-        body: { action: "ask", expectedAccount: memberId, topic: target ?? null, question: key, repeated },
+        body: { action: "ask", expectedAccount: memberId, topic: target ?? null, question: key, repeated, match },
       });
     };
     try {

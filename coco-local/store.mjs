@@ -11,6 +11,7 @@ import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
+import { initLibrary, libraryChanges, recordLibrary, restoreLibrary } from "./library.mjs";
 import { decideExpression, interpretExpression, learn, localTopic, portalExpression, previousExpression } from "./language.mjs";
 import { MediaStore, isAudio } from "./media-store.mjs";
 
@@ -47,6 +48,7 @@ export class Store {
       UPDATE msg SET status='unknown' WHERE status='sending';
     `);
     initLearning(this);
+    initLibrary(this);
     this.media = new MediaStore(this);
     const saved = this.db.prepare("SELECT * FROM local").all();
     this.cfg = { revision: 0, options: settings.parse({}), paused: true };
@@ -247,7 +249,7 @@ export class Store {
       options: limited ? { mode: this.cfg.options.mode } : this.cfg.options,
       lastEventAt: this.cfg.lastEventAt, ...this.channel.view(actor),
     };
-    if (!limited && b.catalog === "1") config.catalog = catalog(this);
+    if (!limited && b.catalog === "1") config.catalog = {...catalog(this),changes:libraryChanges(this)};
     if (!limited && b.learning === "1") config.learning = dashboard(this);
     const modes = Array.from(this.chats.values()).filter(c => !c.test).map(c => this.mode(c));
     config.automatic = modes.filter(m => m === "auto").length;
@@ -310,7 +312,8 @@ export class Store {
       throw new Invalid("WhatsApp no confirmó el envío. Verificá el celular antes de repetirlo.");
     }
   }
-  updateOptions(options) {
+  updateOptions(options,actor,undo=false) {
+    if(actor)recordLibrary(this,options,actor,undo);
     this.cfg.options=options;
     this.save();
     // Invalida el resultado en curso sin pausar los chats ni reenviar mensajes.
@@ -348,7 +351,7 @@ export class Store {
         this.transaction(()=>{
           if (b.expression!==undefined) return decideExpression(this,b,assert);
           const options=decide(this,b,assert);
-          if (options) this.updateOptions(options);
+          if (options) this.updateOptions(options,actor);
         });
         return {value:{}};
       }
@@ -375,10 +378,10 @@ export class Store {
       } else if (["configure","pause"].includes(b.action)) {
         assert(b.revision === this.cfg.revision);
         if (b.action === "configure") {
-          const o = settings.safeParse(b.options);
-          assert(o.success, "Revisá el horario y los datos de las respuestas.");
+          const o = settings.safeParse(b.restore ? restoreLibrary(this,b.restore,assert) : b.options);
+          assert(o.success, o.error?.issues[0]?.code==="custom" ? o.error.issues[0].message : "Revisá el horario y los datos de las respuestas.");
           assert(o.data.mode === "draft", "Actualizá la página. El automático se habilita por chat.");
-          this.transaction(()=>this.updateOptions(o.data));
+          this.transaction(()=>this.updateOptions(o.data,actor,!!b.restore));
         } else {
           assert(b.paused === true, "Elegí el chat que querés activar.");
           this.pause();
@@ -469,7 +472,9 @@ export class Store {
     if (!c) return;
     const review = !!c.review;
     const mode = review ? "draft" : this.mode(c);
-    const options = { ...this.cfg.options, mode };
+    const settingsNow=this.cfg.options;
+    const webOnly=Object.keys(settingsNow.channels||{}).filter(key=>settingsNow.channels[key]==="web");
+    const options = { ...settingsNow, mode, disabled:[...settingsNow.disabled,...webOnly] };
     const rev = c.revision;
     const defer = reason => {
       if (!c.ownerId) c.handoff = reason;
@@ -533,7 +538,7 @@ export class Store {
         const answers=[];
         for (const {topic,part} of pair) {
           if (!active()) return;
-          if (isClubTopic(topic)) answers.push(knowledge[topic].text);
+          if (isClubTopic(topic)) answers.push(options.clubAnswers?.[topic]||knowledge[topic].text);
           else {
             if (handoff(part,options,topic)) return {answer:declined,category:"reservada"};
             const result=topic==="disponibilidad" ? await availability() : (await replyFor(this,c,part,history))?.text;
@@ -547,7 +552,7 @@ export class Store {
       }
       const topics = [...options.topics,...publicTopics.map(t=>({...t,answer:options.answers?.[t.id] || t.answer,variants:formsFor(t.id,options).slice(1)}))];
       const exact = typeof route === "number" ? options.topics[route] : route && topics.find(t=>t.id===route);
-      const off = t => t.enabled===false || disabled(t.id);
+      const off = t => t.draft || t.channel==="web" || t.enabled===false || disabled(t.id);
       if (intent==="aclarar_pedido" && (!restricted || restricted==="Consulta reservada")) {
         if (disabled("pedidos")) return {answer:declined,category:"pedidos"};
         return {answer:orderClarification,category:"tema",topic:intent};
@@ -557,9 +562,12 @@ export class Store {
       // Solo estos textos fijos pueden explicar importes y requisitos generales.
       // Ni el modelo ni las respuestas libres reciben esa excepción.
       if (isClubTopic(intent) && (!restricted || restricted==="Consulta reservada")) {
-        return {answer:knowledge[intent].text,category:intent,topic:intent};
+        return {answer:options.clubAnswers?.[intent]||knowledge[intent].text,category:intent,topic:intent};
       }
       if (exact && off(exact)) return {answer:declined,category:categoryOf(exact)};
+      if (exact?.membersOnly && await resolve(this,c,"cuenta").catch(()=>null)!=="propia") {
+        return {answer:"Para ver esta información, escribime desde el número que registraste en el Club.",category:"reservada"};
+      }
       const prev=previousOffer(this,c);
       const visitActive=()=>active() && eligible() && !disabled("turnos") && !c.ownerId && !c.handoff;
       if (!restricted && !exact && (intent==="turnos" || (!intent && visitContinuation(last.body,prev)))) {
@@ -599,12 +607,12 @@ export class Store {
         if (!this.online) return fallback(unavailable,"temporal");
         // Se mantienen las preguntas inactivas para reconocer variantes, sin ofrecer
         // su respuesta como material de redacción ni habilitar el envío.
-        const choices = topics.map(t=>off(t) ? {...t,answer:""} : t);
+        const choices = topics.map(t=>off(t)||t.membersOnly ? {...t,answer:""} : t);
         const result = await respond({...options,topics:choices,query,context:history.context});
         draft = result?.draft;
         match = topics[result?.topic];
       }
-      if (match && off(match)) return {answer:declined,category:categoryOf(match)};
+      if (match && (off(match)||(!exact&&match.membersOnly))) return {answer:declined,category:categoryOf(match)};
       const answer = match?.answer || (mode==="draft" ? draft : null);
       if (!answer) return fallback(unknown,"desconocida");
       if (handoff(answer,options,null,true)==="Consulta reservada") return {answer:declined,category:"reservada"};

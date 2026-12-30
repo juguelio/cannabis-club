@@ -22,6 +22,7 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("ask"),
     question: normalized.nullable(),
+    match: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     topic: z.string().max(24).nullable(),
     repeated: z.boolean(),
   }),
@@ -94,8 +95,12 @@ export async function qualityRequest(req: Request, scope: Scope) {
       ? await prisma.cocoWebRule.findUnique({ where: { scope_question: { scope, question } } }).catch(() => null)
       : null;
     const key = scope === "SOCIO" && !rule && question && input.topic === null ? expressionKey(question) : undefined;
-    const learned = key ? await sharedExpression(key) : undefined;
-    const topic = rule?.state === "approved" && allowed(scope, rule.topic) ? rule.topic : input.topic ?? learned?.direct ?? null;
+    const chosen = rule?.state === "approved" && allowed(scope, rule.topic) ? rule.topic : input.topic;
+    const learned = scope==="SOCIO" && (key || input.match || chosen) ? await sharedExpression(key,undefined,{
+      match:rule?.state==="approved"?undefined:input.match, topic:chosen,
+    }) : undefined;
+    const lesson=learned?.lesson;
+    const topic = lesson?.topic ?? (lesson?.reply ? null : chosen ?? learned?.direct ?? null);
     const ticket = randomUUID();
     async function record(outcome: string) {
       return prisma.cocoWebEvent
@@ -114,11 +119,13 @@ export async function qualityRequest(req: Request, scope: Scope) {
         .then(() => ticket)
         .catch(() => undefined);
     }
-    const clarify = !!key && !topic && !learned?.blocked;
+    if (lesson?.paused) return privateJson({answer:{title:"Tema en pausa",text:"Esta consulta está en pausa. Podés pedir ayuda al equipo del Club."}});
+    const clarify = !!key && !topic && !lesson?.reply && !learned?.blocked;
     const suggestion = clarify ? learned?.hint : question ? suggest(question, scope) : null;
     let answer: Answer;
     try {
-      if (topic === null) {
+      if(lesson?.reply) answer=lesson.reply;
+      else if (topic === null) {
         answer = {
           title: "¿Qué querés consultar?",
           text: clarify ? (learned?.hint ? hintQuestion(learned.hint) : meaningQuestion)
@@ -135,11 +142,11 @@ export async function qualityRequest(req: Request, scope: Scope) {
     const response: QualityAnswer = {
       answer,
       topic: topic ?? undefined,
-      ticket: await record(topic ? "answer" : "miss"),
-      unknown: !topic,
+      ticket: await record(topic || lesson?.reply ? "answer" : "miss"),
+      unknown: !topic && !lesson?.reply,
       clarify,
       interpreted: !!learned?.direct,
-      suggestion: topic ? undefined : (suggestion ?? undefined),
+      suggestion: topic || lesson?.reply ? undefined : (suggestion ?? undefined),
     };
     return privateJson(response);
   } catch (error) {

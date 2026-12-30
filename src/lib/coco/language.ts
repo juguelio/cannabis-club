@@ -11,6 +11,7 @@ export const isMeaning = (value: unknown): value is Meaning =>
 export type Interpretation = { direct?: Meaning; hint?: Meaning; blocked?: boolean; conflict?: boolean };
 export type Expression = Interpretation & {
   key: string;
+  ask?: boolean;
   revision: number;
   manual?: Meaning;
   votes: Partial<Record<Meaning, number>>;
