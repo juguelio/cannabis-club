@@ -44,6 +44,11 @@ export class Accounts {
   async communications(line,sender,command,active) {
     if (!this.db || !active()) return;
     this.refresh?.();
+    const {rows:[bridge]}=await this.db.query(
+      "SELECT has_function_privilege(current_user,to_regprocedure('coco_rele.pase_avisos(text,text,text)'), 'EXECUTE') AS disponible"
+    );
+    if(!bridge?.disponible)return "portal";
+    if(!active())return;
     const op=command.action==="consultar"?"consultar":command.enabled?"activar":"desactivar";
     const {rows}=await this.db.query("SELECT coco_rele.pase_avisos($1,$2,$3) AS token",[line,sender,op]);
     const token=rows[0]?.token;

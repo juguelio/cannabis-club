@@ -348,6 +348,29 @@ test("comunicaciones requiere la decisión escrita del mismo chat y comprueba el
   assert.deepEqual(changes,[false,true]);
 });
 
+test("sin pases de comunicaciones, se lee la preferencia actual y se confirma en el portal",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID()};
+  const accounts=new Accounts();
+  accounts.db={query:async(sql,args)=>{
+    if(sql.includes("has_function_privilege"))return {rows:[{disponible:false}]};
+    assert.match(sql,/por_numero/);
+    assert.deepEqual(args,["avisos",line,peer.split("@")[0]]);
+    return {rows:[{resultado:"avisos_si"}]};
+  }};
+  store.accounts=accounts;
+  incoming("Cómo cambio mi preferencia de comunicaciones");
+  await store.generate();
+  assert.match(sent[0],/Tenés activadas/);
+  assert.ok(sent[0].endsWith(portal+"avisos"));
+  assert.doesNotMatch(sent[0],/DESACTIVAR|OPERADOR/);
+  assert.equal(c.communications,undefined);
+});
+
 test("comunicaciones distingue voz, borradores y una entrega fallida de una confirmación escrita",async t=>{
   const {store,incoming}=fixture();
   t.after(()=>store.db.close());

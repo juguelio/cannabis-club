@@ -52,9 +52,9 @@ export async function communicationReply(store, c, prev, choice, active, auto, v
   if (c.test || !store.channel.real) return packet(privateHelp);
   if (choice === "keep") return packet("Dejamos tu preferencia como está. " + alwaysSent);
   const interactive = auto && !!store.accounts?.communications && active();
-  if (!interactive) {
-    // En borradores, nunca dar a entender que una respuesta del contacto hará
-    // una escritura automática. El enlace abre el panel de su propia cuenta.
+  async function portal() {
+    // Este camino solo consulta el padrón. La persona confirma en su propia
+    // sesión web cuando la conversación es manual o no hay pases disponibles.
     const value = await resolve(store, c, "avisos").catch(() => null);
     if (!["avisos_si", "avisos_no"].includes(value)) return packet(privateHelp);
     return packet(
@@ -65,6 +65,7 @@ export async function communicationReply(store, c, prev, choice, active, auto, v
         link,
     );
   }
+  if (!interactive) return portal();
   const writing = choice === "enable" || choice === "disable";
   if (writing && !valid(prev)) return packet(expired);
   const enabled = choice === "enable";
@@ -79,6 +80,7 @@ export async function communicationReply(store, c, prev, choice, active, auto, v
       active,
     );
     if (result === "publico") return packet(privateHelp);
+    if (result === "portal") return portal();
     if (result === "vencido") return packet(expired);
     if (!valid(result)) throw Error("Respuesta incompleta");
     if (confirm) {
@@ -89,6 +91,7 @@ export async function communicationReply(store, c, prev, choice, active, auto, v
     const prefix = writing && voice ? "Para confirmar, necesito que me respondas por escrito.\n\n" : "";
     return packet(prefix + prompt, { enabled: result.enabled, offer: result.offer, expires: result.expires });
   } catch {
+    if (!confirm && active()) return portal();
     return packet(
       (confirm ? "No pude comprobar si se guardó el cambio." : "No pude consultar tu preferencia.") +
         " Revisá Mis comunicaciones en el portal o escribime MIS AVISOS de nuevo.\n" +
