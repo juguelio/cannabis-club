@@ -102,12 +102,13 @@ export async function resolve(store, c, action, active) {
   return store.accounts.run(action, c.line, match[1]);
 }
 
-export async function replyFor(store, c, message, history) {
+export async function replyFor(store, c, message, history, learnedTopic) {
   const clean = normalize(message);
   if (/^(mi cuenta|mis avisos|desvincular)\b.*\b(otr[oa]|ajena|de)\b/.test(clean)) {
     return {text:"Solo puedo ayudarte con tu propia cuenta. ¿Qué necesitás consultar?"};
   }
-  const topic = topicFor(message,history.topic,store.cfg.options) || command(message);
+  const topic = learnedTopic==="historial" || learnedTopic==="pedidos"
+    ? learnedTopic : topicFor(message,history.topic,store.cfg.options) || command(message);
   if (topic === "orientacion") return {text:welcome,topic};
   if (topic === "tema") return {text:"¿Me contás un poco más? Así sé qué querés consultar.",topic};
   if (topic === "gracias") return {text:"¡De nada! Si necesitás algo más, acá estoy.",topic};

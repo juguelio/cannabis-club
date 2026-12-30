@@ -1,5 +1,6 @@
 import { isClubTopic, normalize, questionIndex, questionKey } from "../src/lib/coco/rules.ts";
 import { clubIntent } from "../src/lib/coco/knowledge.ts";
+import { familiarMeaning } from "../src/lib/coco/language.ts";
 import { asksOrderHistory, memberHome, memberIntent, orderAction, orderChoice, orderFollowUp, questionPair, requestedGrams, unclearOrder } from "../src/lib/coco/portal.ts";
 
 const origin = "https://republicacannabis.com.ar";
@@ -40,7 +41,7 @@ const memberIntro = /^(?:si )?(?:(?:yo )?(?:ya )?soy soci[oa](?: del club)? )?(?
 const ask = /^(?:(?:me (?:decis|contas|dirias|mostras)|(?:me )?podes (?:decir|decirme|contar|ver|mostrar|revisar)|(?:quiero|quisiera|necesito|puedo|podria) (?:saber|consultar|ver|revisar)|consulta(?:r)?|ver) )?(?:si )?/;
 const order = /\bpedidos?\b/;
 const permit = /\b(?:reprocan+|repro)\b/;
-const privateTopics = new Set(["reprocann","pedidos","datos","aclarar","disponibilidad",...Object.keys(linkReplies)]);
+const privateTopics = new Set(["reprocann","pedidos","datos","aclarar","disponibilidad","lenguaje",...Object.keys(linkReplies)]);
 export const isPrivate = topic => privateTopics.has(topic) || isClubTopic(topic);
 
 // En el chat solo se ofrece navegación. Ante nombres, terceros u otras
@@ -122,6 +123,8 @@ export function registered(text, options=defaults, previous) {
   const key=questionKey(text);
   const direct=index.get(key);
   if (direct!==undefined) return direct;
+  const familiar=familiarMeaning(text);
+  if (familiar) return familiar==="stock" ? "disponibilidad" : familiar;
 
   // La presentación nunca acredita identidad. Para revelar disponibilidad
   // debe coincidir la pregunta completa con una variante configurada.

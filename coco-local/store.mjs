@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { settings, formsFor, handoff, isClubTopic, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
-import { orderClarification } from "../src/lib/coco/portal.ts";
+import { contextLifetime, orderClarification } from "../src/lib/coco/portal.ts";
 import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
 import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.mjs";
 import { pairedQueries, portalLink, registered, topicFor } from "./dialogo.mjs";
@@ -11,6 +11,7 @@ import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
+import { decideExpression, interpretExpression, learn, localTopic, portalExpression, previousExpression } from "./language.mjs";
 import { MediaStore, isAudio } from "./media-store.mjs";
 
 import { catalog, categoryOf, register, privateCatalog, declined, unknown, attachment, unavailable, repeated } from "./catalog.mjs";
@@ -206,6 +207,7 @@ export class Store {
     }
     c.target = event.target;
     c.draft = null;
+    delete c.draftLanguage;
     c.due = 0;
     c.review = false;
     const topic = event.media ? null : topicFor(event.body,null,o);
@@ -255,6 +257,7 @@ export class Store {
     const rows = this.db.prepare("SELECT * FROM msg WHERE chat=? AND seq<? ORDER BY seq DESC LIMIT 61").all(b.chat || "",offset);
     const messages = rows.slice(0,60).reverse().map(m => {
       const d = this.open(m.data,m.id);
+      delete d.expression;
       const reviewable=!this.chats.get(b.chat)?.test && ["sent","delivered","read"].includes(m.status) &&
         (d.source==="coco" || (d.source==="admin" && !!d.draftId));
       return { ...d, id: m.id, status: m.status, at: iso(d.time),reviewable,
@@ -278,20 +281,29 @@ export class Store {
     });
     return { config, messages, chats, selected:b.chat, older:rows.length>60, more:this.chats.size>count };
   }
-  async send(c, body, author, source, id, topic, category, firstTopic) {
+  async send(c, body, author, source, id, topic, category, firstTopic, expression) {
     if (source==="coco") assert(this.mode(c)==="auto" && !c.review && !c.ownerId && !c.handoff && c.due);
     assert(this.canSend(c), "La línea no está disponible para este chat.");
     assert(!this.db.prepare("SELECT 1 FROM msg WHERE id=?").get(id), "El envío ya se registró.");
     const draftId=source==="admin" && c.draft && !c.test ? c.draftId : undefined;
     const unchanged=body===c.draft;
+    const approved=draftId && unchanged && c.draftLanguage?.id===draftId ? c.draftLanguage : undefined;
+    if (approved) {
+      expression=approved.expression;
+      topic=approved.topic;
+    }
+    delete c.draftLanguage;
     c.due = 0; c.draft = null; c.review = false; c.unread = 0;
-    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic, firstTopic, draftId,
+    this.transaction(() => this.record(c, { time:Date.now(), source, author, body, topic, firstTopic, expression, draftId,
       category:category ? safeTopic(category) : undefined }, c.test ? "test" : "sending", null, id));
     if (c.test) return;
     try {
       const provider = await this.channel.send(c.target,body,c.line);
       this.db.prepare("UPDATE msg SET remote=?, status='sent' WHERE id=?").run(this.hash(c.line + "/" + provider),id);
       if (draftId) this.measure(()=>draftSent(this,draftId,unchanged));
+      if (approved?.correction && Date.now()-approved.at<=contextLifetime) {
+        this.measure(()=>learn(this,approved.correction.key,"wa/"+c.id,approved.correction.meaning,approved.at));
+      }
     } catch {
       this.db.prepare("UPDATE msg SET status='unknown' WHERE id=?").run(id);
       if (c.last === id) { c.failed=true; c.handoff="Verificar envío"; c.unread++; this.save(c); }
@@ -310,6 +322,7 @@ export class Store {
   }
   async execute(id, b, actor) {
     try {
+      if (b.action==="vocabulary") return {value:portalExpression(this,b,actor,assert)};
       assert(actor.role === "ADMIN" || (actor.role === "OPERADOR" && allowed.has(b.action)), "No tenés acceso a esta operación.");
       if (b.action==="media") {
         const value=this.media.get(b);
@@ -333,6 +346,7 @@ export class Store {
       }
       if (b.action==="decide") {
         this.transaction(()=>{
+          if (b.expression!==undefined) return decideExpression(this,b,assert);
           const options=decide(this,b,assert);
           if (options) this.updateOptions(options);
         });
@@ -486,13 +500,31 @@ export class Store {
         const answer = valid ? resumenNombresDisponibles(names) + "\n" + portalLink("stock") : privateCatalog;
         return answer.length<=4000 ? answer : privateCatalog;
       };
-      if (route === "disponibilidad") {
+      const canLearn=!last.voice && (!restricted || restricted==="Consulta reservada");
+      const correction=canLearn && previousExpression(this,c,last.body);
+      if (route === "disponibilidad" && !correction) {
         if (disabled(route)) return {answer:declined,category:route};
         return {answer:await availability(),category:route,topic:route};
       }
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
       const intent = history.topic==="armar" && pickupFollowUp(last.body) ? "armar" : topicFor(last.body,history.topic,options);
+      const matchExpression=route===undefined && !intent && !restricted && !last.voice && interpretExpression(this,last.body);
+      if (matchExpression?.answer && !correction) {
+        if (matchExpression.expression.hint && disabled(localTopic(matchExpression.expression.hint))) return {answer:declined,category:"tema"};
+        return matchExpression;
+      }
+      const learned=correction?.meaning || matchExpression?.direct;
+      if (learned && typeof route!=="number") {
+        const topic=localTopic(learned);
+        if (disabled(topic)) return {answer:declined,category:topic};
+        // Solo cambia la intención. El acceso se resuelve de nuevo por el
+        // número actual, con las mismas validaciones que la consulta directa.
+        const answer=topic==="disponibilidad" ? await availability() :
+          (await replyFor(this,c,last.body,history,topic))?.text;
+        if (!answer) return {answer:unavailable,category:"temporal"};
+        return {answer,category:topic,topic,correction,expression:matchExpression?.expression};
+      }
       const pair = typeof route!=="number" && (!restricted || restricted==="Consulta reservada") &&
         pairedQueries(last.body,history.topic,options);
       if (pair) {
@@ -590,12 +622,18 @@ export class Store {
       if (mode === "draft") {
         c.draft = response.answer;
         c.draftId=randomUUID();
+        c.draftLanguage=!c.test && (response.expression || response.correction) ? {
+          id:c.draftId,expression:response.expression,correction:response.correction,topic:response.topic,at:last.time,
+        } : undefined;
         this.measure(()=>observation(this,c,c.draftId,"draft",response.category,metricText,elapsed,response.answer));
         return defer(c.handoff || "Borrador para revisar");
       }
       const ref=randomUUID();
       const enabledAt=c.enabledAt;
-      await this.send(c,response.answer,options.name,"coco",ref,response.topic,response.category,response.firstTopic);
+      await this.send(c,response.answer,options.name,"coco",ref,response.topic,response.category,response.firstTopic,response.expression);
+      if (response.correction && !c.test && !last.voice && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto") {
+        this.measure(()=>learn(this,response.correction.key,"wa/"+c.id,response.correction.meaning,last.time));
+      }
       if(c.last===ref && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto" && (response.visit || c.visit)){
         c.visit=response.visit ? {...response.visit,id:ref,device:c.device,enabledAt}:undefined;
         this.save(c);

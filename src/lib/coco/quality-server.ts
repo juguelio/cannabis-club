@@ -9,6 +9,9 @@ import { canConsult, memberAnswer } from "./member";
 import { internalAnswer } from "./internal";
 import { adminTopics, memberTopics, type Answer } from "./web";
 import { allowed, safeQuestion, suggest, type Scope, type QualityAnswer } from "./quality";
+import { expressionKey, hintQuestion, isMeaning, meaningQuestion } from "./language";
+import { sharedExpression } from "./language-server";
+import { contextLifetime } from "./portal";
 
 export const normalized = z
   .string()
@@ -66,11 +69,20 @@ export async function qualityRequest(req: Request, scope: Scope) {
     const input = request.parse(rest);
     if (input.action === "rate") {
       if (input.wanted !== undefined && (input.vote !== "bad" || !allowed(scope, input.wanted))) throw invalid();
-      const changed = await prisma.cocoWebEvent.updateMany({
+      const [changed] = await prisma.cocoWebEvent.updateManyAndReturn({
         where: { id: eventId(input.ticket, session.id, scope), scope, outcome: { not: "error" } },
         data: { vote: input.vote, wanted: input.wanted ?? null },
+        select: { question: true, topic: true, revision: true, createdAt: true },
       });
-      if (!changed.count) throw notFound("No encontramos esa respuesta.");
+      if (!changed) throw notFound("No encontramos esa respuesta.");
+      if (scope === "SOCIO" && !changed.revision && changed.question && Date.now() - changed.createdAt.getTime() <= contextLifetime &&
+          (!changed.topic || isMeaning(changed.topic))) {
+        const key = expressionKey(changed.question);
+        if (key) await sharedExpression(key, {
+          member: session.memberId!, meaning: isMeaning(input.wanted) ? input.wanted : null,
+          at: changed.createdAt.getTime(),
+        });
+      }
       return privateJson({ ok: true });
     }
 
@@ -81,7 +93,9 @@ export async function qualityRequest(req: Request, scope: Scope) {
     const rule = question
       ? await prisma.cocoWebRule.findUnique({ where: { scope_question: { scope, question } } }).catch(() => null)
       : null;
-    const topic = rule?.state === "approved" && allowed(scope, rule.topic) ? rule.topic : input.topic;
+    const key = scope === "SOCIO" && !rule && question && input.topic === null ? expressionKey(question) : undefined;
+    const learned = key ? await sharedExpression(key) : undefined;
+    const topic = rule?.state === "approved" && allowed(scope, rule.topic) ? rule.topic : input.topic ?? learned?.direct ?? null;
     const ticket = randomUUID();
     async function record(outcome: string) {
       return prisma.cocoWebEvent
@@ -100,13 +114,15 @@ export async function qualityRequest(req: Request, scope: Scope) {
         .then(() => ticket)
         .catch(() => undefined);
     }
-    const suggestion = question ? suggest(question, scope) : null;
+    const clarify = !!key && !topic && !learned?.blocked;
+    const suggestion = clarify ? learned?.hint : question ? suggest(question, scope) : null;
     let answer: Answer;
     try {
       if (topic === null) {
         answer = {
           title: "¿Qué querés consultar?",
-          text: suggestion
+          text: clarify ? (learned?.hint ? hintQuestion(learned.hint) : meaningQuestion)
+            : suggestion
             ? "No estoy seguro de haber entendido. Podés probar con esta opción o elegir otro tema."
             : "Todavía no reconozco esa pregunta. Elegí el tema que más se acerque o escribilo de otra forma.",
         };
@@ -121,6 +137,8 @@ export async function qualityRequest(req: Request, scope: Scope) {
       topic: topic ?? undefined,
       ticket: await record(topic ? "answer" : "miss"),
       unknown: !topic,
+      clarify,
+      interpreted: !!learned?.direct,
       suggestion: topic ? undefined : (suggestion ?? undefined),
     };
     return privateJson(response);

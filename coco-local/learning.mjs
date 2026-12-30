@@ -4,6 +4,7 @@ import { safeQuestion } from "./catalog.mjs";
 import { publicTopics } from "./socios.mjs";
 import { topicFor } from "./dialogo.mjs";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
+import { initExpressions, expireExpressions } from "./language.mjs";
 
 export const labels = {
   saludo:"Saludo", cuenta:"Opciones de cuenta", pedidos:"Pedidos", historial:"Historial de pedidos", datos:"Mis datos", avisos:"Avisos",
@@ -24,6 +25,7 @@ const sent = new Set(["sent","delivered","read"]);
 const targetId = (s,id)=>s.hash("aprendizaje/"+id);
 const week = 7*86400000;
 export function initLearning(store) {
+  initExpressions(store);
   store.db.exec(`
     CREATE TABLE IF NOT EXISTS observation(id TEXT PRIMARY KEY, at INTEGER NOT NULL, data BLOB NOT NULL);
     CREATE INDEX IF NOT EXISTS observation_date ON observation(at);
@@ -202,6 +204,7 @@ export function decide(s,b,assert) {
 }
 
 export function expireLearning(s,now) {
+  expireExpressions(s,now);
   s.db.prepare("DELETE FROM observation WHERE at<?").run(now-13*week);
   s.db.prepare("DELETE FROM weekly WHERE start<?").run(now-13*week);
   for (const p of proposals(s)) {

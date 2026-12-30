@@ -10,6 +10,7 @@ import { eventFor,observe,proposals,since } from "../learning.mjs";
 import { dashboard,weekly,monday } from "../weekly.mjs";
 import { registered } from "../dialogo.mjs";
 import { declined, unknown } from "../catalog.mjs";
+import { expireExpressions, expressions, interpretExpression } from "../language.mjs";
 
 const admin={role:"ADMIN",id:"a",name:"Admin de prueba"};
 const op={role:"OPERADOR",id:"b",name:"Equipo de prueba"};
@@ -36,6 +37,149 @@ function fixture(s=new Store(":memory:",key()),mode="auto"){
   const decide=(id,decision="approve",actor=admin,revision=s.cfg.revision)=>call("decide",{proposalId:id,decision,revision},actor);
   return {s,c,call,ask,vote,decide,out,receive};
 }
+
+test("las aclaraciones de chats distintos enseñan expresiones y siempre consultan la cuenta actual",async t=>{
+  const {s,receive,call}=fixture();
+  t.after(()=>s.db.close());
+  const sent=[],lookups=[];
+  s.online=false;
+  s.channel.send=async(to,body)=>{sent.push({to,body});return randomUUID();};
+  s.accounts={run:async(action,_,sender)=>{
+    lookups.push([action,sender]);
+    if(action==="pedidos")return {confirmados:0,pendientes:1};
+    return sender.endsWith("1")?["Ejemplo Uno"]:sender.endsWith("2")?["Ejemplo Dos"]:null;
+  }};
+  const ask=async(n,text)=>{
+    const from="549110000000"+n+"@s.whatsapp.net";
+    const extra={peer:from,target:from};
+    const chat=s.chats.get(s.hash(line+"/"+from));
+    if(!chat)s.selectMode(s.chats.get(receive("Hola",extra)),"auto");
+    const before=sent.length;
+    receive(text,extra);
+    await s.generate();
+    assert.equal(sent.length,before+1,text);
+    assert.equal(sent.at(-1).to,from);
+    return sent.at(-1).body;
+  };
+  assert.match(await ask(1,"¿Me pasás la cartelera?"),/stock disponible.*pedidos activos.*historial/);
+  assert.deepEqual(lookups,[]);
+  assert.match(await ask(1,"Me refiero al stock"),/Ejemplo Uno/);
+  assert.deepEqual(expressions(s)[0].votes,{stock:1});
+  assert.match(await ask(1,"La cartelera de hoy"),/Te referís al stock/);
+  await ask(1,"Sí");
+  assert.deepEqual(expressions(s)[0].votes,{stock:1});
+  assert.match(await ask(2,"Che, ¿qué tienen en cartelera hoy?"),/Te referís al stock/);
+  assert.match(await ask(2,"Sí"),/Ejemplo Dos/);
+  assert.equal(expressions(s)[0].direct,"stock");
+  assert.match(await ask(3,"¿Qué onda la cartelera del club?"),/tema=stock$/);
+  assert.doesNotMatch(sent.at(-1).body,/Ejemplo/);
+  assert.deepEqual(lookups.at(-1),["disponibilidad","5491100000003"]);
+  assert.match(await ask(3,"No, me refiero a mis pedidos"),/pedido activo/);
+  assert.equal(expressions(s)[0].conflict,true);
+  assert.match(await ask(4,"Cartelera"),/stock disponible.*pedidos activos.*historial/);
+  const [item]=dashboard(s).expressions;
+  assert.doesNotMatch(JSON.stringify(item),/54911|Ejemplo|chat|source|signals|tag|Ficticio/);
+  const decide=(decision,version=item.revision,actor=admin)=>call("decide",{expression:item.key,version,decision},actor);
+  assert.ok((await decide("pedidos",item.revision,op)).error);
+  assert.ok((await decide("armar")).error);
+  assert.ok((await decide("pedidos")).value);
+  assert.ok((await decide("stock")).error);
+  assert.match(await ask(4,"La cartelera"),/pedido activo/);
+  s.cfg.options.disabled=["pedidos"];
+  const count=lookups.length;
+  assert.equal(await ask(5,"Cartelera"),declined);
+  assert.equal(lookups.length,count);
+  assert.ok((await decide("block",expressions(s)[0].revision)).value);
+  assert.equal(interpretExpression(s,"la cartelera"),undefined);
+  assert.ok((await decide("reset",expressions(s)[0].revision)).value);
+  assert.equal(expressions(s).length,0);
+});
+
+test("el vocabulario del portal y WhatsApp es común, se conserva al reiniciar y no acepta comandos de clientes",async t=>{
+  const dir=mkdtempSync(join(tmpdir(),"coco-exp-"));
+  const secret=key(), file=join(dir,"prueba.sqlite");
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const a=fixture(new Store(file,secret));
+  const web={role:"OPERADOR",id:"coco-vocabulario"};
+  const signal={origin:"a".repeat(64),meaning:"pedidos",at:Date.now()};
+  const body={key:"mi paquetito",signal};
+  for (const who of [admin,op]) assert.ok((await a.call("vocabulary",body,who)).error);
+  for (const key of ["mi pedido para Ana","12345678","mi historial medico","pasame la cartelera","constructor"])
+    assert.ok((await a.call("vocabulary",{key,signal},web)).error);
+  assert.ok((await a.call("vocabulary",{...body,signal:{...signal,meaning:"armar"}},web)).error);
+  assert.deepEqual((await a.call("vocabulary",body,web)).value.hint,"pedidos");
+  const other={...signal,meaning:null,at:signal.at+10};
+  assert.equal((await a.call("vocabulary",{...body,signal:other},web)).value.hint,"pedidos");
+  assert.equal((await a.call("vocabulary",{...body,signal:{...signal,meaning:null}},web)).value.hint,undefined);
+  assert.equal((await a.call("vocabulary",body,web)).value.hint,"pedidos");
+  a.s.db.close();
+  const b=fixture(new Store(file,secret));
+  t.after(()=>b.s.db.close());
+  b.s.accounts={run:async()=>({confirmados:1,pendientes:0})};
+  await b.ask("¿Cómo viene mi paquetito?");
+  assert.match(b.out.at(-1),/estado de tus pedidos activos/);
+  await b.ask("mi pedido");
+  const result=await b.call("vocabulary",{key:body.key},web);
+  assert.equal(result.value.direct,"pedidos");
+  assert.doesNotMatch(JSON.stringify(result.value),/54911|paquetito|count|votes|origin/);
+  expireExpressions(b.s,Date.now()+61*86400000);
+  assert.deepEqual(expressions(b.s),[]);
+});
+
+test("los borradores enseñan solo si el equipo envió intactas la pregunta y la respuesta",async t=>{
+  const {s,c,call,receive}=fixture(undefined,"off");
+  t.after(()=>s.db.close());
+  s.accounts={run:async()=>["Prueba"]};
+  assert.ok((await call("take")).value);
+  async function draft(body) {
+    receive(body);
+    assert.ok((await call("suggest")).value);
+    await s.generate();
+    assert.ok(c.draft);
+  }
+  async function send(body=c.draft) {
+    assert.ok((await call("send",{requestId:randomUUID(),body})).value);
+  }
+  await draft("Pasame la cartelera");
+  await send("Otra cosa");
+  await draft("Stock");
+  await send();
+  assert.deepEqual(expressions(s),[]);
+  await draft("Pasame la cartelera");
+  await send();
+  await draft("El stock");
+  await send("Listo");
+  assert.deepEqual(expressions(s),[]);
+  await draft("Pasame la cartelera");
+  await send();
+  await draft("Me refiero al stock");
+  assert.match(c.draft,/Prueba/);
+  assert.deepEqual(expressions(s),[]);
+  await send();
+  assert.equal(expressions(s)[0].hint,"stock");
+  assert.equal(s.mode(c),"off");
+});
+
+test("no aprende de cambios de tema, envíos fallidos, aclaraciones viejas ni simulaciones",async t=>{
+  const {s,c,ask,call}=fixture();
+  t.after(()=>s.db.close());
+  const now=Date.now;
+  s.accounts={run:async()=>["A"]};
+  await ask("¿La cartelera?");
+  await ask("Gracias");
+  await ask("Stock");
+  await ask("¿La cartelera?");
+  s.db.prepare("UPDATE msg SET status='failed' WHERE id=?").run(c.last);
+  await ask("Stock");
+  await ask("¿La cartelera?");
+  t.mock.method(Date,"now",()=>now()+16*60000);
+  await ask("Stock");
+  const {chatId}=(await call("simulate",{body:"¿La cartelera?",simulator:true,chatId:undefined})).value;
+  await s.generate();
+  await call("simulate",{body:"stock",chatId});
+  await s.generate();
+  assert.deepEqual(expressions(s),[]);
+});
 
 test("la propuesta se separa del chat y solo una aprobación vigente modifica el catálogo",async()=>{
   const {s,c,ask,call,decide,vote,out}=fixture();

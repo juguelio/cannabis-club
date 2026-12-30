@@ -1,6 +1,27 @@
 import { test, expect } from "../fixtures";
 import { estadoPath } from "../env";
 
+test("el socio puede aclarar una expresión y consultar su cuenta sin salir del chat", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal/coco");
+  const ask = async (text: string, expected: string) => {
+    const input = page.getByLabel("Pregunta para Coco");
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(page.getByRole("log").locator(".cw-turn").last()).toContainText(expected);
+  };
+  await ask("Qué onda mi paquetito", "stock disponible, tus pedidos activos o el historial");
+  const feedback = page.waitForResponse((r) =>
+    r.url().endsWith("/api/portal/coco/calidad") && r.request().postDataJSON()?.action === "rate");
+  await ask("Me refiero a mis pedidos", "Pedidos activos en total");
+  const result = await feedback;
+  expect(result.status()).toBe(200);
+  expect(result.request().postDataJSON().wanted).toBe("pedidos");
+  await ask("¿Qué genéticas tienen hoy?", "Disponibilidad del Club");
+  await ask("Mis órdenes anteriores", "Historial de pedidos");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("Coco consulta stock ante formas coloquiales y enseña una variante con aprobación", async ({
   browser,
   request,
