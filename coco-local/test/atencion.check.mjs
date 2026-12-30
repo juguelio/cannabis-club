@@ -285,6 +285,127 @@ test("el mensaje de bienvenida y los avisos dependen solo del teléfono que envi
     assert.deepEqual(actions,scope ? [[scope,line,peer.split("@")[0]]] : []);
   }
 });
+test("comunicaciones requiere la decisión escrita del mismo chat y comprueba el resultado",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  let enabled=true,verified=true;
+  const sent=[],changes=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID()};
+  const state=()=>({enabled,offer:"a".repeat(43),expires:Date.now()+600000});
+  store.accounts={
+    run:async()=>null,
+    communications:async(l,p,cmd,active)=>{
+      assert.equal(active(),true);
+      assert.equal(l,line);
+      assert.equal(p,peer.split("@")[0]);
+      if(!verified)return "publico";
+      if(cmd.action==="cambiar"){
+        assert.equal(cmd.confirmed,true);
+        assert.equal(cmd.offer,"a".repeat(43));
+        changes.push(cmd.enabled);
+        enabled=cmd.enabled;
+      }
+      return state();
+    }
+  };
+  const ask=async body=>{
+    incoming(body);
+    await store.generate(async()=>({topic:-1}));
+    return sent.at(-1);
+  };
+  const first=await ask("¿Cómo cambio mi preferencia de comunicaciones?");
+  assert.match(first,/Tenés activadas.*opcionales/);
+  assert.match(first,/DESACTIVAR/);
+  assert.doesNotMatch(first,/OPERADOR|aaaaaa/);
+  assert.match(await ask("sí"),/DESACTIVAR/);
+  assert.match(await ask("dejar así"),/como está/);
+  await ask("DESACTIVAR");
+  assert.deepEqual(changes,[]);
+  assert.match(await ask("No quiero que me lleguen más mensajes"),/DESACTIVAR/);
+  assert.match(await ask("Desactivar"),/desactivé/);
+  assert.deepEqual(changes,[false]);
+  await ask("Desactivar");
+  assert.match(await ask("mis avisos"),/Tenés desactivadas/);
+  assert.match(await ask("Activar"),/activé/);
+  assert.deepEqual(changes,[false,true]);
+  await ask("mis comunicaciones");
+  c.communications.expires=Date.now()-1;
+  assert.match(await ask("desactivar"),/venció/);
+  await ask("mis avisos");
+  await ask("Gracias");
+  await ask("DESACTIVAR");
+  await ask("mis avisos");
+  verified=false;
+  assert.match(await ask("desactivar"),/número que registraste/);
+  assert.deepEqual(changes,[false,true]);
+  assert.doesNotMatch(await ask("MIS AVISOS"),/activadas/);
+  verified=true;
+  await ask("mis avisos");
+  store.cfg.options.disabled=["avisos"];
+  assert.equal(await ask("desactivar"),declined);
+  assert.deepEqual(changes,[false,true]);
+});
+
+test("sin pases de comunicaciones, se lee la preferencia actual y se confirma en el portal",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const sent=[];
+  store.channel.send=async(_,body)=>{sent.push(body);return randomUUID()};
+  const accounts=new Accounts();
+  accounts.db={query:async(sql,args)=>{
+    if(sql.includes("has_function_privilege"))return {rows:[{disponible:false}]};
+    assert.match(sql,/por_numero/);
+    assert.deepEqual(args,["avisos",line,peer.split("@")[0]]);
+    return {rows:[{resultado:"avisos_si"}]};
+  }};
+  store.accounts=accounts;
+  incoming("Cómo cambio mi preferencia de comunicaciones");
+  await store.generate();
+  assert.match(sent[0],/Tenés activadas/);
+  assert.ok(sent[0].endsWith(portal+"avisos"));
+  assert.doesNotMatch(sent[0],/DESACTIVAR|OPERADOR/);
+  assert.equal(c.communications,undefined);
+});
+
+test("comunicaciones distingue voz, borradores y una entrega fallida de una confirmación escrita",async t=>{
+  const {store,incoming}=fixture();
+  t.after(()=>store.db.close());
+  const c=store.chats.get(incoming("Inicio"));
+  store.selectMode(c,"auto");
+  const actions=[];
+  store.channel.send=async()=>randomUUID();
+  store.accounts={
+    run:async()=>"avisos_si",
+    communications:async(_l,_p,cmd)=>{
+      actions.push(cmd.action);
+      return {enabled:true,offer:"b".repeat(43),expires:Date.now()+600000};
+    }
+  };
+  incoming("mis avisos");
+  await store.generate();
+  const input=store.message.bind(store);
+  store.message=row=>({...input(row),voice:true});
+  incoming("DESACTIVAR");
+  await store.generate(async()=>({topic:-1}));
+  store.message=input;
+  assert.ok(!actions.includes("cambiar"));
+  incoming("mis avisos");
+  await store.generate();
+  store.db.prepare("UPDATE msg SET status='failed' WHERE id=?").run(c.last);
+  incoming("DESACTIVAR");
+  await store.generate(async()=>({topic:-1}));
+  store.selectMode(c,"draft");
+  incoming("mis avisos");
+  await store.generate();
+  assert.match(c.draft,/portal\/coco\?tema=avisos/);
+  assert.doesNotMatch(c.draft,/DESACTIVAR/);
+  assert.ok(!actions.includes("cambiar"));
+});
+
 test("la marca en la bandeja se revalida para el equipo",async()=>{
   const {store,incoming,call}=fixture();
   const id=incoming("Hola");
@@ -350,16 +471,16 @@ test("las repreguntas de un socio usan el hilo sin revelar el padrón, y los com
   assert.match(sent[0],/¡Hola, María!/);
   assert.match(sent[1],/activadas/);
   assert.match(sent[2],/cambiar tu preferencia/);
+  assert.equal(queries.length,0);
+  incoming("¿Hay biblioteca?");
+  await store.generate(async job=>{queries.push(job);return {topic:-1};});
   assert.equal(queries.length,1);
-  const [job]=queries;
-  assert.equal(job.query,"¿Dónde la cambio?");
-  assert.deepEqual(job.context.historial.map(m=>m.de),["contacto","contacto","Coco","contacto","Coco"]);
-  assert.match(job.context.historial.at(-1).texto,/preferencia de comunicaciones/);
-  assert.doesNotMatch(JSON.stringify(job),/activadas|María|Reconocí|5491100000000|sesion-de-prueba/);
+  assert.match(JSON.stringify(queries[0].context),/preferencia de comunicaciones|consulta sobre avisos/);
+  assert.doesNotMatch(JSON.stringify(queries[0]),/activadas|María|Reconocí|5491100000000|sesion-de-prueba/);
   enabled=false;
   for (let i=0;i<2;i++) { incoming("MIS AVISOS"); await store.generate(); }
-  assert.match(sent[3],/desactivadas/);
-  assert.equal(sent[4],sent[3]);
+  assert.match(sent[4],/desactivadas/);
+  assert.equal(sent[5],sent[4]);
 });
 
 test("sin acceso al catálogo se remite al portal y el chat sigue disponible",async()=>{
@@ -595,7 +716,7 @@ test("los accesos generales usan el registro oficial para REPROCANN y mantienen 
     assert.equal(sent.length,before+1,question);
     assert.equal(sent.at(-1).split("\n").at(-1),topic==="permiso" ? registro : portal+topic,question);
   }
-  assert.deepEqual(lookups,["pedidos","disponibilidad","reprocann","cuenta"]);
+  assert.deepEqual(lookups,["pedidos","disponibilidad","reprocann","cuenta","avisos"]);
 });
 
 function talking(t) {

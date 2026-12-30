@@ -11,4 +11,5 @@
 !src/lib/coco/language.ts
 !src/lib/coco/portal.ts
 !src/lib/coco/visits.ts
+!src/lib/coco/communications.ts
 !src/lib/variedad-rules.ts

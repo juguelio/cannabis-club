@@ -35,6 +35,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "@/lib/client";
+import { alwaysSent, changeLabel, communicationPrompt, communicationReceipt, communicationScope, communicationStatus } from "@/lib/coco/communications";
 import type { Inbox } from "@/lib/coco/admin";
 import { expressionKey, type Expression } from "@/lib/coco/language";
 import { audiences, channelNames, example, libraryTopics, sourceName, topicMatches, type Topic } from "@/lib/coco/library";
@@ -76,6 +77,32 @@ const note = (t: Topic) =>
     : t.member || t.id === "reprocann"
       ? "Ejemplo sin datos reales. COCO verifica la cuenta al responder."
       : "La respuesta puede variar según la conversación.";
+
+function PreferencePreview({question,channel}:{question:string;channel:Channel}){
+  const [enabled,setEnabled]=useState(true);
+  const [step,setStep]=useState<"offer"|"confirm"|"saved"|"kept">("offer");
+  const label=changeLabel(enabled);
+  const completed=step==="saved"||step==="kept";
+  const prompt=channel==="wa"?communicationPrompt(enabled).replaceAll("*",""):
+    [communicationStatus(enabled),communicationScope,alwaysSent].join("\n");
+  const text=step==="saved"?communicationReceipt(enabled):step==="kept"?"Dejamos tu preferencia como está. "+alwaysSent:
+    step==="confirm"?"¿Confirmás que querés "+label.toLowerCase()+" las comunicaciones opcionales? "+alwaysSent:prompt;
+  function change(){
+    if(channel==="web"&&step==="offer"){setStep("confirm");return}
+    setEnabled(!enabled);
+    setStep("saved");
+  }
+  return <div className="kh-multiline">
+    <Preview question={step==="kept"?"Dejar así":step==="saved"?changeLabel(!enabled):step==="confirm"?label:question} text={text} web={channel==="web"}/>
+    <div className="kh-buttons">
+      {completed?<Button click={()=>setStep("offer")}><RotateCcw/>Volver a consultar</Button>:<>
+        <Button primary click={change}>{step==="confirm"?"Confirmar cambio":label}</Button>
+        <Button click={()=>setStep("kept")}>{step==="confirm"?"Cancelar":"Dejar así"}</Button>
+      </>}
+    </div>
+    <span className="kh-small">Simulación sin cambios reales. {channel==="wa"?"En WhatsApp el socio responde por escrito.":""}</span>
+  </div>;
+}
 
 function Probe({
   list,
@@ -145,7 +172,9 @@ function Probe({
       {!!key && (
         <>
           {t && <h3>{t.name}</h3>}
-          <Preview question={q} text={answer} web={channel === "web"} />
+          {t?.id==="avisos" && (!visitor||channel==="web") && answer===example(t,channel) ?
+            <PreferencePreview question={q} channel={channel} key={channel+q}/> :
+            <Preview question={q} text={answer} web={channel === "web"} />}
           {!t && (
             <button className="kh-text" onClick={() => teach(q.trim())}>
               <Plus />
@@ -453,7 +482,8 @@ export function LearningCenter({ config, act, busy, section, select, data, simul
                         <span className="kh-caption">{channelNames[preview]}</span>
                       )}
                     </div>
-                    <Preview question={question} text={example(topic, preview)} web={preview === "web"} />
+                    {topic.id==="avisos"?<PreferencePreview key={preview+question} question={question} channel={preview}/>:
+                      <Preview question={question} text={example(topic, preview)} web={preview === "web"} />}
                     <div className="kh-spread kh-unfixed">
                       <span className="kh-caption">
                         <ShieldCheck />

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { normalizeDoc } from "./doc-format";
 
@@ -94,8 +95,8 @@ export async function memberConsents(memberId: string) {
 }
 
 /** Registra (o vuelve a registrar) el consentimiento de una finalidad. */
-export async function grantConsent(input: { memberId: string; purpose: ConsentPurpose; /** `null` cuando lo otorga el socio desde un link propio. */ actorId: string | null; note?: string | null }) {
-  return prisma.$transaction(async (tx) => {
+export async function grantConsent(input: { memberId: string; purpose: ConsentPurpose; /** `null` cuando lo otorga el socio desde un link propio. */ actorId: string | null; note?: string | null; origin?: "coco_portal" | "coco_whatsapp" }, transaction?: Prisma.TransactionClient) {
+  const apply = async (tx: Prisma.TransactionClient) => {
     const active = await tx.consent.findFirst({ where: { memberId: input.memberId, purpose: input.purpose, revokedAt: null } });
     if (active) return active;
     // Si ya había un consentimiento revocado de esta misma versión del texto, se reabre en vez de
@@ -120,21 +121,23 @@ export async function grantConsent(input: { memberId: string; purpose: ConsentPu
           },
         });
     await tx.auditLog.create({
-      data: { actorId: input.actorId, action: "CONSENT_GRANT", entity: "Member", entityId: input.memberId, payload: { purpose: input.purpose, version: CONSENT_VERSION } },
+      data: { actorId: input.actorId, action: "CONSENT_GRANT", entity: "Member", entityId: input.memberId, payload: { ...(input.origin && { origen: input.origin }), purpose: input.purpose, version: CONSENT_VERSION } },
     });
     return row;
-  });
+  };
+  return transaction ? apply(transaction) : prisma.$transaction(apply);
 }
 
 /** Revocar no borra: deja la fecha. El consentimiento es un registro, no un checkbox. */
-export async function revokeConsent(input: { memberId: string; purpose: ConsentPurpose; actorId: string; note?: string | null }) {
-  return prisma.$transaction(async (tx) => {
+export async function revokeConsent(input: { memberId: string; purpose: ConsentPurpose; actorId: string; note?: string | null; origin?: "coco_portal" | "coco_whatsapp" }, transaction?: Prisma.TransactionClient) {
+  const apply = async (tx: Prisma.TransactionClient) => {
     const active = await tx.consent.findFirst({ where: { memberId: input.memberId, purpose: input.purpose, revokedAt: null } });
     if (!active) return null;
     const row = await tx.consent.update({ where: { id: active.id }, data: { revokedAt: new Date(), note: input.note?.trim() || active.note } });
     await tx.auditLog.create({
-      data: { actorId: input.actorId, action: "CONSENT_REVOKE", entity: "Member", entityId: input.memberId, payload: { purpose: input.purpose } },
+      data: { actorId: input.actorId, action: "CONSENT_REVOKE", entity: "Member", entityId: input.memberId, payload: { ...(input.origin && { origen: input.origin }), purpose: input.purpose } },
     });
     return row;
-  });
+  };
+  return transaction ? apply(transaction) : prisma.$transaction(apply);
 }

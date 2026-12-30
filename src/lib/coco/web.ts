@@ -5,6 +5,7 @@ import { PASO_G, totalCarrito } from "@/lib/carrito";
 import { clubTopics, isClubTopic, questionIndex, questionKey } from "./rules";
 import { clubIntent } from "./knowledge";
 import { familiarMeaning } from "./language";
+import { asksCommunications, type CommunicationPreference } from "./communications";
 import { visitFollowUp, type VisitWeek } from "./visits";
 import { memberIntent, memberPrompt, memberTopics as portalTopics, varietyKey, questionPair, type PickupPreference } from "./portal";
 
@@ -39,6 +40,7 @@ export type Draft = {
   pending: { id: string; grams: number } | null;
 };
 export type Answer = {
+  communications?: CommunicationPreference;
   week?: VisitWeek;
   title: string;
   text: string;
@@ -76,6 +78,7 @@ export function interpret(raw: string, admin: boolean, previous?: string): Inter
   )
     return null;
   const direct = questions.get(q);
+  if (!admin && (direct === "avisos" || asksCommunications(q))) return { topic: "avisos" };
   const info = isClubTopic(direct) ? direct : clubIntent(q, previous);
   if (info) return { topic: info };
   if (admin) {

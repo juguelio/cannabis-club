@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { settings, formsFor, handoff, isClubTopic, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
+import { settings, formsFor, handoff, isClubTopic, normalize, onDuty, operatorActions } from "../src/lib/coco/rules.ts";
 import { knowledge } from "../src/lib/coco/knowledge.ts";
 import { contextLifetime, orderClarification } from "../src/lib/coco/portal.ts";
 import { resumenNombresDisponibles } from "../src/lib/variedad-rules.ts";
@@ -8,6 +8,8 @@ import { instruction, publicTopics, redact, replyFor, resolve } from "./socios.m
 import { pairedQueries, portalLink, registered, topicFor } from "./dialogo.mjs";
 import { canInterpret, pickupFollowUp, portalReply } from "./portal.mjs";
 import {previousOffer,visitContinuation,visitReply} from "./turnos.mjs";
+import {communicationReply,upgradeCommunications} from "./avisos.mjs";
+import {communicationChoice} from "../src/lib/coco/communications.ts";
 import { conversation, publicText } from "./history.mjs";
 import { initLearning, observe, observation, draftSent, deliveryFailed, feedbackView, rate, decide, safeTopic } from "./learning.mjs";
 import { dashboard } from "./weekly.mjs";
@@ -60,6 +62,7 @@ export class Store {
     // El modo global anterior nunca otorga permisos. Tampoco se reenvían trabajos pendientes al reiniciar.
     this.cfg.options.mode = "draft";
     this.cfg.options.disabled ??= [];
+    upgradeCommunications(this.cfg.options);
     for (const c of this.chats.values()) {
       // Los avisos de versiones anteriores se mostraban como una pausa del
       // chat. No se vuelve a responder el mensaje que originó ese aviso.
@@ -129,7 +132,7 @@ export class Store {
     }
     this.transaction(() => {
       if (mode !== "off") Object.assign(c,{ preferred:mode, owner:null, ownerId:null });
-      Object.assign(c,{ mode, visit:undefined, device: mode === "off" || c.test ? null : this.channel.device,
+      Object.assign(c,{ mode, visit:undefined, communications:undefined, device: mode === "off" || c.test ? null : this.channel.device,
         enabledAt: Date.now(), draft:null, due:0, review:false });
       if (!c.ownerId) c.handoff = null;
       this.save(c);
@@ -408,7 +411,7 @@ export class Store {
           c.draft = null; c.review = true; c.due = Date.now(); this.save(c);
         } else if (b.action === "take") {
           assert(!c.ownerId || c.ownerId === actor.id || (actor.role === "ADMIN" && b.transfer === true), "El chat ya está asignado.");
-          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", visit:undefined,review:false, due:0, unread:0 });
+          Object.assign(c,{ ownerId:actor.id, owner:actor.name, handoff:"Atención manual", visit:undefined,communications:undefined,review:false, due:0, unread:0 });
           this.save(c);
         } else if (b.action === "release") {
           assert(c.ownerId === actor.id, "Tomá el chat primero.");
@@ -498,6 +501,13 @@ export class Store {
       if (media) return {answer:last.voice ? "No pude entender bien el audio. ¿Me lo mandás de nuevo o me escribís la consulta?" : attachment,category:"adjunto"};
       if (last.voice && /\bdesvincular\b/i.test(last.body))return {answer:"Para desactivar el reconocimiento de tu número, escribí DESVINCULAR en el chat.",category:"avisos"};
       const route = registered(last.body,options);
+      const previous=previousOffer(this,c,"communications");
+      const choice=previous && communicationChoice(last.body,normalize(last.body));
+      if (!restricted && (route==="avisos" || choice) && !/\b(?:otro|otra|ajena)\b/.test(normalize(last.body))) {
+        if(disabled("avisos"))return {answer:declined,category:"avisos"};
+        const allowed=()=>active() && eligible() && !c.ownerId && !c.handoff && this.cfg.options===settingsNow;
+        return communicationReply(this,c,previous,choice,allowed,mode==="auto"&&!approval,last.voice);
+      }
       const availability = async () => {
         const names = await resolve(this,c,"disponibilidad").catch(()=>null);
         // Solo una lista vacía confirmada significa que no hay stock.
@@ -513,6 +523,10 @@ export class Store {
       }
       const query = publicText(last.body);
       const history = conversation(this,c,query,options);
+      if (!restricted && !route && history.topic==="avisos" && /^(?:donde|como) (?:la|lo|las|los) (?:cambio|modifico)$/.test(normalize(last.body))) {
+        if(disabled("avisos"))return {answer:declined,category:"avisos"};
+        return communicationReply(this,c,null,null,()=>active()&&eligible()&&!c.ownerId&&!c.handoff,mode==="auto"&&!approval,last.voice);
+      }
       const intent = history.topic==="armar" && pickupFollowUp(last.body) ? "armar" : topicFor(last.body,history.topic,options);
       const matchExpression=route===undefined && !intent && !restricted && !last.voice && interpretExpression(this,last.body);
       if (matchExpression?.answer && !correction) {
@@ -642,8 +656,9 @@ export class Store {
       if (response.correction && !c.test && !last.voice && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto") {
         this.measure(()=>learn(this,response.correction.key,"wa/"+c.id,response.correction.meaning,last.time));
       }
-      if(c.last===ref && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto" && (response.visit || c.visit)){
+      if(c.last===ref && c.enabledAt===enabledAt && !c.ownerId && this.mode(c)==="auto" && (response.visit || c.visit || response.communications || c.communications)){
         c.visit=response.visit ? {...response.visit,id:ref,device:c.device,enabledAt}:undefined;
+        c.communications=response.communications ? {...response.communications,id:ref,device:c.device,enabledAt}:undefined;
         this.save(c);
       }
       this.measure(()=>observation(this,c,ref,"auto",response.category,metricText,elapsed,response.answer));

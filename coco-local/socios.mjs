@@ -5,7 +5,6 @@ import { seguimientoReprocann } from "../src/lib/coco/knowledge.ts";
 export const reprocannPublico = seguimientoReprocann.text + "\n" + seguimientoReprocann.url;
 const signup = "Para asociarte, entrá en https://republicacannabis.com.ar/login con Google, completá la solicitud y esperá la revisión del Club.";
 const phone = "Si ya sos socio, escribí desde el número que registraste en Mis datos.";
-const preferences = "Para cambiar tu preferencia de comunicaciones, escribí OPERADOR y te ayuda el equipo del Club. Yo solo puedo consultarla.";
 export const welcome = "¡Hola! " + signup + " Cargá la documentación únicamente en la web. " + phone;
 const answers = {
   avisos_si: "Tenés activadas las comunicaciones del Club.",
@@ -18,8 +17,6 @@ export const publicTopics = [
   { id:"iniciar_inscripcion", question:phrases.iniciar_inscripcion[0], answer:signup },
   { id:"despues_de_enviar_solicitud", question:phrases.despues_de_enviar_solicitud[0], answer:"Una vez que completás la solicitud, esperá la revisión del Club." },
   { id:"numero_registrado", question:phrases.numero_registrado[0], answer:phone },
-  { id:"cambiar_avisos", question:phrases.cambiar_avisos[0], answer:preferences },
-  { id:"consultar_avisos", question:phrases.consultar_avisos[0], answer:"Escribí MIS AVISOS para consultar tu preferencia de comunicaciones." },
 ];
 
 export function accountContext(body) {
@@ -44,6 +41,29 @@ export function command(text) {
 
 // El cliente de PostgreSQL ya está autenticado como el rol limitado del puente.
 export class Accounts {
+  async communications(line,sender,command,active) {
+    if (!this.db || !active()) return;
+    this.refresh?.();
+    const {rows:[bridge]}=await this.db.query(
+      "SELECT has_function_privilege(current_user,to_regprocedure('coco_rele.pase_avisos(text,text,text)'), 'EXECUTE') AS disponible"
+    );
+    if(!bridge?.disponible)return "portal";
+    if(!active())return;
+    const op=command.action==="consultar"?"consultar":command.enabled?"activar":"desactivar";
+    const {rows}=await this.db.query("SELECT coco_rele.pase_avisos($1,$2,$3) AS token",[line,sender,op]);
+    const token=rows[0]?.token;
+    if(!token)return "publico";
+    if(!active())return;
+    const res=await fetch("https://republicacannabis.com.ar/api/coco/avisos",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify(command)
+    });
+    if (res.status===403) return "publico";
+    if (res.status===409) return "vencido";
+    if (!res.ok) throw Error("Preferencia no disponible");
+    return res.json();
+  }
   async visits(line,sender,command,active) {
     if (!this.db || !active()) return;
     this.refresh?.();
@@ -98,6 +118,8 @@ export async function resolve(store, c, action, active) {
   // El emisor proviene del evento directo de WhatsApp, nunca del texto o el perfil.
   const match = /^(549?(?:11|[23]\d)\d{8})@s\.whatsapp\.net$/.exec(c.peer);
   if (!match || (c.target !== c.peer && !/^\d{5,22}@lid$/.test(c.target))) return "publico";
+  if(typeof action==="object" && ["consultar","cambiar"].includes(action.action))
+    return store.accounts.communications?.(c.line,match[1],action,active);
   if(typeof action==="object")return store.accounts.visits?.(c.line, match[1],action,active);
   return store.accounts.run(action, c.line, match[1]);
 }

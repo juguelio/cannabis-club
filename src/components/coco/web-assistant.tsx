@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
+  BellOff,
+  Check,
   ListFilter,
   Trash2,
   ClipboardList,
@@ -18,6 +21,10 @@ import {
 import { api, errMsg } from "@/lib/client";
 import { WebRating } from "./web-rating";
 import { WebVisits } from "./web-visits";
+import {
+  alwaysSent, changeLabel, communicationChoice, communicationReceipt, communicationScope,
+  type CommunicationPreference,
+} from "@/lib/coco/communications";
 import { pickupPreference, visitFollowUp, visitPreference } from "@/lib/coco/visits";
 import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
 import { normalize, questionKey } from "@/lib/coco/rules";
@@ -77,6 +84,8 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
   );
   const [showTopics, setShowTopics] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmOffer, setConfirmOffer] = useState<string>();
+  const savingPreference = useRef(false);
   const [draft, setDraft] = useState<Draft | undefined>(
     () => initial?.answer.draft && orderDraft(initial.answer.draft, initial.target),
   );
@@ -91,14 +100,18 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     const log = box.current;
     if (!log) return;
     const turn = log.lastElementChild;
-    if (turn?.previousElementSibling && last?.bubble === "" && !busy) {
+    const preference = !busy && last?.answer.communications && turn?.querySelector(".cw-message");
+    if (preference) {
+      log.scrollTop += preference.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
+    } else if (turn?.previousElementSibling && last?.bubble === "" && !busy) {
       log.scrollTop += turn.previousElementSibling.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
     } else if (turn && (floating || last?.answer.week) && last && !busy && turn.clientHeight > log.clientHeight - 24) {
       log.scrollTop += turn.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
     } else log.scrollTop = !last && !busy ? 0 : log.scrollHeight;
-  }, [last, busy, draft, showTopics, floating]);
+  }, [last, busy, draft, showTopics, floating, confirmOffer]);
 
   function clear() {
+    setConfirmOffer(undefined);
     visitDay.current = undefined;
     animate("limpiar");
     setTurns([]);
@@ -106,9 +119,50 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     setShowTopics(true);
   }
 
+  async function preferenceAction(current: CommunicationPreference, change: boolean, question: string) {
+    if (busy || savingPreference.current || !memberId || last?.answer.communications !== current) return;
+    setText("");
+    setConfirmOffer(undefined);
+    setShowTopics(false);
+    let answer: Answer = {title:"Sin cambios",text:"Dejamos tu preferencia como está. "+alwaysSent};
+    if (change) {
+      savingPreference.current = true;
+      setBusy(true);
+      try {
+        const result = await api<CommunicationPreference>("/api/portal/coco/avisos", { body: {
+          expectedAccount: memberId, confirmed: true, enabled: !current.enabled,
+          offer: current.offer, expires: current.expires,
+        } });
+        if (result.enabled !== !current.enabled) throw Error("No se pudo verificar la preferencia.");
+        answer = { title:"Preferencia guardada", text:communicationReceipt(result.enabled) };
+        animate("listo");
+      } catch {
+        answer = {title:"No pude confirmar el cambio",text:"Volvé a consultar Mis comunicaciones para ver el estado actual."};
+      } finally {
+        savingPreference.current = false;
+        setBusy(false);
+      }
+    }
+    const now = new Date();
+    const turn = {question, answer, topic:"avisos" as const, at: now.getTime(), time: time.format(now)};
+    setTurns(t=>[...t.slice(-15),turn]);
+  }
+
   async function ask(raw: string, shortcut = false, direct?: Destination) {
     const question = raw.trim();
     if (!question || busy) return;
+    setConfirmOffer(undefined);
+    const current = !admin && !shortcut && !direct ? last?.answer.communications : undefined;
+    if (current) {
+      const choice = communicationChoice(question, normalize(question));
+      if (choice === "keep") return preferenceAction(current,false,question);
+      if (choice && choice === (current.enabled ? "disable" : "enable")) {
+        setText("");
+        setConfirmOffer(current.offer);
+        return;
+      }
+      if (choice) direct = "avisos";
+    }
     const now = new Date().getTime();
     const recent = turns.filter((turn) => turn.topic && now - turn.at < contextLifetime).slice(-6).reverse();
     if (!admin && !direct && unclearOrder(questionKey(question))) {
@@ -296,6 +350,16 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
                 <div className="cw-message">
                   <h2>{answer.title}</h2>
                   <p>{answer.text}</p>
+                  {memberId && answer.communications && index === turns.length-1 && (
+                    <PreferenceControls current={answer.communications} busy={busy}
+                      confirming={confirmOffer === answer.communications.offer}
+                      choose={()=>setConfirmOffer(answer.communications!.offer)}
+                      finish={(change,label)=>void preferenceAction(answer.communications!,change,label)}/>
+                  )}
+                  {memberId && last?.topic==="avisos" && index === turns.length-1 && !answer.communications && (
+                    <button type="button" className="btn btn-sm btn-quiet" disabled={busy}
+                      onClick={()=>void ask("Mis comunicaciones",true,"avisos")}>Ver mis comunicaciones</button>
+                  )}
                   {!!answer.rows?.length && (
                     <dl>
                       {answer.rows.map((pair, i) => (
@@ -433,4 +497,28 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
       </section>
     </div>
   );
+}
+
+function PreferenceControls({current,confirming,busy,choose,finish}:{
+  current:CommunicationPreference;confirming:boolean;busy:boolean;choose:()=>void;
+  finish:(change:boolean,label:string)=>void;
+}){
+  const label = changeLabel(current.enabled);
+  const Icon = current.enabled ? BellOff : Bell;
+  const confirm = current.enabled ? "Confirmar desactivación" : "Confirmar activación";
+  return <div className="cw-preference">
+    <div aria-live="polite">
+      {confirming && <strong>¿Confirmás que querés {label.toLowerCase()} las comunicaciones opcionales?</strong>}
+      <p>{communicationScope}</p>
+      <p><ShieldCheck aria-hidden="true"/>{alwaysSent}</p>
+    </div>
+    <div>
+      <button type="button" className="btn btn-sm" disabled={busy} onClick={()=>confirming?finish(true,confirm):choose()}>
+        {confirming?<Check/>:<Icon/>}{confirming?confirm:label}
+      </button>
+      <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={()=>finish(false,"Dejar así")}>
+        {confirming?"Cancelar":"Dejar así"}
+      </button>
+    </div>
+  </div>;
 }

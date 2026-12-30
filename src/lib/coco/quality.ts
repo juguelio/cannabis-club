@@ -28,6 +28,7 @@ export const names: Record<Topic, string> = {
   pagos: "Mis comprobantes",
   envios: "Cobertura de envíos",
   datos: "Mis datos",
+  avisos: "Mis comunicaciones",
 };
 export function destinations(scope: Scope): readonly Destination[] {
   return scope === "ADMIN" ? adminTopics : memberTopics.filter((t) => t !== "armar");

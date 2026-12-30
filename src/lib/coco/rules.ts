@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // Se comprueba tanto en la web como en la Mac, después de descifrar la solicitud.
 export const operatorActions = ["inbox", "media", "qr", "cancelQR", "read", "take", "release", "suggest", "send", "feedback"];
-export const publicAnswers = ["iniciar_inscripcion","despues_de_enviar_solicitud","numero_registrado","cambiar_avisos","consultar_avisos"] as const;
+export const publicAnswers = ["iniciar_inscripcion","despues_de_enviar_solicitud","numero_registrado"] as const;
 export type ChatMode = "off" | "draft" | "auto";
 
 // Las respuestas informativas del Club se pueden editar por separado de las
@@ -57,14 +57,16 @@ export const phrases: Record<string,string[]> = {
     "¿Me pasás el link del REPROCANN?",
   ],
   datos:["¿Cómo cambio mi domicilio o mi teléfono?", "Me mudé", "Cambié de casa", "Tengo que cambiar la dirección", "¿Dónde cambio el celu?", "Cambié el celu"],
-  avisos:["¿Tengo activados los avisos?", "Mis avisos", "¿Me llegan las novedades?", "¿Me llegan los avisos?"],
+  avisos:["¿Tengo activados los avisos?", "Mis avisos", "¿Me llegan las novedades?", "¿Me llegan los avisos?",
+    "¿Cómo cambio mi preferencia de comunicaciones?", "¿Dónde modifico, activo o desactivo los avisos?",
+    "¿Cómo hago para que no me lleguen más avisos?", "¿Cómo consulto mi preferencia de comunicaciones?",
+    "¿Cómo veo si recibo avisos?", "¿Dónde me fijo si tengo avisos?", "Mis comunicaciones",
+    "Quiero dejar de recibir la carta del Club", "Quiero recibir novedades", "Mis preferencias"],
   orientacion:["¿Cómo empiezo si todavía no soy socio?", "Quiero ser socio", "Quiero ser socia"],
   gracias:["Muchas gracias", "Mil gracias", "Gracias", "Se agradece", "Gracias de una"],
   iniciar_inscripcion:["¿Cómo empiezo la inscripción?", "¿Cuál es el enlace para asociarme?", "¿Cómo me anoto?", "¿Cómo me sumo al club?", "¿Me pasás el link para anotarme?"],
   despues_de_enviar_solicitud:["¿Qué pasa después de completar la solicitud?", "Ya llené el formulario, ¿ahora qué?", "Ya mandé la solicitud, ¿cómo sigue?"],
   numero_registrado:["¿Desde qué número tengo que escribir si ya soy socio?", "¿Desde qué celu les escribo?"],
-  cambiar_avisos:["¿Cómo cambio mi preferencia de comunicaciones?", "¿Dónde modifico, activo o desactivo los avisos?", "¿Cómo hago para que no me lleguen más avisos?"],
-  consultar_avisos:["¿Cómo consulto mi preferencia de comunicaciones?", "¿Cómo veo si recibo avisos?", "¿Dónde me fijo si tengo avisos?"],
 };
 
 export function questionKey(value: string) {
@@ -99,7 +101,7 @@ export type Channel = z.infer<typeof channel>;
 const webTopics: Record<string,string> = {
   disponibilidad:"stock", pedidos:"pedidos", historial:"historial", reprocann:"permiso",
   cupo:"cupo", saldo:"cuenta", pagos:"pagos", turnos:"turnos", envios:"envios",
-  contacto:"club", datos:"datos",
+  contacto:"club", datos:"datos", avisos:"avisos",
 };
 export function portalTopic(id: string) {
   return isClubTopic(id) ? id : Object.hasOwn(webTopics,id) ? webTopics[id] : undefined;
