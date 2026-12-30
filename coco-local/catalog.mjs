@@ -82,7 +82,7 @@ export function catalog(store) {
     return {count,at:at||null};
   };
   return {
-    base:base.map(([id,question,answer])=>({id,question,answer:options.answers?.[id] || answer,...usage(id,formsFor(id,options))})),
+    base:base.map(([id,question,answer])=>({id,question,answer:options.clubAnswers?.[id] || options.answers?.[id] || answer,...usage(id,formsFor(id,options))})),
     system:fallback.map(([id,question,answer])=>({id,question,answer,...usage(id)})).filter(t=>t.count),
     custom:options.topics.map(t=>usage(customKey(t.question),[t.question,...(t.variants||[])])),
     pending:[...counts].flatMap(([id,item])=>item.question&&!known.has(id)?[{...item,answer:unknown}]:[]),

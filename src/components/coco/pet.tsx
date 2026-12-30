@@ -46,6 +46,7 @@ export function CocoPet(access: Access) {
     path === "/portal/clave" ||
     path === "/portal/coco" ||
     path === "/coco/consultas" ||
+    path === "/coco/aprendizaje" ||
     (path === "/coco" && access.mode === "inbox")
   )
     return null;

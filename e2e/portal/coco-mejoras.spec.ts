@@ -106,6 +106,7 @@ test("Coco consulta stock ante formas coloquiales y enseña una variante con apr
   const variant = await send("¿Qué onda el menú de hoy?");
   expect(variant.suggestion).toBe("stock");
   await a.goto("/coco/aprendizaje");
+  await a.getByRole("button",{name:"Revisión web",exact:true}).click();
   const related = a.getByRole("button", { name: /Stock disponible · 2 frases/ });
   await related.click();
   await expect(a.getByRole("article")).toHaveCount(2);
@@ -135,6 +136,7 @@ test("Coco consulta stock ante formas coloquiales y enseña una variante con apr
   expect((await group()).recent).toBe(1);
   await a.setViewportSize({ width: 360, height: 800 });
   await a.reload();
+  await a.getByRole("button",{name:"Revisión web",exact:true}).click();
   await expect(row).toBeVisible();
 
   expect(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

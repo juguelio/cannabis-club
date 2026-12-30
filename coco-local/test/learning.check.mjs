@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes,randomUUID } from "node:crypto";
+import { createHash,randomBytes,randomUUID } from "node:crypto";
+import { formsFor, questionKey } from "../../src/lib/coco/rules.ts";
 import { mkdtempSync,rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +38,90 @@ function fixture(s=new Store(":memory:",key()),mode="auto"){
   const decide=(id,decision="approve",actor=admin,revision=s.cfg.revision)=>call("decide",{proposalId:id,decision,revision},actor);
   return {s,c,call,ask,vote,decide,out,receive};
 }
+
+test("el centro publica por canal, aplica el acceso a socios y deshace solo el catálogo",async t=>{
+  const {s,c,ask,call,out}=fixture();
+  t.after(()=>s.db.close());
+  const web={role:"OPERADOR",id:"coco-vocabulario"};
+  const question="¿Tienen biblioteca?",other="¿Puedo leer libros?",answer="La biblioteca abre los martes.";
+  const lesson={title:"Biblioteca",question,answer,channel:"both",variants:[other]};
+  const lookup=async(q,topic=null)=>{
+    const match=createHash("sha256").update(questionKey(q)).digest("hex");
+    const result=await call("vocabulary",{lookup:{match,topic}},web);
+    assert.ok(result.value);
+    return result.value.lesson;
+  };
+  const save=async(options)=>{
+    const result=await call("configure",{revision:s.cfg.revision,options:{...s.cfg.options,...options}});
+    assert.ok(result.value,result.error);
+  };
+  const changes=()=>s.snapshot({catalog:"1"},admin).config.catalog.changes;
+  await save({topics:[{...lesson,draft:true}]});
+  assert.equal(await lookup(question),undefined);
+  assert.equal(s.snapshot({catalog:"1"},op).config.catalog,undefined);
+  assert.ok((await call("vocabulary",{lookup:{topic:"stock"}},admin)).error);
+  await ask(question);
+  assert.equal(out.at(-1),declined);
+  await save({topics:[{...lesson,channel:"web"}]});
+  assert.equal((await lookup(other)).reply.text,answer);
+  assert.equal((await lookup(other,"actividades")).reply.text,answer);
+  assert.equal((await lookup(other,"club")).reply.text,answer);
+  assert.deepEqual(await lookup(other,"pedidos"),{topic:"pedidos"});
+  await ask(other);
+  assert.equal(out.at(-1),declined);
+  await save({topics:[{...lesson,channel:"wa",membersOnly:true}]});
+  assert.equal(await lookup(question),undefined);
+  s.accounts={run:async()=>"publico"};
+  await ask(question);
+  assert.match(out.at(-1),/registraste en el Club/);
+  s.accounts={run:async()=>"propia"};
+  await ask(other);
+  assert.equal(out.at(-1),answer);
+  const prior=changes()[0].id;
+  await save({topics:[lesson],disabled:["pedidos"],channels:{disponibilidad:"wa"}});
+  assert.deepEqual(await lookup(question,"stock"),{paused:true});
+  assert.deepEqual(await lookup("¿Cómo van mis pedidos?"),{paused:true});
+  await save({delay:15,start:"10:00"});
+  const restore=changes()[0].id;
+  assert.equal(changes().length,4);
+  assert.ok((await call("configure",{revision:s.cfg.revision,restore:prior})).error);
+  assert.ok((await call("configure",{revision:s.cfg.revision,restore},op)).error);
+  assert.ok((await call("configure",{revision:s.cfg.revision-1,restore})).error);
+  assert.ok((await call("configure",{revision:s.cfg.revision,restore})).value);
+  assert.equal(s.cfg.options.delay,15);
+  assert.equal(s.cfg.options.start,"10:00");
+  assert.equal(s.cfg.options.topics[0].membersOnly,true);
+  assert.equal(c.mode,"auto");
+  assert.equal(await lookup(question),undefined);
+  assert.deepEqual(await lookup("¿Cómo van mis pedidos?"),{topic:"pedidos"});
+  assert.equal(JSON.stringify(changes()).includes(answer),false);
+});
+
+test("las frases nuevas conservan las operaciones protegidas y el texto del Club llega a los dos canales",async t=>{
+  const {s,ask,call,out}=fixture();
+  t.after(()=>s.db.close());
+  const web={role:"OPERADOR",id:"coco-vocabulario"};
+  const phrase="¿Qué queda en la vitrina?",text="Podés coordinar la entrega con el equipo.";
+  const aliases=[...formsFor("disponibilidad",s.cfg.options).slice(1),phrase];
+  const options={...s.cfg.options,variants:{disponibilidad:aliases},clubAnswers:{envios_club:text}};
+  const result=await call("configure",{revision:s.cfg.revision,options});
+  assert.ok(result.value,result.error);
+  const match=createHash("sha256").update(questionKey(phrase)).digest("hex");
+  assert.deepEqual((await call("vocabulary",{lookup:{match,topic:null}},web)).value.lesson,{topic:"stock"});
+  assert.equal((await call("vocabulary",{lookup:{topic:"envios_club"}},web)).value.lesson.reply.text,text);
+  await ask(formsFor("envios_club",options)[0]);
+  assert.equal(out.at(-1),text);
+  s.accounts={run:async()=>["Ejemplo privado"]};
+  await ask(phrase);
+  assert.match(out.at(-1),/Ejemplo privado/);
+  const signal={origin:"a".repeat(64),meaning:"pedidos",at:Date.now()};
+  await call("vocabulary",{key:"cartelera",signal},web);
+  const version=expressions(s)[0].revision;
+  assert.ok((await call("decide",{decision:"ask",expression:"cartelera",version})).value);
+  assert.equal(expressions(s)[0].ask,true);
+  assert.equal(interpretExpression(s,"la cartelera").expression.hint,undefined);
+  assert.equal((await call("vocabulary",{key:"cartelera"},web)).value.hint,undefined);
+});
 
 test("las aclaraciones de chats distintos enseñan expresiones y siempre consultan la cuenta actual",async t=>{
   const {s,receive,call}=fixture();

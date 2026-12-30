@@ -28,8 +28,10 @@ export type Chat = {
   queued: boolean; draft: string | null; canSend: boolean; preview: string; failed: boolean;
 };
 export type TopicUsage = { count: number; at: number | null };
+export type CatalogChange = {id:string; at:number; author:string; label:string};
 type Question = TopicUsage & { question: string; answer: string };
 export type CatalogData = {
+  changes?: CatalogChange[];
   base: (Question & { id: string })[];
   custom: TopicUsage[];
   pending: Question[];

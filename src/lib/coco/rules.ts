@@ -5,8 +5,8 @@ export const operatorActions = ["inbox", "media", "qr", "cancelQR", "read", "tak
 export const publicAnswers = ["iniciar_inscripcion","despues_de_enviar_solicitud","numero_registrado","cambiar_avisos","consultar_avisos"] as const;
 export type ChatMode = "off" | "draft" | "auto";
 
-// Preguntas generales del Club. Las respuestas son fijas, separadas de los
-// textos libres de administración y de las operaciones sobre una cuenta.
+// Las respuestas informativas del Club se pueden editar por separado de las
+// operaciones sobre una cuenta y de la configuración de cobros.
 export const clubQuestions = {
   cultivo: ["¿Cómo funciona República Cannabis?", "¿Qué es el cultivo asociativo?", "¿Cómo funciona el club?", "¿Venden cannabis?", "¿Se vende algo?", "¿Qué cubren los aportes?"],
   vinculacion: ["¿Cómo me vinculo con la ONG?", "¿Cómo me asocio?", "¿Qué necesito para ser socio?", "¿Necesito REPROCANN?", "¿Cómo me vinculo al club?", "¿Cómo saco el REPROCANN?"],
@@ -90,7 +90,23 @@ export function questionKey(value: string) {
     .replace(/^que variedades (?:tienen|tenes)(?: hoy)?$/,"que variedades tienen");
 }
 
-const variants = z.array(z.string().trim().max(130)).max(12).transform(list=>list.filter(Boolean));
+export const maxVariants = 32;
+const variants = z.array(z.string().trim().max(130)).max(maxVariants).transform(list=>list.filter(Boolean));
+const channel = z.enum(["wa","web","both"]);
+export type Channel = z.infer<typeof channel>;
+// Solo operaciones de lectura. Nunca se decide el socio ni se arma un pedido
+// mediante una variante. Los dos canales conservan sus autorizaciones.
+const webTopics: Record<string,string> = {
+  disponibilidad:"stock", pedidos:"pedidos", historial:"historial", reprocann:"permiso",
+  cupo:"cupo", saldo:"cuenta", pagos:"pagos", turnos:"turnos", envios:"envios",
+  contacto:"club", datos:"datos",
+};
+export function portalTopic(id: string) {
+  return isClubTopic(id) ? id : Object.hasOwn(webTopics,id) ? webTopics[id] : undefined;
+}
+export function channelFor(id: string, options: { channels?: Partial<Record<string,Channel>> }): Channel {
+  return portalTopic(id) ? options.channels?.[id] ?? "both" : "wa";
+}
 type PhraseOptions = {
   topics: {question:string; variants?:string[]}[];
   variants?: Record<string,string[]>;
@@ -122,10 +138,17 @@ export const settings = z.object({
   mode: z.enum(["draft", "auto"]).default("draft"),
   style: z.string().trim().max(1200).default("Usá vos y un tono argentino cordial, claro y profesional. Evitá insultos, exceso de confianza y tecnicismos."),
   info: z.string().trim().max(4000).default(""),
-  topics: z.array(z.object({ question: line, answer: line, enabled: z.boolean().optional(), variants: variants.optional() })).max(20).default([]),
+  topics: z.array(z.object({
+    question: line, answer: line, enabled: z.boolean().optional(), variants: variants.optional(),
+    title: z.string().trim().min(1).max(72).optional(), channel: channel.optional(),
+    membersOnly: z.boolean().optional(), draft: z.boolean().optional(),
+  })).max(20).default([]),
+  channels: z.record(z.string().refine(key=>!!portalTopic(key)),channel).optional(),
+  dismissed: z.array(z.string().trim().min(1).max(130)).max(150).optional(),
+  clubAnswers: z.partialRecord(z.enum(clubTopics),line).optional(),
   variants: z.record(z.string().refine(key=>Object.hasOwn(phrases,key)),variants).optional(),
   answers: z.partialRecord(z.enum(publicAnswers),line).optional(),
-  disabled: z.array(z.string().regex(/^[a-z_]{1,48}$/)).max(40).default([]),
+  disabled: z.array(z.string().regex(/^[a-z_]{1,48}$/)).max(64).default([]),
   handoff: z.string().trim().max(600).default("reclamo, queja, urgente, encargado"),
   delay: z.number().int().min(0).max(120).default(8),
   scheduled: z.boolean().default(false),

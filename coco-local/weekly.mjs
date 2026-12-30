@@ -60,7 +60,7 @@ async function suggest(s,report,respond) {
   const options=s.cfg.options;
   const known=questionIndex(options).index;
   const choices=[...options.topics,...publicTopics.map(t=>({...t,variants:formsFor(t.id,options).slice(1),
-    answer:options.answers?.[t.id] || t.answer}))].filter(t=>t.enabled!==false && !options.disabled.includes(t.id));
+    answer:options.answers?.[t.id] || t.answer}))].filter(t=>!t.membersOnly && !t.draft && t.channel!=="web" && t.enabled!==false && !options.disabled.includes(t.id));
   // Las líneas de información pública ya verificadas también pueden dar
   // lugar a respuestas nuevas. No aceptar texto libre generado por el motor.
   const compiled=choices.length;
