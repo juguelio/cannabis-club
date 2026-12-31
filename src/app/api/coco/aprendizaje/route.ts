@@ -6,6 +6,7 @@ import { fail } from "@/lib/http";
 import { allowed } from "@/lib/coco/quality";
 import { assertPost, normalized, privateJson } from "@/lib/coco/quality-server";
 import { summarize } from "@/lib/coco/quality-report";
+import { isReview, orderExamples, orderReview, privateReview } from "@/lib/coco/web-review";
 import { Prisma } from "@prisma/client";
 
 const scope = z.enum(["ADMIN", "SOCIO"]);
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
 
 const decision = z.strictObject({
   scope,
-  question: normalized,
+  question: z.union([normalized, z.enum([orderReview, privateReview])]),
   revision: z.number().int().nonnegative(),
   state: z.enum(["approved", "dismissed", "open"]),
   topic: z.string().max(24).optional(),
@@ -53,13 +54,17 @@ export async function POST(req: Request) {
     assertPost(req);
     const input = decision.parse(await req.json().catch(() => null));
     const { scope, question, revision, state, topic } = input;
-    if (state === "approved" ? !allowed(scope, topic) : topic !== undefined)
+    if (state === "approved" ? isReview(question) || !allowed(scope, topic) : topic !== undefined)
       throw badRequest("COCO_TEMA", "Elegí una consulta disponible para ese perfil.");
     await prisma.$transaction(async (tx) => {
       const key = { scope, question };
       const current = await tx.cocoWebRule.findUnique({ where: { scope_question: key } });
       if ((current?.revision ?? 0) !== revision) throw changed();
-      if (!current && !(await tx.cocoWebEvent.findFirst({ where: key, select: { id: true } }))) throw notFound();
+      const where = question === orderReview ? { scope, question: { in: Object.keys(orderExamples) } }
+        : question === privateReview ? {
+          scope, question: null, OR: [{ outcome: { not: "answer" } }, { vote: "bad" }, { repeated: true }],
+        } : key;
+      if (!current && !(await tx.cocoWebEvent.findFirst({ where, select: { id: true } }))) throw notFound();
       if (!current && state === "open") throw changed();
       const data = { state, topic: topic ?? null };
       if (current) {

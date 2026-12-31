@@ -29,7 +29,8 @@ import { pickupPreference, visitFollowUp, visitPreference } from "@/lib/coco/vis
 import { names, safeQuestion, type Destination, type QualityAnswer } from "@/lib/coco/quality";
 import { normalize, questionKey } from "@/lib/coco/rules";
 import { clarification, correctsMeaning, isMeaning } from "@/lib/coco/language";
-import { contextLifetime, contextTopic, memberHome, memberPrompt, mentionedVariety, orderClarification, requestedGrams, unclearOrder, type PortalTarget } from "@/lib/coco/portal";
+import { contextLifetime, contextTopic, memberHome, memberPrompt, mentionedVariety, orderChoice, requestedGrams, type PortalTarget } from "@/lib/coco/portal";
+import { orderPattern } from "@/lib/coco/web-review";
 import { adminExamples, interpret, memberExamples, memberPair, type Answer, type Draft } from "@/lib/coco/web";
 import { AssistedOrder } from "./web-order";
 import { CocoMascot, type CocoAction } from "./mascot";
@@ -165,23 +166,22 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     }
     const now = new Date().getTime();
     const recent = turns.filter((turn) => turn.topic && now - turn.at < contextLifetime).slice(-6).reverse();
-    if (!admin && !direct && unclearOrder(questionKey(question))) {
-      animate("ayuda");
-      setText("");
-      const turn = {
-        topic: "aclarar_pedido", question, answer: { title: "Te ayudo con tu pedido", text: orderClarification },
-        at: new Date().getTime(), time: time.format(new Date()),
-      };
-      setTurns((t) => [...t.slice(-15), turn]);
-      return;
-    }
+    const pattern = !direct && !shortcut ? orderPattern(question, admin) : undefined;
     const previous = contextTopic(questionKey(question), recent.map((t) => t.topic!));
     const pair = !admin && !direct ? memberPair(question, previous) : undefined;
     const pending = !admin && !direct && !shortcut && last?.quality &&
       (last.quality.clarify || (last.quality.interpreted && correctsMeaning(question))) && now - last.at < contextLifetime
       ? last.quality : undefined;
     const clarified = pending && clarification(question, isMeaning(pending.suggestion) ? pending.suggestion : undefined);
-    const query = direct ? { topic: direct } : clarified ? { topic: clarified } : interpret(question, admin, previous);
+    const query = pattern ? null : direct ? { topic: direct } : clarified ? { topic: clarified } : interpret(question, admin, previous);
+    if (last?.quality?.orderHelp && last.quality.ticket && now - last.at < contextLifetime) {
+      const choice = shortcut ? query?.topic : orderChoice(questionKey(question));
+      if (choice && choice === query?.topic && (choice === "armar" || choice === "pedidos" || choice === "historial")) {
+        void api(admin ? "/api/coco/interno/calidad" : "/api/portal/coco/calidad", {
+          body: { action: "choice", expectedAccount: memberId, ticket: last.quality.ticket, choice: choice === "armar" ? "nuevo" : choice },
+        }).catch(() => undefined);
+      }
+    }
     const gramos = query?.topic === "armar" ? requestedGrams(question) : undefined;
     const pickup = query?.topic === "armar" ? pickupPreference(question) : {};
     if (floating && !admin && query?.topic === "armar" && !gramos) {
@@ -208,9 +208,10 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
     // Cada parte tiene su propia verificación de sesión, resultado y valoración.
     // La pregunta completa queda en el componente, incluso al retomar un tema.
     const consult = async (part: string, target?: string) => {
-      const key = shortcut ? null : safeQuestion(part);
-      const repeated = !!key && turns.slice(-4).some((t) => safeQuestion(t.question) === key);
-      const match=admin||shortcut||clarified?undefined:await lookupKey(part);
+      const key = shortcut ? null : pattern ?? safeQuestion(part);
+      const repeated = !shortcut && turns.slice(-4).some((t) => !key || pattern
+        ? !!normalize(part) && normalize(t.question) === normalize(part) : safeQuestion(t.question) === key);
+      const match=admin||shortcut||clarified||pattern?undefined:await lookupKey(part);
       return api<QualityAnswer>(admin ? "/api/coco/interno/calidad" : "/api/portal/coco/calidad", {
         body: { action: "ask", expectedAccount: memberId, topic: target ?? null, question: key, repeated, match },
       });
@@ -283,7 +284,7 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
       preferred,
       question,
       answer: { ...answer, draft: undefined },
-      topic,
+      topic: quality?.orderHelp ? "aclarar_pedido" : topic,
       quality,
       at: new Date().getTime(),
       time: time.format(new Date()),
@@ -401,6 +402,18 @@ export function WebAssistant({ admin = false, memberId, floating = false, initia
                         );
                       }}
                     />
+                  )}
+                  {quality?.orderHelp && index === turns.length - 1 && (
+                    <div className="cw-links" role="group" aria-label="Opciones de pedido">
+                      {!admin && <button className="btn btn-sm" disabled={busy}
+                        onClick={() => void ask(memberPrompt.armar, true)}>Pedido nuevo</button>}
+                      <button className="btn btn-sm btn-quiet" disabled={busy}
+                        onClick={() => void ask(admin ? "Pedidos del Club" : "Mis pedidos", true, "pedidos")}>
+                        {admin ? "Pedidos del Club" : "Ver activos"}
+                      </button>
+                      {!admin && <button className="btn btn-sm btn-quiet" disabled={busy}
+                        onClick={() => void ask(memberPrompt.historial, true, "historial")}>Ver historial</button>}
+                    </div>
                   )}
                   {quality?.ticket && (
                     <WebRating

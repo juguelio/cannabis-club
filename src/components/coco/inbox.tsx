@@ -11,6 +11,7 @@ import {
 import { cocoApi as api } from "@/lib/coco/client";
 import { ApiError, errMsg } from "@/lib/client";
 import type { Chat, Feedback, Inbox } from "@/lib/coco/admin";
+import type { Group } from "@/lib/coco/quality";
 import { normalize } from "@/lib/coco/rules";
 import { Dialog } from "../dialog";
 import { useToast } from "../toast";
@@ -18,6 +19,7 @@ import { Conversation, stamp } from "./conversation";
 import { CocoMascot } from "./mascot";
 import { Connections, Preferences } from "./settings";
 import { Modal } from "./center-ui";
+import { WebPending, usePendingWeb } from "./web-pending";
 import "./center.css";
 
 const LearningCenter=dynamic(()=>import("./center").then(m=>m.LearningCenter),{loading:()=> <p role="status">Abriendo el catálogo…</p>});
@@ -55,6 +57,9 @@ export function CocoInbox({ number, operator, startLearning=false }: { number: s
   const [section,setSection] = useState("");
   const [simulation,setSimulation] = useState("");
   const learning=tab==="Centro de aprendizaje";
+  const [webFocus, setWebFocus] = useState<Group>();
+  const webPending = usePendingWeb(learning && !operator && section !== "Revisión web");
+  const web = { pending: webPending, open: (group?: Group) => { setWebFocus(group); setSection("Revisión web"); } };
   const simulator=learning && section==="Simulador";
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState(1);
@@ -144,16 +149,19 @@ export function CocoInbox({ number, operator, startLearning=false }: { number: s
   if(learning&&!operator)return <div className="cc">
     <div className="kh-backbar">
       <Link href="/coco" className="cc-link"><ArrowLeft size={16}/>Volver a COCO</Link>
-      <button type="button" className="cc-link" onClick={()=>setSection("Revisión web")}><Globe size={16}/>Revisión web</button>
+      <button type="button" className="cc-link" onClick={()=>web.open()}><Globe size={16}/>Revisión web
+        {!!webPending?.length && <span className="cc-count" aria-hidden="true">{webPending.length}</span>}
+      </button>
     </div>
     {errorNote}
     {data&&cfg?.catalog&&cfg.learning?<LearningCenter config={cfg} act={act} busy={busy} section={section} select={setSection}
-      data={data} simulation={simulation} setSimulation={setSimulation}
+      data={data} simulation={simulation} setSimulation={setSimulation} web={web}
       openChat={id=>{setSection("");setSelected(id);setSearch("");setFilter("Todos");setTab("Chats");}}/>:
       <div className="panel cc-section"><h1 className="page-title">Centro de aprendizaje</h1>
-        <p role="status">{error?"El catálogo necesita la conexión con la Mac. La revisión web sigue disponible.":"Consultando el conocimiento de COCO…"}</p></div>}
-    {section==="Revisión web"&&<Modal title="Revisión web" close={()=>setSection("")} legacy>
-      <QualityBoard learning={cfg?.learning} select={cfg?.learning?(s=>setSection(s==="Conocimiento"?"Para revisar":s)):undefined}/>
+        <p role="status">{error?"El catálogo necesita la conexión con la Mac. La revisión web sigue disponible.":"Consultando el conocimiento de COCO…"}</p>
+        {!!webPending?.length && <div className="kh"><div className="kh-dialog-body"><WebPending {...web}/></div></div>}</div>}
+    {section==="Revisión web"&&<Modal title="Revisión web" close={()=>{setWebFocus(undefined);setSection("")}} legacy>
+      <QualityBoard focus={webFocus} learning={cfg?.learning} select={cfg?.learning?(s=>{setWebFocus(undefined);setSection(s==="Conocimiento"?"Para revisar":s)}):undefined}/>
     </Modal>}
   </div>;
   if (!data || !cfg) return <div className="cc">

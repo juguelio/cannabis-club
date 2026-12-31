@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Archive,
   BookOpen,
@@ -34,12 +34,11 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
-import { api } from "@/lib/client";
 import { alwaysSent, changeLabel, communicationPrompt, communicationReceipt, communicationScope, communicationStatus } from "@/lib/coco/communications";
 import type { Inbox } from "@/lib/coco/admin";
 import { expressionKey, type Expression } from "@/lib/coco/language";
 import { audiences, channelNames, example, libraryTopics, sourceName, topicMatches, type Topic } from "@/lib/coco/library";
-import type { Summary } from "@/lib/coco/quality";
+import { orderPattern, orderHelp } from "@/lib/coco/web-review";
 import { handoff, isClubTopic, normalize, portalTopic, questionKey, type Options } from "@/lib/coco/rules";
 import { interpret } from "@/lib/coco/web";
 import { Button, Field, Mark, Modal, Option, Preview } from "./center-ui";
@@ -47,8 +46,10 @@ import type { Controls } from "./inbox";
 import { Corrections, ExpressionRow, Simulator, Vocabulary } from "./learning";
 import { Performance } from "./performance";
 import { Teach, type EditMode } from "./teach";
+import { WebPending, type WebQueue } from "./web-pending";
 
 type Props = Controls & {
+  web: WebQueue;
   data: Inbox;
   section: string;
   select: (section: string) => void;
@@ -125,13 +126,15 @@ function Probe({
   const key = questionKey(q);
   const name = expressionKey(q);
   const language = expressions.find((e) => e.key === name);
-  const intent = interpret(q, false)?.topic;
+  const clarification = channel === "web" && orderPattern(q, false);
+  const intent = clarification ? undefined : interpret(q, false)?.topic;
   const exact = key ? list.find((t) => t.forms.some((f) => questionKey(f) === key)) : undefined;
   const learned = language && list.find((t) => t.learned.includes(language));
   const inferred = intent ? list.find((t) => portalTopic(t.id) === intent) : undefined;
   const account = channel === "web" && intent !== "club" && !isClubTopic(intent) && inferred;
   const t = account || exact || learned || inferred;
   function previewAnswer() {
+    if (clarification) return orderHelp(false).text;
     const reason = handoff(q, options, t?.id);
     if (channel === "wa" && reason && !(reason === "Consulta reservada" && isClubTopic(t?.id)))
       return "Esta consulta requiere atención del equipo.";
@@ -175,7 +178,7 @@ function Probe({
           {t?.id==="avisos" && (!visitor||channel==="web") && answer===example(t,channel) ?
             <PreferencePreview question={q} channel={channel} key={channel+q}/> :
             <Preview question={q} text={answer} web={channel === "web"} />}
-          {!t && (
+          {!t && !clarification && (
             <button className="kh-text" onClick={() => teach(q.trim())}>
               <Plus />
               Enseñarle esta frase
@@ -191,7 +194,7 @@ function Probe({
   );
 }
 
-export function LearningCenter({ config, act, busy, section, select, data, simulation, setSimulation, openChat }: Props) {
+export function LearningCenter({ config, act, busy, section, select, data, simulation, setSimulation, openChat, web }: Props) {
   const catalog = config.catalog!,
     learning = config.learning!,
     options = config.options;
@@ -205,22 +208,6 @@ export function LearningCenter({ config, act, busy, section, select, data, simul
   const [edit, setEdit] = useState<EditMode>("new");
   const [seed, setSeed] = useState("");
   const [term, setTerm] = useState("");
-  const [web, setWeb] = useState<number>();
-  const reviewing = section === "Revisión web";
-  useEffect(() => {
-    if (reviewing) return;
-    let live = true;
-    api<Summary>("/api/coco/aprendizaje?days=7&scope=")
-      .then((report) => {
-        if (live) setWeb(report.groups.filter((g) => g.recent).length);
-      })
-      .catch(() => {
-        if (live) setWeb(undefined);
-      });
-    return () => {
-      live = false;
-    };
-  }, [reviewing]);
   const filtered = search ? list.filter((t) => topicMatches(t, search)) : list;
   const topic = filtered.find((t) => t.id === selected) || filtered[0] || list[0];
   const all = forms(topic);
@@ -231,7 +218,7 @@ export function LearningCenter({ config, act, busy, section, select, data, simul
   const suggestions = expressions.filter((x) => x.conflict || x.hint);
   const pending = catalog.pending.filter((x) => !options.dismissed?.includes(questionKey(x.question)));
   const proposals = learning.proposals.filter((p) => p.state === "pending");
-  const count = pending.length + proposals.length + suggestions.length + (web || 0);
+  const count = pending.length + proposals.length + suggestions.length + (web.pending?.length ?? 0);
   const history = catalog.changes ?? [];
   const expression = expressions.find((x) => x.key === term);
   const controls = { config, busy, act };
@@ -337,7 +324,7 @@ export function LearningCenter({ config, act, busy, section, select, data, simul
             {input}
             <button className={"kh-button" + (count ? " kh-inbox" : "")} onClick={() => select("Para revisar")}>
               <Tray />
-              {count ? count + " para revisar" : web === undefined ? "Para revisar" : "Al día"}
+              {count ? count + " para revisar" : !web.pending ? "Para revisar" : "Al día"}
             </button>
             <Button click={() => select("Probar COCO")}>
               <MessagesSquare />
@@ -591,22 +578,14 @@ export function LearningCenter({ config, act, busy, section, select, data, simul
       )}
       {section === "Para revisar" && (
         <Modal title={section} close={close}>
-          {count === 0 && web !== undefined && <p>Estás al día. No quedaron consultas para revisar.</p>}
+          {count === 0 && web.pending && <p>Estás al día. No quedaron consultas para revisar.</p>}
+          <WebPending {...web}/>
           {!!proposals.length && (
             <Option
               icon={ClipboardCheck}
               label="Correcciones pendientes"
               description={proposals.length + " para revisar en WhatsApp"}
               click={() => select("Correcciones")}
-            />
-          )}
-          {(web === undefined || web > 0) && (
-            <Option
-              icon={Globe}
-              label="Revisión web"
-              tone="blue"
-              description={web === undefined ? "Abrir la revisión del portal" : web + " para revisar en los últimos 7 días"}
-              click={() => select("Revisión web")}
             />
           )}
           {suggestions.map((s) => (
