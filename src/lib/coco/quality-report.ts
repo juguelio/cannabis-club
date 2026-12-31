@@ -1,7 +1,9 @@
 import {
   allowed,
+  byPriority,
   safeQuestion,
   suggest,
+  title,
   type Counts,
   type Decision,
   type Destination,
@@ -9,6 +11,7 @@ import {
   type Scope,
   type Summary,
 } from "./quality";
+import { choices, choiceLabel, isOrderPattern, isReview, orderExamples, privateReview, reviewKey } from "./web-review";
 
 export type Bucket = {
   scope: string;
@@ -42,6 +45,7 @@ export function summarize(rows: Bucket[], prior: Bucket[], rules: Rule[], days: 
     counts: empty(),
     previous: empty(),
     groups: [],
+    protectedGroups: [],
     omitted: 0,
     days,
     from: from.toISOString(),
@@ -75,42 +79,80 @@ export function summarize(rows: Bucket[], prior: Bucket[], rules: Rule[], days: 
     }
     return entry;
   }
-  function valid(scope: string, q: string | null): scope is Scope {
-    return ["ADMIN", "SOCIO"].includes(scope) && !!q && safeQuestion(q) === q;
+  function valid(scope: string): scope is Scope {
+    return scope === "ADMIN" || scope === "SOCIO";
+  }
+  function bucketKey(b: Bucket) {
+    if (isOrderPattern(b.question)) return reviewKey(b.question);
+    if (b.question && safeQuestion(b.question) === b.question) return b.question;
+    return privateReview;
   }
   for (const rule of rules) {
-    if (!valid(rule.scope, rule.question)) continue;
+    if (!valid(rule.scope) || (!isReview(rule.question) && safeQuestion(rule.question) !== rule.question)) continue;
     const g = group(rule.scope, rule.question).group;
     g.state = rule.state as Decision;
     g.revision = rule.revision;
-    if (g.state === "approved" && allowed(g.scope, rule.topic)) g.active = rule.topic;
+    if (!isReview(g.question) && g.state === "approved" && allowed(g.scope, rule.topic)) g.active = rule.topic;
     g.last = rule.updatedAt.toISOString();
   }
   for (const b of prior) {
-    add(report.previous, b);
-    if (valid(b.scope, b.question)) group(b.scope, b.question!).group.previous += b._count._all;
+    const issues = add(report.previous, b);
+    if (!valid(b.scope)) continue;
+    const key = bucketKey(b);
+    if (key !== privateReview || issues) group(b.scope, key).group.previous += b._count._all;
   }
   for (const b of rows) {
-    add(report.counts, b);
+    const signals = add(report.counts, b);
+    if (!valid(b.scope)) continue;
     const n = b._count._all;
-    if (!valid(b.scope, b.question)) {
+    const key = bucketKey(b);
+    if (key === privateReview) {
       report.omitted += n;
-      continue;
+      if (!signals) continue;
     }
-    const { group: g, votes, topics } = group(b.scope, b.question!);
+    const { group: g, votes, topics } = group(b.scope, key);
     const issues = add(g, b);
     const at = b._max.createdAt?.toISOString() ?? "";
     if (at > g.last) g.last = at;
-    if (g.revision !== b.revision && g.state !== "open") {
+    const before = g.revision !== b.revision && g.state !== "open";
+    if (isReview(key)) {
+      const label = isOrderPattern(b.question)
+        ? orderExamples[b.question]
+        : allowed(g.scope, b.wanted)
+          ? "Buscaba · " + title(b.wanted)
+          : allowed(g.scope, b.topic)
+            ? "COCO interpretó · " + title(b.topic)
+            : "Sin coincidencia";
+      const variants = (g.variants ??= []);
+      let variant = variants.find((v) => v.label === label);
+      if (!variant) {
+        variant = { label, total: 0, recent: 0, selections: {} };
+        variants.push(variant);
+      }
+      variant.total += n;
+      const choice = choices.find((c) => c === b.wanted);
+      if (choice && isOrderPattern(b.question)) {
+        const option = choiceLabel(choice, b.scope === "ADMIN");
+        variant.selections[option] = (variant.selections[option] ?? 0) + n;
+      }
+      if (!before) variant.recent += issues;
+    }
+    if (before) {
       g.before += n;
       continue;
     }
     g.recent += issues;
+    if (isReview(key)) continue;
     if (b.topic) topics.set(b.topic, (topics.get(b.topic) ?? 0) + n);
     if (b.vote === "bad" && allowed(g.scope, b.wanted)) votes.set(b.wanted, (votes.get(b.wanted) ?? 0) + n);
   }
   for (const { group: g, votes, topics } of groups.values()) {
     if (!g.total && g.state !== "approved") continue;
+    if (isReview(g.question)) {
+      g.variants?.sort((a, b) => b.recent - a.recent || b.total - a.total || a.label.localeCompare(b.label));
+      report.protectedGroups.push(g);
+      continue;
+    }
     g.original = [...topics].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     const ranking = [...votes].sort((a, b) => b[1] - a[1]);
     const best = ranking[0];
@@ -121,6 +163,7 @@ export function summarize(rows: Bucket[], prior: Bucket[], rules: Rule[], days: 
     }
     report.groups.push(g);
   }
-  report.groups.sort((a, b) => b.recent - a.recent || b.total - a.total || b.last.localeCompare(a.last));
+  report.groups.sort(byPriority);
+  report.protectedGroups.sort(byPriority);
   return report;
 }

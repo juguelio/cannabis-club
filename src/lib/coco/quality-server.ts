@@ -12,6 +12,7 @@ import { allowed, safeQuestion, suggest, type Scope, type QualityAnswer } from "
 import { expressionKey, hintQuestion, isMeaning, meaningQuestion } from "./language";
 import { sharedExpression } from "./language-server";
 import { contextLifetime } from "./portal";
+import { choices, isOrderPattern, orderHelp, reviewKey } from "./web-review";
 
 export const normalized = z
   .string()
@@ -21,10 +22,15 @@ export const normalized = z
 const request = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("ask"),
-    question: normalized.nullable(),
+    question: z.union([normalized, z.string().refine(isOrderPattern)]).nullable(),
     match: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     topic: z.string().max(24).nullable(),
     repeated: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal("choice"),
+    ticket: z.uuid(),
+    choice: z.enum(choices),
   }),
   z.strictObject({
     action: z.literal("rate"),
@@ -68,6 +74,19 @@ export async function qualityRequest(req: Request, scope: Scope) {
         throw forbidden();
     } else if (expectedAccount !== undefined) throw forbidden();
     const input = request.parse(rest);
+    // Es una señal sobre la aclaración anterior. No ejecuta la opción elegida.
+    if (input.action === "choice") {
+      if (scope === "ADMIN" && input.choice !== "pedidos") throw invalid();
+      const changed = await prisma.cocoWebEvent.updateMany({
+        where: {
+          id: eventId(input.ticket, session.id, scope), scope, outcome: "clarify",
+          createdAt: { gte: new Date(Date.now() - contextLifetime) },
+        },
+        data: { wanted: input.choice },
+      });
+      if (!changed.count) throw notFound("No encontramos esa aclaración.");
+      return privateJson({ ok: true });
+    }
     if (input.action === "rate") {
       if (input.wanted !== undefined && (input.vote !== "bad" || !allowed(scope, input.wanted))) throw invalid();
       const [changed] = await prisma.cocoWebEvent.updateManyAndReturn({
@@ -89,14 +108,17 @@ export async function qualityRequest(req: Request, scope: Scope) {
 
     const { question, repeated } = input;
     if (input.topic !== null && !allowed(scope, input.topic)) throw invalid();
+    const needsOrderHelp = isOrderPattern(question);
+    if (needsOrderHelp && (input.match || input.topic !== null)) throw invalid();
     // Los accesos directos y las consultas que incluyen una referencia privada
     // no se pueden reasignar. Una regla nunca equivale a una respuesta precargada.
-    const rule = question
-      ? await prisma.cocoWebRule.findUnique({ where: { scope_question: { scope, question } } }).catch(() => null)
-      : null;
+    const review = await prisma.cocoWebRule.findUnique({
+      where: { scope_question: { scope, question: reviewKey(question) } },
+    }).catch(() => null);
+    const rule = question && !needsOrderHelp ? review : null;
     const key = scope === "SOCIO" && !rule && question && input.topic === null ? expressionKey(question) : undefined;
     const chosen = rule?.state === "approved" && allowed(scope, rule.topic) ? rule.topic : input.topic;
-    const learned = scope==="SOCIO" && (key || input.match || chosen) ? await sharedExpression(key,undefined,{
+    const learned = !needsOrderHelp && scope==="SOCIO" && (key || input.match || chosen) ? await sharedExpression(key,undefined,{
       match:rule?.state==="approved"?undefined:input.match, topic:chosen,
     }) : undefined;
     const lesson=learned?.lesson;
@@ -112,12 +134,15 @@ export async function qualityRequest(req: Request, scope: Scope) {
             topic,
             outcome,
             repeated,
-            revision: rule?.revision ?? 0,
+            revision: review?.revision ?? 0,
           },
           select: { id: true },
         })
         .then(() => ticket)
         .catch(() => undefined);
+    }
+    if (needsOrderHelp) {
+      return privateJson({ answer: orderHelp(scope === "ADMIN"), orderHelp: true, ticket: await record("clarify") });
     }
     if (lesson?.paused) return privateJson({answer:{title:"Tema en pausa",text:"Esta consulta está en pausa. Podés pedir ayuda al equipo del Club."}});
     const clarify = !!key && !topic && !lesson?.reply && !learned?.blocked;

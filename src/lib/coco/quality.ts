@@ -1,6 +1,7 @@
 import { clubTopics, normalize, type ClubTopic } from "./rules";
 import { clubIntent, knowledge } from "./knowledge";
 import { expressionKey } from "./language";
+import { orderReview, privateReview } from "./web-review";
 import { adminTopics, memberTopics, type Answer, type InternalQuery, type MemberQuery } from "./web";
 
 export type Scope = "ADMIN" | "SOCIO";
@@ -46,6 +47,7 @@ export type QualityAnswer = {
   unknown?: boolean;
   suggestion?: Destination;
   clarify?: boolean;
+  orderHelp?: boolean;
   interpreted?: boolean;
 };
 export type Evaluation = { vote: "good" | "bad"; wanted?: Destination };
@@ -72,15 +74,26 @@ export type Group = Counts & {
   proposed: Destination | null;
   support: number;
   before: number;
+  variants?: { label: string; total: number; recent: number; selections: Record<string, number> }[];
 };
 export type Summary = {
   counts: Counts;
   previous: Counts;
   groups: Group[];
+  protectedGroups: Group[];
   omitted: number;
   days: number;
   from: string;
 };
+
+export const groupTitle = (g: Group) =>
+  g.question === orderReview ? "Pedidos · Aclarar la intención"
+    : g.question === privateReview ? "Consultas sin texto" : g.question;
+export const byPriority = (a: Group, b: Group) =>
+  b.recent - a.recent || b.total - a.total || b.last.localeCompare(a.last);
+export function webGroups(report: Summary) {
+  return [...report.groups, ...(report.protectedGroups ?? [])].sort(byPriority);
+}
 
 // Vocabulario cerrado. Si falta una sola palabra, se cuenta el evento sin conservar la frase.
 // La misma función se ejecuta antes de salir del navegador y al validar en el servidor.

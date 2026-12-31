@@ -28,6 +28,7 @@
 .cq-tabs button[aria-pressed=true] {background:var(--leaf);border-color:var(--leaf);color:var(--leaf-ink)}
 .cq-tabs button:hover {border-color:var(--leaf)}
 .cq-search {position:relative;max-width:100%}
+.cq-actions .cq-search input {width:100%}
 .cq-search svg {position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
 .cq-search input {padding-left:35px}
 .cq-empty {display:grid;justify-items:center;gap:6px;text-align:center;padding:26px 8px}
@@ -37,6 +38,21 @@
 .cq-times {display:grid;text-align:right}
 .cq-signals span {border:1px solid var(--line);border-radius:18px;color:var(--ink-2);padding:4px 9px;font-size:12px}
 .cq-signals:empty {display:none}
+.cq-signals .cq-status {color:var(--leaf-text);background:var(--leaf-soft);border-color:transparent;font-weight:650}
+.cq-private,.cq-response {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.cq-private>p {display:flex;align-items:flex-start;gap:8px}
+.cq-private>p svg {margin-top:2px}
+.cq-variants {border-radius:13px;border:1px solid var(--line);overflow:hidden;font-size:14px}
+.cq-variants>div {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:12px 15px;overflow-wrap:anywhere}
+.cq-variants>div+div {border-top:1px solid var(--line-soft)}
+.cq-variants>div:first-child {background:var(--paper-2);font-size:13px}
+.cq-variants b:last-child {font-variant-numeric:tabular-nums}
+.cq-variants span small {display:block;margin-top:4px;color:var(--leaf-text)}
+.cq-response {background:var(--leaf-soft);color:var(--leaf-text);border-radius:12px;padding:14px;gap:4px}
+.cq-response p {color:var(--ink-2)}
+.cq-focused .cq-case {gap:14px}
+.cq-focused h4 {font-size:22px}
+.cq-queue .cq-actions button {display:inline-flex;gap:7px;align-items:center}
 .cq-comparison {display:grid;grid-template-columns:1fr 22px 1fr;gap:10px;align-items:center;border-radius:13px;background:var(--paper-2);padding:14px}
 .cq-comparison div {display:grid;gap:3px}
 .cq-comparison div:last-child {color:var(--leaf-text)}

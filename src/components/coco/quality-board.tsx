@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ArrowRight,
   BadgeCheck,
@@ -10,26 +10,29 @@ import {
   MessageCircle,
   RefreshCw,
   Search,
+  ShieldCheck,
   TrendingUp,
 } from "lucide-react";
 import { api, errMsg } from "@/lib/client";
 import {
   destinations,
+  groupTitle,
   names,
   safeQuestion,
   title,
+  webGroups,
   type Group,
   type Destination,
   type Scope,
-  type Summary,
   type Decision,
 } from "@/lib/coco/quality";
 import { interpret, type Answer } from "@/lib/coco/web";
+import { isReview, orderExamples, orderHelp, orderPattern, orderReview, privateReview } from "@/lib/coco/web-review";
+import { defaultDays, endpoint, profile, useWebReport } from "./web-pending";
 import { normalize } from "@/lib/coco/rules";
 import type { Learning } from "@/lib/coco/admin";
 import "./quality.css";
 
-const profile = { ADMIN: "Administración", SOCIO: "Portal de socios" };
 const when = new Intl.DateTimeFormat("es-AR", {
   day: "numeric",
   month: "short",
@@ -37,7 +40,14 @@ const when = new Intl.DateTimeFormat("es-AR", {
   timeZone: "America/Argentina/Buenos_Aires",
 });
 const filters = ["Para revisar", "Repetidas", "Todas", "Aprobadas", "Archivadas"] as const;
-const endpoint = "/api/coco/aprendizaje";
+const reasons = [
+  { name: "Aclaraciones de pedido", matches: (g: Group) => g.question === orderReview },
+  { name: "Consultas sin texto", matches: (g: Group) => g.question === privateReview },
+  { name: "Sin respuesta", matches: (g: Group) => g.miss > 0 },
+  { name: "No sirvió", matches: (g: Group) => g.bad > 0 },
+  { name: "Repreguntas", matches: (g: Group) => g.repeats > 0 },
+  { name: "Errores técnicos", matches: (g: Group) => g.errors > 0 },
+];
 const family = (g: Group) => g.proposed ?? g.active ?? g.original;
 function related(groups: Group[]) {
   const stats = new Map<string, { variants: Set<string>; signals: number }>();
@@ -51,59 +61,77 @@ function related(groups: Group[]) {
   }
   return [...stats].filter(([, row]) => row.variants.size > 1).sort((a, b) => b[1].signals - a[1].signals);
 }
-type Props = { learning?: Learning; select?: (tab: string) => void };
-export function QualityBoard({ learning, select }: Props) {
-  const [days, setDays] = useState(7);
+type Props = { learning?: Learning; select?: (tab: string) => void; focus?: Group };
+export function QualityBoard({ learning, select, focus }: Props) {
+  const [focused, setFocused] = useState(focus);
+  const [days, setDays] = useState(defaultDays);
   const [scope, setScope] = useState<Scope | "">("");
-  const [report, setReport] = useState<Summary>();
-  const [error, setError] = useState("");
-  const [version, reload] = useState(0);
+  const { report, error, refresh: reload } = useWebReport(true, scope, days);
   const [notice, notify] = useState("");
   const [filter, setFilter] = useState<string>(filters[0]);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
+  const [reason, setReason] = useState("");
   const [limit, setLimit] = useState(12);
-  useEffect(() => {
-    let active = true;
-    api<Summary>(endpoint + "?days=" + days + "&scope=" + scope)
-      .then((d) => {
-        if (active) {
-          setReport(d);
-          setError("");
-        }
-      })
-      .catch((e) => {
-        if (active) setError(errMsg(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [scope, days, version]);
   function refresh(note = "") {
     notify(note);
-    setError("");
-    setReport(undefined);
+    setFocused(undefined);
     setSelected("");
     setLimit(12);
-    reload((v) => v + 1);
+    reload();
   }
-  const data = report?.groups ?? [];
+  const data = report ? webGroups(report) : [];
   const topics = related(data);
+  const byReason = reasons.find((r) => r.name === reason);
   const matching = data.filter((g) => {
+    if (byReason && !byReason.matches(g)) return false;
     if (selected && family(g) !== selected) return false;
     if (filter === filters[0] && !g.recent) return false;
     if (filter === filters[1] && g.total < 2) return false;
     if (filter === filters[2] && !g.total) return false;
     if (filter === filters[3] && g.state !== "approved") return false;
-    if (filter === filters[4] && g.state !== "dismissed") return false;
+    if (filter === filters[4] && (g.state !== "dismissed" || g.recent)) return false;
+    if (g.question === orderReview) {
+      const pattern = orderPattern(search, g.scope === "ADMIN");
+      if (pattern) return g.variants?.some((v) => v.label === orderExamples[pattern]);
+    }
     return normalize(
-      [g.question, g.proposed && names[g.proposed], g.original && title(g.original), g.active && names[g.active]].join(
-        " ",
-      ),
+      [
+        groupTitle(g),
+        g.variants?.map((v) => v.label).join(" "),
+        g.proposed && names[g.proposed],
+        g.original && title(g.original),
+        g.active && names[g.active],
+      ].join(" "),
     ).includes(normalize(search));
   });
   if (filter === filters[1]) matching.sort((a, b) => b.total - a.total);
   const count = data.filter((g) => g.recent).length;
+  if (focused) {
+    const current = data.find((g) => g.scope === focused.scope && g.question === focused.question);
+    return (
+      <div className="cq">
+        <section className="panel cq-queue cq-focused">
+          <div className="cq-row">
+            <h3>Para revisar · {days} días</h3>
+            <button className="btn btn-sm btn-quiet" onClick={() => setFocused(undefined)}>
+              Ver todos los casos
+            </button>
+          </div>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : !report ? (
+            <p role="status">Actualizando el caso…</p>
+          ) : current ? (
+            <Review key={current.revision} group={current} refresh={refresh} />
+          ) : (
+            <p>Este caso ya no aparece en el período seleccionado.</p>
+          )}
+        </section>
+        {report && <Probe rules={data} scope={focused.scope} locked />}
+      </div>
+    );
+  }
   return (
     <div className="cq">
       <section className="panel cq-report">
@@ -170,22 +198,21 @@ export function QualityBoard({ learning, select }: Props) {
               ))}
             </div>
             <p>
-              Desde el {when.format(new Date(report.from))}, comparado con los {days} días anteriores. Una consulta
-              puede tener varias señales.{" "}
-              {report.counts.errors > 0 && "Fallos técnicos · " + report.counts.errors + "."}
+              Desde el {when.format(new Date(report.from))}, comparado con los {days} días anteriores. Una consulta puede
+              tener varias señales. {report.counts.errors > 0 && "Fallos técnicos · " + report.counts.errors + "."}
             </p>
             <details>
               <summary>Cómo se cuentan las consultas</summary>
               <p>
                 Una repregunta repite una frase entre las cuatro consultas anteriores de esa pantalla. Puede ser una
                 verificación. Si alguien marca que no le sirvió o indica que buscaba otro tema, se cuenta una negativa.
-                Las respuestas sin evaluar no cuentan como aciertos. Se agrupan las variantes normalizadas por perfil.
-                Los casos con más señales recientes aparecen primero.
+                Las respuestas sin evaluar no cuentan como aciertos. Se agrupan las variantes normalizadas por perfil. Los
+                casos con más señales recientes aparecen primero.
               </p>
               <p>
-                Se omiten saludos, referencias individuales y operaciones de pedido. Hay {report.omitted} consultas sin
-                frase, por privacidad o por uso de accesos rápidos. No se guardan conversaciones ni respuestas
-                personales. La medición empezó al publicar esta función.
+                Las aclaraciones sobre pedidos se agrupan por perfil y se muestran con ejemplos sin datos reales. Hay{" "}
+                {report.omitted} consultas sin frase. Si hubo un problema, aparecen en «Consultas sin texto». No se
+                guardan conversaciones, referencias individuales ni detalles de pedidos.
               </p>
             </details>
           </>
@@ -194,21 +221,38 @@ export function QualityBoard({ learning, select }: Props) {
       {report && <Probe rules={data} scope={scope || "ADMIN"} locked={!!scope} key={scope} />}
       <section className="panel cq-queue">
         <div className="cq-row">
-          <h3>Preguntas de la web</h3>
-          <label className="cq-search">
-            <Search />
-            <input
+          <h3>Casos de la web</h3>
+          <div className="cq-actions">
+            <select
               className="input"
-              type="search"
-              aria-label="Buscar pregunta o tema"
-              placeholder="Buscar pregunta o tema"
-              value={search}
+              aria-label="Motivo de revisión"
+              value={reason}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setReason(e.target.value);
+                setSelected("");
                 setLimit(12);
               }}
-            />
-          </label>
+            >
+              <option value="">Todos los motivos</option>
+              {reasons.map((r) => (
+                <option key={r.name}>{r.name}</option>
+              ))}
+            </select>
+            <label className="cq-search">
+              <Search />
+              <input
+                className="input"
+                type="search"
+                aria-label="Buscar pregunta o tema"
+                placeholder="Buscar pregunta o tema"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setLimit(12);
+                }}
+              />
+            </label>
+          </div>
         </div>
         {topics.length > 0 && (
           <div className="cq-topics">
@@ -221,6 +265,7 @@ export function QualityBoard({ learning, select }: Props) {
                   aria-pressed={selected === topic}
                   onClick={() => {
                     setSelected(selected === topic ? "" : topic);
+                    setReason("");
                     setFilter(filters[0]);
                     setSearch("");
                     setLimit(12);
@@ -258,7 +303,9 @@ export function QualityBoard({ learning, select }: Props) {
           <div className="cq-empty">
             <CircleHelp />
             <strong>
-              {filter === filters[0] && !search ? "No hay preguntas pendientes de revisión" : "Sin coincidencias"}
+              {filter === filters[0] && !search && !selected && !reason
+                ? "No hay preguntas pendientes de revisión"
+                : "Sin coincidencias"}
             </strong>
             <p>
               {!report.counts.total
@@ -282,6 +329,7 @@ export function QualityBoard({ learning, select }: Props) {
 }
 
 function Review({ group: g, refresh }: { group: Group; refresh: (note: string) => void }) {
+  const protectedCase = isReview(g.question);
   const [target, setTarget] = useState<Destination | "">(g.proposed ?? "");
   const [confirm, setConfirm] = useState<Decision>();
   const [busy, setBusy] = useState(false);
@@ -301,11 +349,15 @@ function Review({ group: g, refresh }: { group: Group; refresh: (note: string) =
         },
       });
       refresh(
-        state === "approved"
-          ? "Mejora aprobada para " + profile[g.scope] + "."
-          : state === "open"
-            ? "Se restauró la interpretación original."
-            : "Pregunta archivada. Si vuelve a fallar, aparecerá otra vez.",
+        protectedCase
+          ? state === "open"
+            ? "Caso reabierto."
+            : "Caso revisado. Las nuevas consultas con señales volverán a aparecer."
+          : state === "approved"
+            ? "Mejora aprobada para " + profile[g.scope] + "."
+            : state === "open"
+              ? "Se restauró la interpretación original."
+              : "Pregunta archivada. Si vuelve a fallar, aparecerá otra vez.",
       );
     } catch (e) {
       setError(errMsg(e));
@@ -319,7 +371,7 @@ function Review({ group: g, refresh }: { group: Group; refresh: (note: string) =
           <span className="cq-label">
             {profile[g.scope]} · {when.format(new Date(g.last))}
           </span>
-          <h4>¿{g.question}?</h4>
+          <h4>{protectedCase ? groupTitle(g) : "¿" + g.question + "?"}</h4>
         </div>
         <div className="cq-times">
           <b>
@@ -329,6 +381,7 @@ function Review({ group: g, refresh }: { group: Group; refresh: (note: string) =
         </div>
       </div>
       <div className="cq-signals">
+        {protectedCase && <span className="cq-status">{g.recent ? g.recent + " para revisar" : "Revisado"}</span>}
         {!!g.miss && <span>{g.miss} sin respuesta</span>}
         {!!g.bad && (
           <span>
@@ -351,101 +404,167 @@ function Review({ group: g, refresh }: { group: Group; refresh: (note: string) =
           </span>
         )}
       </div>
-      <div className="cq-comparison">
-        <div>
-          <small>{g.active ? "Regla aprobada" : "Respuesta más frecuente"}</small>
-          <strong>{title(g.active || g.original)}</strong>
+      {protectedCase ? (
+        <PrivateDetails group={g} />
+      ) : (
+        <div className="cq-comparison">
+          <div>
+            <small>{g.active ? "Regla aprobada" : "Respuesta más frecuente"}</small>
+            <strong>{title(g.active || g.original)}</strong>
+          </div>
+          <ArrowRight />
+          <div>
+            <small>
+              {g.support
+                ? "Elegida por usuarios · " + g.support + (g.support === 1 ? " vez" : " veces")
+                : "Sugerencia de Coco"}
+            </small>
+            <strong>
+              {g.proposed
+                ? names[g.proposed]
+                : g.errors && !g.miss
+                  ? "Revisar el servicio"
+                  : g.active
+                    ? "Revisar el resultado"
+                    : "Elegir el tema correcto"}
+            </strong>
+          </div>
         </div>
-        <ArrowRight />
-        <div>
-          <small>
-            {g.support
-              ? "Elegida por usuarios · " + g.support + (g.support === 1 ? " vez" : " veces")
-              : "Sugerencia de Coco"}
-          </small>
-          <strong>
-            {g.proposed
-              ? names[g.proposed]
-              : g.errors && !g.miss
-                ? "Revisar el servicio"
-                : g.active
-                  ? "Revisar el resultado"
-                  : "Elegir el tema correcto"}
-          </strong>
-        </div>
-      </div>
+      )}
       {g.before > 0 && (
         <p>
-          Después del cambio · {g.total - g.before} consultas y {g.recent} con señales para revisar.
+          {protectedCase ? "Desde la última revisión" : "Después del cambio"} · {g.total - g.before} consultas y{" "}
+          {g.recent} con señales para revisar.
         </p>
       )}
-      <details>
-        <summary>
-          <ChevronDown />
-          Revisar y enseñar
-        </summary>
-        <p>
-          Solo cambia esta frase normalizada en {profile[g.scope]}. Coco consulta los datos vigentes con los permisos de
-          quien pregunta. No se envían mensajes.
-        </p>
+      {protectedCase ? (
         <div className="cq-actions">
-          <select
-            className="input"
-            disabled={busy}
-            value={target}
-            aria-label="Consulta correcta"
-            onChange={(e) => {
-              setTarget(e.target.value as Destination);
-              setConfirm(undefined);
-            }}
-          >
-            <option value="">Elegí una consulta</option>
-            {destinations(g.scope).map((t) => (
-              <option key={t} value={t}>
-                {names[t]}
-              </option>
-            ))}
-          </select>
-          <button
-            className="btn btn-sm"
-            disabled={!target || target === g.active || busy}
-            onClick={() => setConfirm("approved")}
-          >
-            Aprobar asociación
-          </button>
-          {g.state !== "open" && (
-            <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setConfirm("open")}>
-              {g.active ? "Deshacer asociación" : "Reabrir"}
+          {g.recent > 0 && (
+            <button className="btn btn-sm" disabled={busy} onClick={() => decide("dismissed")}>
+              <BadgeCheck />
+              Marcar como revisado
             </button>
           )}
-          {!g.active && (g.state !== "dismissed" || g.recent > 0) && (
-            <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setConfirm("dismissed")}>
-              Archivar
+          {g.state === "dismissed" && (
+            <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => decide("open")}>
+              {g.recent ? "Reabrir anteriores" : "Reabrir"}
             </button>
           )}
+          {error && <p role="alert">{error}</p>}
         </div>
-        {confirm && (
-          <div className="cq-confirm">
-            <strong>
-              {confirm === "approved"
-                ? "¿Usar «" + title(target) + "» para esta pregunta?"
-                : confirm === "open"
-                  ? "¿Volver a la interpretación original?"
-                  : "¿Archivar sin cambiar la respuesta?"}
-            </strong>
-            <div className="cq-actions">
-              <button className="btn btn-sm" disabled={busy} onClick={() => decide(confirm)}>
-                Confirmar
+      ) : (
+        <details>
+          <summary>
+            <ChevronDown />
+            Revisar y enseñar
+          </summary>
+          <p>
+            Solo cambia esta frase normalizada en {profile[g.scope]}. Coco consulta los datos vigentes con los permisos de
+            quien pregunta. No se envían mensajes.
+          </p>
+          <div className="cq-actions">
+            <select
+              className="input"
+              disabled={busy}
+              value={target}
+              aria-label="Consulta correcta"
+              onChange={(e) => {
+                setTarget(e.target.value as Destination);
+                setConfirm(undefined);
+              }}
+            >
+              <option value="">Elegí una consulta</option>
+              {destinations(g.scope).map((t) => (
+                <option key={t} value={t}>
+                  {names[t]}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-sm"
+              disabled={!target || target === g.active || busy}
+              onClick={() => setConfirm("approved")}
+            >
+              Aprobar asociación
+            </button>
+            {g.state !== "open" && (
+              <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setConfirm("open")}>
+                {g.active ? "Deshacer asociación" : "Reabrir"}
               </button>
-              <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setConfirm(undefined)}>
-                Cancelar
+            )}
+            {!g.active && (g.state !== "dismissed" || g.recent > 0) && (
+              <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setConfirm("dismissed")}>
+                Archivar
               </button>
-            </div>
+            )}
           </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </details>
+          {confirm && (
+            <div className="cq-confirm">
+              <strong>
+                {confirm === "approved"
+                  ? "¿Usar «" + title(target) + "» para esta pregunta?"
+                  : confirm === "open"
+                    ? "¿Volver a la interpretación original?"
+                    : "¿Archivar sin cambiar la respuesta?"}
+              </strong>
+              <div className="cq-actions">
+                <button className="btn btn-sm" disabled={busy} onClick={() => decide(confirm)}>
+                  Confirmar
+                </button>
+                <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setConfirm(undefined)}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+          {error && <p role="alert">{error}</p>}
+        </details>
+      )}
     </article>
+  );
+}
+
+function PrivateDetails({ group: g }: { group: Group }) {
+  const order = g.question === orderReview;
+  return (
+    <div className="cq-private">
+      <div className="cq-variants">
+        <div>
+          <b>{order ? "Formas de pedir" : "Señal disponible"}</b>
+          <small>Pendientes / total</small>
+        </div>
+        {g.variants?.map((v) => (
+          <div key={v.label}>
+            <span>
+              {v.label}
+              {Object.keys(v.selections).length > 0 && (
+                <small>
+                  Eligieron{" "}
+                  {Object.entries(v.selections)
+                    .map(([name, count]) => "«" + name + "» × " + count)
+                    .join(" · ")}
+                </small>
+              )}
+            </span>
+            <b>
+              {v.recent} / {v.total}
+            </b>
+          </div>
+        ))}
+      </div>
+      {order && (
+        <div className="cq-response">
+          <b>COCO pidió una aclaración</b>
+          <p>{orderHelp(g.scope === "ADMIN").text}</p>
+        </div>
+      )}
+      <p>
+        <ShieldCheck />
+        {order
+          ? "Los ejemplos ocultan cantidades y variedades. Revisar el caso no crea pedidos ni cambia la respuesta."
+          : "Por privacidad no se guardó la frase. Solo se muestran consultas con señales de un problema. No se puede enseñar una respuesta sin conocer la pregunta."}
+      </p>
+    </div>
   );
 }
 
@@ -457,7 +576,8 @@ function Probe({ rules, scope, locked }: { rules: Group[]; scope: Scope; locked:
   const [as, setAs] = useState(scope);
   const key = safeQuestion(input);
   const rule = key ? rules.find((g) => g.scope === as && g.question === key && g.active) : undefined;
-  const topic = rule?.active ?? interpret(input, as === "ADMIN")?.topic;
+  const pattern = orderPattern(input, as === "ADMIN");
+  const topic = pattern ? undefined : (rule?.active ?? interpret(input, as === "ADMIN")?.topic);
   const check = async () => {
     if (busy || !topic || as !== "ADMIN" || !destinations(as).some((t) => t === topic)) return;
     setBusy(true);
@@ -512,13 +632,20 @@ function Probe({ rules, scope, locked }: { rules: Group[]; scope: Scope; locked:
       {!!input.trim() && (
         <div className="cq-row">
           <strong>
-            {title(topic ?? null)} {rule ? "· Asociación aprobada" : ""}
+            {pattern ? "Pedidos · Aclarar la intención" : title(topic ?? null)}{" "}
+            {rule && !pattern ? "· Asociación aprobada" : ""}
           </strong>
           {topic && as === "ADMIN" && destinations(as).some((t) => t === topic) && (
             <button className="btn btn-sm btn-quiet" disabled={busy} onClick={check}>
               Ver respuesta actual
             </button>
           )}
+        </div>
+      )}
+      {pattern && (
+        <div className="cq-response">
+          <b>{orderExamples[pattern]}</b>
+          <p>{orderHelp(as === "ADMIN").text}</p>
         </div>
       )}
       {answer && (
